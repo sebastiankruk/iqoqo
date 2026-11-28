@@ -436,19 +436,19 @@ def test_multidomain_rdf_exports_and_physical_location_shacl_boundaries(app):
         bad_manif_ok, _, _ = validate_graph(manif_violation)
         assert not bad_manif_ok
 
-        # SPARQL CONSTRUCT graph over materialized collection passes SHACL cleanly
+        # SPARQL CONSTRUCT graph over materialized collection passes SHACL cleanly (v1.3.0 C170 Expression-level inLanguage)
         constructed = domain_graph.query("""
             PREFIX schema: <https://schema.org/>
             PREFIX iqoqo: <https://iqoqo.org/ontology#>
             PREFIX frbrer: <http://iflastandards.info/ns/frbr/frbrer/>
             CONSTRUCT {
                 ?w a iqoqo:Work ; schema:name ?title .
-                ?e a iqoqo:Expression ; frbrer:expressionOf ?w .
+                ?e a iqoqo:Expression ; frbrer:expressionOf ?w ; schema:inLanguage ?lang .
                 ?m a iqoqo:Manifestation ; frbrer:embodimentOf ?e ; schema:name ?title ; iqoqo:setNumber ?setNum .
             }
             WHERE {
                 ?w a iqoqo:Work ; schema:name ?title .
-                ?e frbrer:expressionOf ?w .
+                ?e frbrer:expressionOf ?w ; schema:inLanguage ?lang .
                 ?m frbrer:embodimentOf ?e ; iqoqo:setNumber ?setNum .
             }
         """).graph

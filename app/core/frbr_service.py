@@ -729,27 +729,46 @@ def get_or_create_book_manifestation(
     if not manifestation and isbn:
         manifestation = Manifestation.query.filter_by(isbn13=isbn).first()  # type: ignore[assignment]
 
+    clean_authors = normalize_authors_list(authors) if authors else []
+
     if manifestation:
-        # Update metadata if provided
+        # Update metadata if provided (authors belong on Work tier, publisher on Manifestation tier)
+        changed = False
         if publisher and not manifestation.publisher:
             manifestation.publisher = publisher.strip()[:255]
-        if title or authors:
-            if not manifestation.meta:
-                manifestation.meta = {}
-            if title:
-                manifestation.meta["Title"] = title
-            if authors:
-                manifestation.meta["Authors"] = authors
+            changed = True
+        if title:
+            meta_copy = dict(manifestation.meta or {})
+            meta_copy["Title"] = title
+            manifestation.meta = meta_copy
+            changed = True
+        if clean_authors and manifestation.expression and manifestation.expression.work:
+            work_obj = manifestation.expression.work
+            w_meta = dict(work_obj.meta or {})
+            if not w_meta.get("authors"):
+                w_meta["authors"] = clean_authors
+                work_obj.meta = w_meta
+            for author_name in clean_authors:
+                contrib = get_or_create_contributor(author_name, "person")
+                if contrib:
+                    add_work_contribution(work_obj.id, contrib.id, "author")
+            changed = True
+        if changed:
             db.session.commit()
         return manifestation
 
-    # Create the full FRBR hierarchy
-    work = create_work(title=title, meta={"original_language": "en"})
+    # Create the full FRBR hierarchy (store authors strictly on Work tier)
+    work_meta: dict[str, Any] = {"original_language": "en"}
+    if clean_authors:
+        work_meta["authors"] = clean_authors
+    work = create_work(title=title, meta=work_meta)
+    for author_name in clean_authors:
+        contrib = get_or_create_contributor(author_name, "person")
+        if contrib:
+            add_work_contribution(work.id, contrib.id, "author")
     expression = create_expression(work_id=work.id, content_type="text", language="en")
 
     metadata: dict[str, Any] = {"Title": title}
-    if authors:
-        metadata["Authors"] = authors if isinstance(authors, list) else [authors]
 
     manifestation = create_manifestation(
         expression_id=expression.id,
@@ -2508,94 +2527,131 @@ def _add_provenance_triples(
                 g.add((m_uri, PROV.wasDerivedFrom, URIRef("https://allegro.pl")))
 
 
+def _emit_expression_rdf_triples(
+    g: Graph,
+    e_uri: URIRef,
+    *,
+    language: str | None = None,
+    tags: Iterable[Any] = (),
+    is_concert: bool = False,
+    performers: Iterable[Any] = (),
+    start_date: Any = None,
+    location: Any = None,
+) -> None:
+    """Emit Expression-scoped RDF triples (language, SIOC topics, and live performance events)."""
+    if language:
+        g.add((e_uri, SCHEMA.inLanguage, Literal(str(language))))
+    for tag in tags:
+        if tag:
+            g.add((e_uri, SIOC.topic, Literal(tag)))
+    if not is_concert:
+        return
+    g.add((e_uri, RDF.type, SCHEMA.MusicEvent))
+    for p in performers:
+        performer_name = p.get("name") if isinstance(p, dict) else p
+        if performer_name:
+            performer_node = BNode()
+            g.add((performer_node, RDF.type, SCHEMA.Person))
+            g.add((performer_node, SCHEMA.name, Literal(str(performer_name))))
+            g.add((e_uri, SCHEMA.performer, performer_node))
+    if start_date:
+        g.add((e_uri, SCHEMA.startDate, Literal(str(start_date))))
+    if location:
+        g.add((e_uri, SCHEMA.location, Literal(str(location))))
+
+
 def _enrich_dict_item(g: Graph, item: dict[str, Any], base_url: str) -> None:
     """Enrich graph with relational and provenance metadata from a plain dictionary item."""
-    item_id = item.get("id")
-    m_id = item.get("manifestation_id", item_id)
-    w_id = item.get("work_id", m_id)
-    m_uri = _frbr_uri("manifestation", m_id, base_url)
-    w_uri = _frbr_uri("work", w_id, base_url)
+    m_id = item.get("manifestation_id")
+    e_id = item.get("expression_id")
+    w_id = item.get("work_id")
+    m_uri = _frbr_uri("manifestation", m_id, base_url) if m_id is not None else None
+    e_uri = _frbr_uri("expression", e_id, base_url) if e_id is not None else None
+    w_uri = _frbr_uri("work", w_id, base_url) if w_id is not None else None
 
-    if item.get("publisher"):
-        g.add((m_uri, SCHEMA.publisher, Literal(str(item["publisher"]))))
-    if item.get("language"):
-        g.add((m_uri, SCHEMA.inLanguage, Literal(str(item["language"]))))
-    pub_date = item.get("publication_date") or item.get("date_published") or item.get("year")
-    if pub_date:
-        g.add((m_uri, SCHEMA.datePublished, Literal(str(pub_date))))
+    if m_uri is not None:
+        if item.get("publisher"):
+            g.add((m_uri, SCHEMA.publisher, Literal(str(item["publisher"]))))
+        pub_date = item.get("publication_date") or item.get("date_published") or item.get("year")
+        if pub_date:
+            g.add((m_uri, SCHEMA.datePublished, Literal(str(pub_date))))
 
-    cover = item.get("cover_url") or item.get("image")
-    if cover:
-        encoded_cover = _safe_iri(str(cover))
-        if encoded_cover is not None:
-            img_iri = encoded_cover if encoded_cover.startswith(("http://", "https://")) else f"{base_url}/{encoded_cover}"
-            g.add((m_uri, SCHEMA.image, URIRef(img_iri)))
-        else:
-            _logger_frbr.warning("Skipping malformed cover URL for manifestation %s", m_id)
+        cover = item.get("cover_url") or item.get("image")
+        if cover:
+            encoded_cover = _safe_iri(str(cover))
+            if encoded_cover is not None:
+                img_iri = encoded_cover if encoded_cover.startswith(("http://", "https://")) else f"{base_url}/{encoded_cover}"
+                g.add((m_uri, SCHEMA.image, URIRef(img_iri)))
+            else:
+                _logger_frbr.warning("Skipping malformed cover URL for manifestation %s", m_id)
 
-    for c in item.get("contributors", []):
-        if isinstance(c, dict):
-            c_name = c.get("name")
-            c_type = c.get("type", "person")
-            c_id = c.get("id", c_name)
-            c_uri = _related_uri("contributors", c_id, base_url)
-            g.add((c_uri, RDF.type, SCHEMA.Person if c_type == "person" else SCHEMA.Organization))
-            if c_name:
-                g.add((c_uri, SCHEMA.name, Literal(c_name)))
-            g.add((m_uri, SCHEMA.contributor, c_uri))
-        elif isinstance(c, str):
-            c_uri = _related_uri("contributors", c, base_url)
-            g.add((c_uri, RDF.type, SCHEMA.Person))
-            g.add((c_uri, SCHEMA.name, Literal(c)))
-            g.add((m_uri, SCHEMA.contributor, c_uri))
+        for c in item.get("contributors", []):
+            if isinstance(c, dict):
+                c_name = c.get("name")
+                c_type = c.get("type", "person")
+                c_id = c.get("id", c_name)
+                c_uri = _related_uri("contributors", c_id, base_url)
+                g.add((c_uri, RDF.type, SCHEMA.Person if c_type == "person" else SCHEMA.Organization))
+                if c_name:
+                    g.add((c_uri, SCHEMA.name, Literal(c_name)))
+                g.add((m_uri, SCHEMA.contributor, c_uri))
+            elif isinstance(c, str):
+                c_uri = _related_uri("contributors", c, base_url)
+                g.add((c_uri, RDF.type, SCHEMA.Person))
+                g.add((c_uri, SCHEMA.name, Literal(c)))
+                g.add((m_uri, SCHEMA.contributor, c_uri))
 
-    _add_provenance_triples(g, m_uri, item, isbn=item.get("isbn"))
+        _add_provenance_triples(g, m_uri, item, isbn=item.get("isbn"))
 
-    is_part_of = item.get("is_part_of") or item.get("container_work_id")
-    if is_part_of:
-        p_uri = URIRef(str(is_part_of)) if str(is_part_of).startswith("http") else _frbr_uri("work", is_part_of, base_url)
-        g.add((w_uri, SCHEMA.isPartOf, p_uri))
-        g.add((p_uri, SCHEMA.hasPart, w_uri))
+    if e_uri is not None and item.get("language"):
+        g.add((e_uri, SCHEMA.inLanguage, Literal(str(item["language"]))))
 
-    has_part = item.get("has_part")
-    if has_part:
-        p_list = has_part if isinstance(has_part, list) else [has_part]
-        for p in p_list:
-            p_uri = URIRef(str(p)) if str(p).startswith("http") else _frbr_uri("work", p, base_url)
-            g.add((w_uri, SCHEMA.hasPart, p_uri))
-            g.add((p_uri, SCHEMA.isPartOf, w_uri))
+    if w_uri is not None:
+        is_part_of = item.get("is_part_of") or item.get("container_work_id")
+        if is_part_of:
+            p_uri = URIRef(str(is_part_of)) if str(is_part_of).startswith("http") else _frbr_uri("work", is_part_of, base_url)
+            g.add((w_uri, SCHEMA.isPartOf, p_uri))
+            g.add((p_uri, SCHEMA.hasPart, w_uri))
+
+        has_part = item.get("has_part")
+        if has_part:
+            p_list = has_part if isinstance(has_part, list) else [has_part]
+            for p in p_list:
+                p_uri = URIRef(str(p)) if str(p).startswith("http") else _frbr_uri("work", p, base_url)
+                g.add((w_uri, SCHEMA.hasPart, p_uri))
+                g.add((p_uri, SCHEMA.isPartOf, w_uri))
 
     for link in item.get("semantic_links", []):
         link_status = link.get("status", "accepted") if isinstance(link, dict) else getattr(link, "status", "accepted")
         if link_status == "accepted":
             ext_uri = link.get("external_uri") if isinstance(link, dict) else getattr(link, "external_uri", None)
             e_type = link.get("entity_type") if isinstance(link, dict) else getattr(link, "entity_type", "manifestation")
-            e_id = link.get("entity_id") if isinstance(link, dict) else getattr(link, "entity_id", None)
+            e_id_link = link.get("entity_id") if isinstance(link, dict) else getattr(link, "entity_id", None)
             if ext_uri:
                 safe_link = _safe_iri(str(ext_uri))
                 if safe_link:
                     target_uri: URIRef | None
                     if e_type == "contributor":
-                        target_uri = _related_uri("contributors", e_id, base_url) if e_id else None
+                        target_uri = _related_uri("contributors", e_id_link, base_url) if e_id_link else None
                     elif e_type == "work":
                         target_uri = w_uri
                     elif e_type == "expression":
-                        expr_id = item.get("expression_id", m_id)
-                        target_uri = _frbr_uri("expression", expr_id, base_url)
+                        target_uri = e_uri
                     else:
                         target_uri = m_uri
                     if target_uri is not None:
                         g.add((target_uri, OWL.sameAs, URIRef(safe_link)))
                         g.add((target_uri, SCHEMA.sameAs, URIRef(safe_link)))
 
-    for sm in item.get("series_memberships", []):
-        series_id = sm.get("series_work_id") if isinstance(sm, dict) else getattr(sm, "series_work_id", None)
-        seq = sm.get("sequence") if isinstance(sm, dict) else getattr(sm, "sequence", None)
-        if series_id:
-            s_uri = URIRef(str(series_id)) if str(series_id).startswith("http") else _frbr_uri("work", series_id, base_url)
-            g.add((w_uri, SCHEMA.partOfSeries, s_uri))
-            if seq is not None:
-                g.add((w_uri, SCHEMA.position, Literal(seq, datatype=XSD.integer)))
+    if w_uri is not None:
+        for sm in item.get("series_memberships", []):
+            series_id = sm.get("series_work_id") if isinstance(sm, dict) else getattr(sm, "series_work_id", None)
+            seq = sm.get("sequence") if isinstance(sm, dict) else getattr(sm, "sequence", None)
+            if series_id:
+                s_uri = URIRef(str(series_id)) if str(series_id).startswith("http") else _frbr_uri("work", series_id, base_url)
+                g.add((w_uri, SCHEMA.partOfSeries, s_uri))
+                if seq is not None:
+                    g.add((w_uri, SCHEMA.position, Literal(seq, datatype=XSD.integer)))
 
     for rel in item.get("work_relations", []):
         rel_src = rel.get("source_work_id") if isinstance(rel, dict) else getattr(rel, "source_work_id", None)
@@ -2629,7 +2685,7 @@ def _enrich_graph_from_db(
         g.add((coll_uri_ref, RDF.type, SCHEMA.Collection))
         for item in items:
             if isinstance(item, dict):
-                m_id = item.get("manifestation_id") or item.get("id")
+                m_id = item.get("manifestation_id")
                 i_id = item.get("id")
             else:
                 if hasattr(item, "manifestation_id"):
@@ -2642,7 +2698,7 @@ def _enrich_graph_from_db(
                     m_id = None
                     i_id = None
 
-            if m_id:
+            if m_id is not None:
                 m_uri = _frbr_uri("manifestation", m_id, base_url)
                 g.add((coll_uri_ref, SCHEMA.hasPart, m_uri))
                 g.add((m_uri, SCHEMA.isPartOf, coll_uri_ref))
@@ -2660,6 +2716,8 @@ def _enrich_graph_from_db(
     seen_manifestations: set[int] = set()
     seen_items: set[int] = set()
     seen_contributors: set[int] = set()
+    work_anchor_ids: set[int] = set()
+    expr_anchor_ids: set[int] = set()
 
     for item in items:
         if isinstance(item, dict):
@@ -2672,12 +2730,18 @@ def _enrich_graph_from_db(
             seen_items.add(db_item.id)
             m = db_item.manifestation
             if not m:
+                if db_item.manifestation_id:
+                    seen_manifestations.add(db_item.manifestation_id)
                 continue
             seen_manifestations.add(m.id)
             if m.expression:
                 seen_expressions.add(m.expression.id)
                 if m.expression.work:
                     seen_works.add(m.expression.work.id)
+                elif m.expression.work_id:
+                    seen_works.add(m.expression.work_id)
+            elif m.expression_id:
+                seen_expressions.add(m.expression_id)
         elif hasattr(item, "expression_id"):
             # Manifestation object
             m = item
@@ -2686,20 +2750,52 @@ def _enrich_graph_from_db(
                 seen_expressions.add(m.expression.id)
                 if m.expression.work:
                     seen_works.add(m.expression.work.id)
+                elif m.expression.work_id:
+                    seen_works.add(m.expression.work_id)
+            elif m.expression_id:
+                seen_expressions.add(m.expression_id)
         elif hasattr(item, "work_id"):
-            # Expression object
+            # Expression anchor: enrich parent Work plus child Manifestations
             seen_expressions.add(item.id)
+            expr_anchor_ids.add(item.id)
             if item.work_id:
                 seen_works.add(item.work_id)
+            for m_child in getattr(item, "manifestations", []) or []:
+                if getattr(m_child, "id", None) is not None:
+                    seen_manifestations.add(m_child.id)
         elif hasattr(item, "expressions") or isinstance(item, Work):
-            # Work object
+            # Work anchor: recursively enrich child Expressions and grandchild Manifestations
             seen_works.add(item.id)
+            work_anchor_ids.add(item.id)
+            for expr_child in getattr(item, "expressions", []) or []:
+                if getattr(expr_child, "id", None) is not None:
+                    seen_expressions.add(expr_child.id)
+                    expr_anchor_ids.add(expr_child.id)
+                for m_child in getattr(expr_child, "manifestations", []) or []:
+                    if getattr(m_child, "id", None) is not None:
+                        seen_manifestations.add(m_child.id)
 
     try:
         from sqlalchemy import or_
 
         from app.db.core import WorkExpansionLink, WorkRelation
         from app.db.games import ContainerAggregation
+
+        # Expand SQL child IDs for direct Work/Expression anchor objects even when relationships were not eager-loaded
+        try:
+            if work_anchor_ids:
+                child_expr_ids = db.session.execute(select(Expression.id).where(Expression.work_id.in_(work_anchor_ids))).scalars().all()
+                for ce_id in child_expr_ids:
+                    seen_expressions.add(ce_id)
+                    expr_anchor_ids.add(ce_id)
+            if expr_anchor_ids:
+                child_manif_ids = (
+                    db.session.execute(select(Manifestation.id).where(Manifestation.expression_id.in_(expr_anchor_ids))).scalars().all()
+                )
+                for cm_id in child_manif_ids:
+                    seen_manifestations.add(cm_id)
+        except (SQLAlchemyError, RuntimeError):
+            pass
 
         # WorkContributions
         if seen_works:
@@ -2838,26 +2934,36 @@ def _enrich_graph_from_db(
 
                 _add_provenance_triples(g, m_uri, m.meta or {}, getattr(m, "raw_payload", None), getattr(m, "isbn13", None))
 
-        # Expressions enrichment: inLanguage
+        # Expressions enrichment: inLanguage, sioc:topic, live-concert MusicEvent strictly on e_uri
         if seen_expressions:
-            exprs = db.session.execute(select(Expression).where(Expression.id.in_(seen_expressions))).scalars().all()
+            exprs = (
+                db.session.execute(
+                    select(Expression)
+                    .options(selectinload(Expression.contributions).selectinload(ExpressionContribution.contributor))
+                    .where(Expression.id.in_(seen_expressions))
+                )
+                .scalars()
+                .all()
+            )
             for expr in exprs:
-                for m in getattr(expr, "manifestations", []):
-                    m_uri = _frbr_uri("manifestation", m.id, base_url)
-                    if getattr(expr, "language", None):
-                        g.add((m_uri, SCHEMA.inLanguage, Literal(expr.language)))
-                    if expr.kind != EXPRESSION_KIND_LIVE_PERFORMANCE:
-                        continue
-                    g.add((m_uri, RDF.type, SCHEMA.MusicEvent))
-                    expression_meta = expr.meta or {}
-                    event_date = (
-                        expression_meta.get("start_date") or expression_meta.get("performance_date") or expression_meta.get("event_date")
-                    )
-                    venue = expression_meta.get("location") or expression_meta.get("venue")
-                    if event_date:
-                        g.add((m_uri, SCHEMA.startDate, Literal(str(event_date))))
-                    if venue:
-                        g.add((m_uri, SCHEMA.location, Literal(str(venue))))
+                e_uri = _frbr_uri("expression", expr.id, base_url)
+                expression_meta = expr.meta if isinstance(expr.meta, dict) else {}
+                expr_tags = expression_meta.get("tags") or expression_meta.get("Tags") or []
+                is_live = expr.kind == EXPRESSION_KIND_LIVE_PERFORMANCE
+                event_date = (
+                    expression_meta.get("start_date") or expression_meta.get("performance_date") or expression_meta.get("event_date")
+                )
+                venue = expression_meta.get("location") or expression_meta.get("venue")
+                _emit_expression_rdf_triples(
+                    g,
+                    e_uri,
+                    language=getattr(expr, "language", None),
+                    tags=expr_tags,
+                    is_concert=is_live,
+                    start_date=event_date,
+                    location=venue,
+                )
+                if is_live:
                     for contribution in getattr(expr, "contributions", []) or []:
                         contributor = getattr(contribution, "contributor", None)
                         contributor_uri = _related_uri("contributors", contribution.contributor_id, base_url)
@@ -2865,7 +2971,7 @@ def _enrich_graph_from_db(
                         g.add((contributor_uri, RDF.type, contributor_type))
                         if contributor:
                             g.add((contributor_uri, SCHEMA.name, Literal(contributor.name)))
-                        g.add((m_uri, SCHEMA.performer, contributor_uri))
+                        g.add((e_uri, SCHEMA.performer, contributor_uri))
 
         # OpenCollections / legacy meta URIs for Manifestation and Work
         if seen_manifestations:
@@ -3094,7 +3200,8 @@ def _emit_audio_rdf_triples(
     if matrix_runout:
         g.add((m_uri, IQOQO.matrixRunout, Literal(str(matrix_runout))))
 
-    lod_links = meta_dict.get("lod_links") if isinstance(meta_dict.get("lod_links"), dict) else {}
+    raw_lod = meta_dict.get("lod_links")
+    lod_links: dict[str, Any] = raw_lod if isinstance(raw_lod, dict) else {}
     for uri_key in ("discogs_uri", "musicbrainz_uri"):
         raw_uri = lod_links.get(uri_key) or meta_dict.get(uri_key)
         if raw_uri:
@@ -3165,7 +3272,7 @@ def _emit_cartographic_rdf_triples(g: Graph, m_uri: URIRef, meta: dict[str, Any]
 
 def _emit_serial_rdf_triples(
     g: Graph,
-    w_uri: URIRef,
+    w_uri: URIRef | None,
     m_uri: URIRef | None,
     work_obj: Any = None,
     manif_obj: Any = None,
@@ -3181,7 +3288,7 @@ def _emit_serial_rdf_triples(
     work_kind = getattr(work_obj, "work_kind", None) or w_meta.get("work_kind") or m_meta.get("work_kind")
 
     is_serial = work_kind == "serial" or bool(issn) or bool(eissn)
-    if is_serial:
+    if is_serial and w_uri is not None:
         g.add((w_uri, RDF.type, FRBROO.F18_Serial_Work))
         g.add((w_uri, RDF.type, IQOQO.SerialWork))
         g.add((w_uri, RDF.type, SCHEMA.Periodical))
@@ -3351,11 +3458,16 @@ def build_collection_rdf_graph(
     covered_contributors_by_work = _load_work_contributor_names(items)
 
     for item in items:
+        m_uri: URIRef | None = None
+        e_uri: URIRef | None = None
+        w_uri: URIRef | None = None
+        expression_meta: dict[str, Any] = {}
         # Resolve whether dict or db object
         if isinstance(item, dict):
             item_id = item.get("id")
-            manifestation_id = item.get("manifestation_id", item_id)
-            expression_id = item.get("expression_id", manifestation_id)
+            manifestation_id = item.get("manifestation_id")
+            expression_id = item.get("expression_id")
+            work_id = item.get("work_id")
             title = item.get("title", "Untitled")
             isbn = item.get("isbn")
             authors = item.get("authors", [])
@@ -3365,7 +3477,6 @@ def build_collection_rdf_graph(
             condition = item.get("condition")
             local_barcode = item.get("local_barcode")
             physical_location = item.get("physical_location") if enrichment_profile == "full" else None
-            work_id = item.get("work_id", manifestation_id)
             content_type = item.get("content_type")
             expression_kind = item.get("expression_kind")
             expression_meta = item.get("expression_meta") or {}
@@ -3376,7 +3487,7 @@ def build_collection_rdf_graph(
         else:
             item_id = getattr(item, "id", None)
             if hasattr(item, "manifestation_id"):
-                # Database Item object
+                # Database Item object (never fabricate synthetic Expression/Work IDs when parent links are absent)
                 manifestation_id = item.manifestation_id
                 expression_id = None
                 work_id = None
@@ -3391,7 +3502,7 @@ def build_collection_rdf_graph(
                 physical_location = getattr(item, "physical_location", None) if enrichment_profile == "full" else None
                 content_type = None
                 expression_kind = None
-                expression_meta: dict[str, Any] = {}
+                expression_meta = {}
                 publisher = None
                 language = None
                 publication_date = None
@@ -3428,11 +3539,6 @@ def build_collection_rdf_graph(
                             tags = m.expression.meta.get("tags", []) or m.expression.meta.get("Tags", [])
                     elif m.meta:
                         authors = m.meta.get("authors", []) or m.meta.get("Authors", [])
-
-                if expression_id is None:
-                    expression_id = item_id
-                if work_id is None:
-                    work_id = expression_id
             elif hasattr(item, "work_id"):
                 # Database Expression object
                 expression_id = item.id
@@ -3445,22 +3551,39 @@ def build_collection_rdf_graph(
                 if getattr(item, "work", None) and item.work.meta:
                     authors = item.work.meta.get("authors", []) or item.work.meta.get("Authors", [])
 
-                w_uri = _frbr_uri("work", work_id, base_url)
+                w_uri = _frbr_uri("work", work_id, base_url) if work_id is not None else None
                 e_uri = _frbr_uri("expression", expression_id, base_url)
-                g.add((w_uri, RDF.type, FRBR.Work))
-                g.add((w_uri, RDF.type, IQOQO.Work))
-                g.add((w_uri, RDF.type, SCHEMA.CreativeWork))
-                g.add((w_uri, SCHEMA.name, Literal(w_title)))
-                _emit_bnode_authors(g, w_uri, authors, covered_contributors_by_work.get(int(work_id), set()))
+                if w_uri is not None:
+                    g.add((w_uri, RDF.type, FRBR.Work))
+                    g.add((w_uri, RDF.type, IQOQO.Work))
+                    g.add((w_uri, RDF.type, SCHEMA.CreativeWork))
+                    g.add((w_uri, SCHEMA.name, Literal(w_title)))
+                    _emit_bnode_authors(g, w_uri, authors, covered_contributors_by_work.get(int(work_id), set()))
+                    g.add((e_uri, FRBRER.expressionOf, w_uri))
                 g.add((e_uri, RDF.type, FRBR.Expression))
                 g.add((e_uri, RDF.type, IQOQO.Expression))
-                g.add((e_uri, FRBRER.expressionOf, w_uri))
+                expr_tags = expression_meta.get("tags") or expression_meta.get("Tags") or []
+                is_live_expr = content_type == "concert" or expression_kind == EXPRESSION_KIND_LIVE_PERFORMANCE
+                _emit_expression_rdf_triples(
+                    g,
+                    e_uri,
+                    language=getattr(item, "language", None),
+                    tags=expr_tags,
+                    is_concert=is_live_expr,
+                    start_date=(
+                        expression_meta.get("start_date") or expression_meta.get("performance_date") or expression_meta.get("event_date")
+                    ),
+                    location=expression_meta.get("location") or expression_meta.get("venue"),
+                )
 
+                specific_type = SCHEMA_TYPE_MAP.get(content_type) if content_type else None
                 for m_elem in getattr(item, "manifestations", []):
                     m_uri = _frbr_uri("manifestation", m_elem.id, base_url)
                     g.add((m_uri, RDF.type, FRBR.Manifestation))
                     g.add((m_uri, RDF.type, IQOQO.Manifestation))
                     g.add((m_uri, RDF.type, SCHEMA.CreativeWork))
+                    if specific_type and specific_type != SCHEMA.MusicEvent:
+                        g.add((m_uri, RDF.type, specific_type))
                     g.add((m_uri, FRBRER.embodimentOf, e_uri))
                     g.add((m_uri, SCHEMA.name, Literal(m_elem.title or w_title)))
                     if m_elem.isbn13:
@@ -3502,11 +3625,28 @@ def build_collection_rdf_graph(
                     g.add((e_uri, RDF.type, FRBR.Expression))
                     g.add((e_uri, RDF.type, IQOQO.Expression))
                     g.add((e_uri, FRBRER.expressionOf, w_uri))
+                    expr_ct = getattr(expr_elem, "content_type", None)
+                    expr_kind = getattr(expr_elem, "kind", None)
+                    expr_meta = getattr(expr_elem, "meta", None) or {}
+                    expr_tags = expr_meta.get("tags") or expr_meta.get("Tags") or []
+                    is_live_expr = expr_ct == "concert" or expr_kind == EXPRESSION_KIND_LIVE_PERFORMANCE
+                    _emit_expression_rdf_triples(
+                        g,
+                        e_uri,
+                        language=getattr(expr_elem, "language", None),
+                        tags=expr_tags,
+                        is_concert=is_live_expr,
+                        start_date=(expr_meta.get("start_date") or expr_meta.get("performance_date") or expr_meta.get("event_date")),
+                        location=expr_meta.get("location") or expr_meta.get("venue"),
+                    )
+                    specific_type = SCHEMA_TYPE_MAP.get(expr_ct) if expr_ct else None
                     for m_elem in getattr(expr_elem, "manifestations", []):
                         m_uri = _frbr_uri("manifestation", m_elem.id, base_url)
                         g.add((m_uri, RDF.type, FRBR.Manifestation))
                         g.add((m_uri, RDF.type, IQOQO.Manifestation))
                         g.add((m_uri, RDF.type, SCHEMA.CreativeWork))
+                        if specific_type and specific_type != SCHEMA.MusicEvent:
+                            g.add((m_uri, RDF.type, specific_type))
                         g.add((m_uri, FRBRER.embodimentOf, e_uri))
                         g.add((m_uri, SCHEMA.name, Literal(m_elem.title or title)))
                         if m_elem.isbn13:
@@ -3519,7 +3659,7 @@ def build_collection_rdf_graph(
                             m_uri,
                             m_elem,
                             getattr(m_elem, "meta", None),
-                            content_type=getattr(expr_elem, "content_type", None),
+                            content_type=expr_ct,
                         )
                         if m_elem.cover_url:
                             encoded_cover = _safe_iri(str(m_elem.cover_url))
@@ -3534,7 +3674,7 @@ def build_collection_rdf_graph(
                                 _logger_frbr.warning("Skipping malformed cover URL for manifestation %s", m_elem.id)
                 continue
             else:
-                # Database Manifestation object
+                # Database Manifestation object (never fabricate synthetic Expression/Work IDs when parent links are absent)
                 manifestation_id = item_id
                 expression_id = getattr(item, "expression_id", None)
                 work_id = None
@@ -3579,60 +3719,55 @@ def build_collection_rdf_graph(
                 elif getattr(item, "meta", None):
                     authors = item.meta.get("authors", []) or item.meta.get("Authors", [])
 
-                if expression_id is None:
-                    expression_id = item_id
-                if work_id is None:
-                    work_id = expression_id
+        m_uri = _frbr_uri("manifestation", manifestation_id, base_url) if manifestation_id is not None else None
+        e_uri = _frbr_uri("expression", expression_id, base_url) if expression_id is not None else None
+        w_uri = _frbr_uri("work", work_id, base_url) if work_id is not None else None
 
-        m_uri = _frbr_uri("manifestation", manifestation_id, base_url)
-        e_uri = _frbr_uri("expression", expression_id, base_url)
-        w_uri = _frbr_uri("work", work_id, base_url)
-
-        # FRBR + iqoqo Core Declarations
-        g.add((m_uri, RDF.type, FRBR.Manifestation))
-        g.add((m_uri, RDF.type, IQOQO.Manifestation))
-        g.add((e_uri, RDF.type, FRBR.Expression))
-        g.add((e_uri, RDF.type, IQOQO.Expression))
-        g.add((w_uri, RDF.type, FRBR.Work))
-        g.add((w_uri, RDF.type, IQOQO.Work))
+        # FRBR + iqoqo Core Declarations (emitted strictly for resolved non-None entities)
+        if m_uri is not None:
+            g.add((m_uri, RDF.type, FRBR.Manifestation))
+            g.add((m_uri, RDF.type, IQOQO.Manifestation))
+            g.add((m_uri, RDF.type, SCHEMA.CreativeWork))
+            g.add((m_uri, SCHEMA.name, Literal(title)))
+        if e_uri is not None:
+            g.add((e_uri, RDF.type, FRBR.Expression))
+            g.add((e_uri, RDF.type, IQOQO.Expression))
+        if w_uri is not None:
+            g.add((w_uri, RDF.type, FRBR.Work))
+            g.add((w_uri, RDF.type, IQOQO.Work))
+            g.add((w_uri, RDF.type, SCHEMA.CreativeWork))
+            g.add((w_uri, SCHEMA.name, Literal(title)))
 
         # Manifestation embodies Expression, Expression is expression of Work
-        g.add((m_uri, FRBRER.embodimentOf, e_uri))
-        g.add((e_uri, FRBRER.expressionOf, w_uri))
+        if m_uri is not None and e_uri is not None:
+            g.add((m_uri, FRBRER.embodimentOf, e_uri))
+        if e_uri is not None and w_uri is not None:
+            g.add((e_uri, FRBRER.expressionOf, w_uri))
 
-        # High-level Schema.org Mapping for AI Agent Interoperability
-        g.add((m_uri, RDF.type, SCHEMA.CreativeWork))
-        g.add((m_uri, SCHEMA.name, Literal(title)))
-
-        g.add((w_uri, RDF.type, SCHEMA.CreativeWork))
-        g.add((w_uri, SCHEMA.name, Literal(title)))
-
-        # Add specific Schema.org type based on content_type
+        # Add specific Schema.org type based on content_type (excluding MusicEvent which belongs strictly to Expression)
         specific_type = SCHEMA_TYPE_MAP.get(content_type) if content_type else None
-        if specific_type:
+        if m_uri is not None and specific_type and specific_type != SCHEMA.MusicEvent:
             g.add((m_uri, RDF.type, specific_type))
 
-        if isbn:
-            g.add((m_uri, SCHEMA.isbn, Literal(isbn)))
+        if m_uri is not None:
+            if isbn:
+                g.add((m_uri, SCHEMA.isbn, Literal(isbn)))
 
-        if publisher:
-            g.add((m_uri, SCHEMA.publisher, Literal(publisher)))
+            if publisher:
+                g.add((m_uri, SCHEMA.publisher, Literal(publisher)))
 
-        if language:
-            g.add((m_uri, SCHEMA.inLanguage, Literal(language)))
+            if publication_date:
+                g.add((m_uri, SCHEMA.datePublished, Literal(str(publication_date))))
 
-        if publication_date:
-            g.add((m_uri, SCHEMA.datePublished, Literal(str(publication_date))))
-
-        if cover_url:
-            encoded_cover = _safe_iri(str(cover_url))
-            if encoded_cover is not None:
-                clean_base = base_url.rstrip("/")
-                clean_cover = encoded_cover.lstrip("/")
-                img_iri = encoded_cover if encoded_cover.startswith(("http://", "https://")) else f"{clean_base}/{clean_cover}"
-                g.add((m_uri, SCHEMA.image, URIRef(img_iri)))
-            else:
-                _logger_frbr.warning("Skipping malformed cover URL for manifestation %s", manifestation_id)
+            if cover_url:
+                encoded_cover = _safe_iri(str(cover_url))
+                if encoded_cover is not None:
+                    clean_base = base_url.rstrip("/")
+                    clean_cover = encoded_cover.lstrip("/")
+                    img_iri = encoded_cover if encoded_cover.startswith(("http://", "https://")) else f"{clean_base}/{clean_cover}"
+                    g.add((m_uri, SCHEMA.image, URIRef(img_iri)))
+                else:
+                    _logger_frbr.warning("Skipping malformed cover URL for manifestation %s", manifestation_id)
 
         # LEGO, Cartographic & Audio Manifestation attributes (F3)
         m_meta_dict: dict[str, Any] = {}
@@ -3700,36 +3835,44 @@ def build_collection_rdf_graph(
                     m_meta_dict_for_serial[serial_k] = item[serial_k]
             m_meta_dict = m_meta_dict_for_serial
 
-        _emit_serial_rdf_triples(
-            g,
-            w_uri,
-            m_uri,
-            work_obj=work_inst_for_serial,
-            manif_obj=m_inst_for_audio,
-            meta_dict=m_meta_dict,
-        )
-        _emit_lego_rdf_triples(g, m_uri, m_meta_dict)
-        _emit_cartographic_rdf_triples(g, m_uri, m_meta_dict, base_url)
-        _emit_audio_rdf_triples(g, m_uri, m_inst_for_audio, m_meta_dict, content_type=content_type)
+        if m_uri is not None:
+            _emit_serial_rdf_triples(
+                g,
+                w_uri,
+                m_uri,
+                work_obj=work_inst_for_serial,
+                manif_obj=m_inst_for_audio,
+                meta_dict=m_meta_dict,
+            )
+            _emit_lego_rdf_triples(g, m_uri, m_meta_dict)
+            _emit_cartographic_rdf_triples(g, m_uri, m_meta_dict, base_url)
+            _emit_audio_rdf_triples(g, m_uri, m_inst_for_audio, m_meta_dict, content_type=content_type)
 
-        # Format-specific Schema.org assertions
-        m_format = item.get("format") if isinstance(item, dict) and "format" in item else m_meta_dict.get("format")
-        if m_format == "cartographic_map":
-            g.add((m_uri, RDF.type, SCHEMA.Map))
+            # Format-specific Schema.org assertions
+            m_format = item.get("format") if isinstance(item, dict) and "format" in item else m_meta_dict.get("format")
+            if m_format == "cartographic_map":
+                g.add((m_uri, RDF.type, SCHEMA.Map))
+        elif w_uri is not None:
+            _emit_serial_rdf_triples(
+                g,
+                w_uri,
+                None,
+                work_obj=work_inst_for_serial,
+                manif_obj=None,
+                meta_dict=m_meta_dict,
+            )
 
-        covered_names = covered_contributors_by_work.get(int(work_id), set()) if isinstance(work_id, int) else set()
-        _emit_bnode_authors(g, w_uri, authors, covered_names)
-
-        # SIOC Semantics for Tagging / Folksonomy categorization
-        for tag in tags:
-            g.add((m_uri, SIOC.topic, Literal(tag)))
+        if w_uri is not None:
+            covered_names = covered_contributors_by_work.get(int(work_id), set()) if isinstance(work_id, int) else set()
+            _emit_bnode_authors(g, w_uri, authors, covered_names)
 
         # Handle specific item tracking if item instances exist
         if item_id:
             i_uri = _frbr_uri("item", item_id, base_url)
             g.add((i_uri, RDF.type, FRBR.Item))
             g.add((i_uri, RDF.type, IQOQO.Item))
-            g.add((i_uri, FRBRER.exemplarOf, m_uri))
+            if m_uri is not None:
+                g.add((i_uri, FRBRER.exemplarOf, m_uri))
             if status:
                 g.add((i_uri, IQOQO.status, Literal(status)))
             if collection_status:
@@ -3778,7 +3921,7 @@ def build_collection_rdf_graph(
 
         # External LOD semantic links for Manifestation
         m_obj = item if hasattr(item, "expression_id") else getattr(item, "manifestation", None)
-        if m_obj and hasattr(m_obj, "semantic_links"):
+        if m_uri is not None and m_obj and hasattr(m_obj, "semantic_links"):
             for sl in getattr(m_obj, "semantic_links", []) or []:
                 if getattr(sl, "status", None) == "accepted":
                     ext_iri = _safe_iri(str(sl.external_uri))
@@ -3794,7 +3937,7 @@ def build_collection_rdf_graph(
         elif m_obj and getattr(m_obj, "expression", None) and getattr(m_obj.expression, "work", None):
             w_obj = m_obj.expression.work
 
-        if w_obj and hasattr(w_obj, "semantic_links"):
+        if w_uri is not None and w_obj and hasattr(w_obj, "semantic_links"):
             for sl in getattr(w_obj, "semantic_links", []) or []:
                 if getattr(sl, "status", None) == "accepted":
                     ext_iri = _safe_iri(str(sl.external_uri))
@@ -3803,53 +3946,47 @@ def build_collection_rdf_graph(
                         g.add((w_uri, OWL.sameAs, ext_ref))
                         g.add((w_uri, SCHEMA.sameAs, ext_ref))
 
-        if w_obj and hasattr(w_obj, "series_memberships"):
+        if w_uri is not None and w_obj and hasattr(w_obj, "series_memberships"):
             for sm in getattr(w_obj, "series_memberships", []) or []:
                 s_uri = _frbr_uri("work", sm.series_work_id, base_url)
                 g.add((w_uri, SCHEMA.partOfSeries, s_uri))
                 if getattr(sm, "sequence", None) is not None:
                     g.add((w_uri, SCHEMA.position, Literal(sm.sequence, datatype=XSD.integer)))
 
-        # Specialized domain mapping for Concerts
+        # Specialized Expression-tier emission: inLanguage, sioc:topic, and Concerts (MusicEvent)
         is_concert = content_type == "concert" or expression_kind == EXPRESSION_KIND_LIVE_PERFORMANCE
-        is_concert = is_concert or (isinstance(item, dict) and item.get("is_concert"))
+        is_concert = bool(is_concert or (isinstance(item, dict) and item.get("is_concert")))
         if not is_concert and not isinstance(item, dict):
             expr = getattr(item, "expression", None) or (
                 item.manifestation.expression if hasattr(item, "manifestation") and item.manifestation else None
             )
             if expr and getattr(expr, "kind", None) == EXPRESSION_KIND_LIVE_PERFORMANCE:
                 is_concert = True
-            m_obj = item if hasattr(item, "expression_id") else getattr(item, "manifestation", None)
             if m_obj and getattr(m_obj, "format", None) == "concert":
                 is_concert = True
 
-        if is_concert:
-            g.add((m_uri, RDF.type, SCHEMA.MusicEvent))
-            p_list = None
+        if e_uri is not None:
             if isinstance(item, dict):
-                p_list = item.get("performers") or item.get("performer")
+                p_list = item.get("performers") or item.get("performer") or ()
                 c_date = item.get("start_date") or item.get("performance_date")
                 c_loc = item.get("location") or item.get("venue")
             else:
-                meta_dict = expression_meta if isinstance(expression_meta, dict) else {}
-                p_list = []
-                c_date = meta_dict.get("start_date") or meta_dict.get("performance_date") or meta_dict.get("event_date")
-                c_loc = meta_dict.get("location") or meta_dict.get("venue")
-
-            if p_list:
-                if isinstance(p_list, str):
-                    p_list = [p_list]
-                for p in p_list:
-                    performer_name = p.get("name") if isinstance(p, dict) else p
-                    if performer_name:
-                        performer_node = BNode()
-                        g.add((performer_node, RDF.type, SCHEMA.Person))
-                        g.add((performer_node, SCHEMA.name, Literal(str(performer_name))))
-                        g.add((m_uri, SCHEMA.performer, performer_node))
-            if c_date:
-                g.add((m_uri, SCHEMA.startDate, Literal(str(c_date))))
-            if c_loc:
-                g.add((m_uri, SCHEMA.location, Literal(str(c_loc))))
+                e_meta_dict = expression_meta if isinstance(expression_meta, dict) else {}
+                p_list = ()
+                c_date = e_meta_dict.get("start_date") or e_meta_dict.get("performance_date") or e_meta_dict.get("event_date")
+                c_loc = e_meta_dict.get("location") or e_meta_dict.get("venue")
+            if isinstance(p_list, str):
+                p_list = [p_list]
+            _emit_expression_rdf_triples(
+                g,
+                e_uri,
+                language=language,
+                tags=tags,
+                is_concert=is_concert,
+                performers=p_list,
+                start_date=c_date,
+                location=c_loc,
+            )
 
         # Specialized domain mapping for Board Games
         is_board_game = (content_type == "board_game") or (isinstance(item, dict) and item.get("content_type") == "board_game")
@@ -3858,7 +3995,7 @@ def build_collection_rdf_graph(
             if m_obj and getattr(m_obj, "format_type", None) == "game":
                 is_board_game = True
 
-        if is_board_game:
+        if is_board_game and m_uri is not None:
             g.add((m_uri, RDF.type, SCHEMA.Game))
             min_p = None
             max_p = None

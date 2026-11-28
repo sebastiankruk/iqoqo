@@ -75,6 +75,7 @@ MODEL_CLASS_MAP: dict[str, str] = {
     # Post-v0.7.18 domain models
     "UserWorkIntent": "UserWorkIntent",
     "ItemCustodyEvent": "ItemCustodyEvent",
+    "ItemStatusLog": "ItemStatusLog",
     "LoanRequest": "LoanRequest",
     "ReadingRoadmap": "ReadingRoadmap",
     "RoadmapItem": "RoadmapItem",
@@ -228,6 +229,17 @@ MAPPED_PROPERTY_CONTRACT: dict[str, tuple[URIRef, URIRef, URIRef]] = {
     "filePath": (OWL.DatatypeProperty, IQOQO.ImageScan, XSD.string),
     "scanType": (OWL.DatatypeProperty, IQOQO.ImageScan, XSD.string),
     "scanSource": (OWL.DatatypeProperty, IQOQO.ImageScan, XSD.string),
+    # Item activity & reading logs (v1.3.0 - C170)
+    "statusLogItem": (OWL.ObjectProperty, IQOQO.ItemStatusLog, IQOQO.Item),
+    "statusLogActor": (OWL.ObjectProperty, IQOQO.ItemStatusLog, IQOQO.User),
+    "oldStatus": (OWL.DatatypeProperty, IQOQO.ItemStatusLog, XSD.string),
+    "newStatus": (OWL.DatatypeProperty, IQOQO.ItemStatusLog, XSD.string),
+    "statusChangedAt": (OWL.DatatypeProperty, IQOQO.ItemStatusLog, XSD.dateTime),
+    "sessionItem": (OWL.ObjectProperty, IQOQO.ReadingSession, IQOQO.Item),
+    "sessionDurationMinutes": (OWL.DatatypeProperty, IQOQO.ReadingSession, XSD.integer),
+    "sessionStartedAt": (OWL.DatatypeProperty, IQOQO.ReadingSession, XSD.dateTime),
+    "sessionEndedAt": (OWL.DatatypeProperty, IQOQO.ReadingSession, XSD.dateTime),
+    "sessionNotes": (OWL.DatatypeProperty, IQOQO.ReadingSession, XSD.string),
     # Generated taxonomy.ttl predicates
     "belongsToCategory": (OWL.ObjectProperty, IQOQO.MediaFormat, IQOQO.MediaCategory),
     "resolvesToCategory": (OWL.ObjectProperty, IQOQO.FormatAlias, IQOQO.MediaCategory),
@@ -274,6 +286,8 @@ REQUIRED_SHAPE_CONTRACT: dict[str, URIRef | set[URIRef]] = {
     "CartographicItemShape": IQOQO.Item,
     "SerialWorkShape": IQOQO.SerialWork,
     "PublicationIssueShape": IQOQO.PublicationIssue,
+    "ItemStatusLogShape": IQOQO.ItemStatusLog,
+    "ReadingSessionShape": IQOQO.ReadingSession,
 }
 
 

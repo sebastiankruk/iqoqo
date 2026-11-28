@@ -69,7 +69,9 @@ def mock_manifestation_data():
     """Returns baseline fixture data mimicking the FRBR schema structure."""
     return [
         {
-            "id": "manifestation-123",
+            "id": "item-123",
+            "manifestation_id": "manifestation-123",
+            "expression_id": "expression-123",
             "title": "The Fellowship of the Ring",
             "creator": "J.R.R. Tolkien",
             "isbn": "9780261102354",
@@ -79,7 +81,9 @@ def mock_manifestation_data():
             "status": "Available",
         },
         {
-            "id": "manifestation-456",
+            "id": "item-456",
+            "manifestation_id": "manifestation-456",
+            "expression_id": "expression-456",
             "title": "Dune",
             "creator": "Frank Herbert",
             "isbn": "9780441172719",
@@ -224,7 +228,13 @@ class TestContentNegotiation:
         g.parse(data=response.data, format="turtle")
 
         SIOC_topic = URIRef("http://rdfs.org/sioc/ns#topic")
+        FRBR_Expression = URIRef("http://purl.org/vocab/frbr/core#Expression")
+        FRBR_Manifestation = URIRef("http://purl.org/vocab/frbr/core#Manifestation")
         assert (None, SIOC_topic, None) in g
+        topic_subjects = list(g.subjects(SIOC_topic, None))
+        assert topic_subjects
+        assert all((subj, RDF.type, FRBR_Expression) in g for subj in topic_subjects)
+        assert all((subj, RDF.type, FRBR_Manifestation) not in g for subj in topic_subjects)
 
 
 class TestPublicSemanticEndpoints:

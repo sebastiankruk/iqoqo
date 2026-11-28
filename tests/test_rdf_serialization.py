@@ -38,6 +38,7 @@ from sqlalchemy.orm import selectinload
 from app.core.export_service import ExportService
 from app.core.frbr_service import (
     FRBR,
+    FRBRER,
     PROV,
     SCHEMA,
     SCHEMA_TYPE_MAP,
@@ -147,9 +148,11 @@ class TestRelationalAndProvenanceEnrichment:
         g = Graph()
         g.parse(data=ttl, format="turtle")
         m_uri = URIRef("http://testserver/manifestations/m1")
+        e_uri = URIRef("http://testserver/expressions/e1")
 
         assert (m_uri, SCHEMA.publisher, Literal("Wydawnictwo Literackie")) in g
-        assert (m_uri, SCHEMA.inLanguage, Literal("pl")) in g
+        assert (e_uri, SCHEMA.inLanguage, Literal("pl")) in g
+        assert (m_uri, SCHEMA.inLanguage, Literal("pl")) not in g
         assert (m_uri, SCHEMA.datePublished, Literal("1961-05-01")) in g
         assert (m_uri, SCHEMA.image, URIRef("https://covers.example.com/solaris.jpg")) in g
 
@@ -346,15 +349,20 @@ class TestDomainSpecificMappings:
         ttl = serialize_collection_to_rdf(items, "http://testserver", output_format="turtle")
         g = Graph()
         g.parse(data=ttl, format="turtle")
+        e_uri = URIRef("http://testserver/expressions/ec1")
         m_uri = URIRef("http://testserver/manifestations/mc1")
 
-        assert (m_uri, RDF.type, SCHEMA.MusicEvent) in g
-        performers = list(g.objects(m_uri, SCHEMA.performer))
+        assert (e_uri, RDF.type, SCHEMA.MusicEvent) in g
+        assert (m_uri, RDF.type, SCHEMA.MusicEvent) not in g
+        performers = list(g.objects(e_uri, SCHEMA.performer))
         assert len(performers) == 1
         assert (performers[0], RDF.type, SCHEMA.Person) in g
         assert (performers[0], SCHEMA.name, Literal("Pink Floyd")) in g
-        assert (m_uri, SCHEMA.startDate, Literal("1971-10-04")) in g
-        assert (m_uri, SCHEMA.location, Literal("Pompeii Amphitheatre")) in g
+        assert (e_uri, SCHEMA.startDate, Literal("1971-10-04")) in g
+        assert (e_uri, SCHEMA.location, Literal("Pompeii Amphitheatre")) in g
+        assert list(g.objects(m_uri, SCHEMA.performer)) == []
+        assert (m_uri, SCHEMA.startDate, Literal("1971-10-04")) not in g
+        assert (m_uri, SCHEMA.location, Literal("Pompeii Amphitheatre")) not in g
 
     def test_board_game_domain_mapping(self):
         items = [
@@ -522,10 +530,14 @@ class TestMultiFormatAndStreamingSerialization:
             assert (expression_uri, Namespace("http://iflastandards.info/ns/frbr/frbrer/").expressionOf, work_uri) in public_graph
             assert (manifestation_uri, Namespace("http://iflastandards.info/ns/frbr/frbrer/").embodimentOf, expression_uri) in public_graph
             assert (item_uri, Namespace("http://iflastandards.info/ns/frbr/frbrer/").exemplarOf, manifestation_uri) in public_graph
-            assert (manifestation_uri, RDF.type, SCHEMA.MusicEvent) in public_graph
-            assert (manifestation_uri, SCHEMA.startDate, Literal("1971-10-04")) in public_graph
+            assert (expression_uri, RDF.type, SCHEMA.MusicEvent) in public_graph
+            assert (expression_uri, SCHEMA.startDate, Literal("1971-10-04")) in public_graph
+            assert (expression_uri, SCHEMA.location, Literal("Pompeii Amphitheatre")) in public_graph
+            assert (expression_uri, SCHEMA.inLanguage, Literal("en")) in public_graph
+            assert (expression_uri, SCHEMA.performer, None) in public_graph
+            assert (manifestation_uri, RDF.type, SCHEMA.MusicEvent) not in public_graph
+            assert (manifestation_uri, SCHEMA.inLanguage, None) not in public_graph
             assert (manifestation_uri, SCHEMA.datePublished, Literal("1972-03-01")) in public_graph
-            assert (manifestation_uri, SCHEMA.performer, None) in public_graph
             assert (item_uri, SCHEMA.itemCondition, None) not in public_graph
             assert (item_uri, IQOQO.status, Literal("read")) in public_graph
             assert not any("/api/public/" in str(term) for triple in public_graph for term in triple if isinstance(term, URIRef))
@@ -1236,3 +1248,163 @@ def test_container_aggregation_and_image_scan_reification_and_shacl(app):
         assert (scan_uri, RDF.type, IQOQO.ImageScan) in full_g
         assert (scan_uri, IQOQO.filePath, Literal("uploads/catan-front.jpg")) in full_g
         assert (URIRef(f"http://testserver/items/{item.id}"), IQOQO.physicalLocation, Literal("Living Room / Kallax A1")) in full_g
+
+
+def test_c170_expression_vs_manifestation_triples_and_negative_shacl(app) -> None:
+    """F2 language, SIOC topics, and live-concert MusicEvent belong strictly to e_uri and fail SHACL on m_uri."""
+    from app.core.shacl_service import validate_graph
+
+    with app.app_context():
+        work = Work(title="Live at Wembley")
+        db.session.add(work)
+        db.session.flush()
+
+        expr = Expression(
+            work_id=work.id,
+            content_type="movie",
+            kind="live_performance",
+            language="en",
+            meta={"tags": ["rock", "concert"], "start_date": "1986-07-12", "location": "Wembley Stadium"},
+        )
+        db.session.add(expr)
+        db.session.flush()
+
+        perf = Contributor(name="Queen", type="organization")
+        db.session.add(perf)
+        db.session.flush()
+        db.session.add(ExpressionContribution(expression_id=expr.id, contributor_id=perf.id, role="performer"))
+
+        manif = Manifestation(expression_id=expr.id, format="blu_ray", format_type="blu_ray", publisher="Parlophone")
+        db.session.add(manif)
+        db.session.commit()
+
+        g = build_collection_rdf_graph([manif], base_url="https://iqoqo.test")
+        e_uri = URIRef(f"https://iqoqo.test/expressions/{expr.id}")
+        m_uri = URIRef(f"https://iqoqo.test/manifestations/{manif.id}")
+        perf_uri = URIRef(f"https://iqoqo.test/contributors/{perf.id}")
+
+        assert (e_uri, SCHEMA.inLanguage, Literal("en")) in g
+        assert (e_uri, SIOC.topic, Literal("rock")) in g
+        assert (e_uri, SIOC.topic, Literal("concert")) in g
+        assert (e_uri, RDF.type, SCHEMA.MusicEvent) in g
+        assert (e_uri, SCHEMA.startDate, Literal("1986-07-12")) in g
+        assert (e_uri, SCHEMA.location, Literal("Wembley Stadium")) in g
+        assert (e_uri, SCHEMA.performer, perf_uri) in g
+
+        assert (m_uri, SCHEMA.inLanguage, Literal("en")) not in g
+        assert (m_uri, SIOC.topic, Literal("rock")) not in g
+        assert (m_uri, RDF.type, SCHEMA.MusicEvent) not in g
+        assert (m_uri, SCHEMA.startDate, Literal("1986-07-12")) not in g
+        assert (m_uri, SCHEMA.location, Literal("Wembley Stadium")) not in g
+        assert (m_uri, SCHEMA.performer, perf_uri) not in g
+
+        conforms, _, report = validate_graph(g)
+        assert conforms, report
+
+        bad_lang = Graph() + g
+        bad_lang.add((m_uri, SCHEMA.inLanguage, Literal("en")))
+        bad_ok, _, _ = validate_graph(bad_lang)
+        assert not bad_ok
+
+        bad_topic = Graph() + g
+        bad_topic.add((m_uri, SIOC.topic, Literal("rock")))
+        bad_topic_ok, _, _ = validate_graph(bad_topic)
+        assert not bad_topic_ok
+
+
+def test_c170_no_synthetic_tier_iri_aliasing() -> None:
+    """Missing parent IDs on dicts or stubs must never synthesize aliased expression_id=item_id or work_id=expression_id."""
+    dict_g = build_collection_rdf_graph(
+        [{"id": 901, "manifestation_id": 902, "title": "Standalone", "language": "de", "tags": ["indie"]}],
+        base_url="https://iqoqo.test",
+    )
+    assert URIRef("https://iqoqo.test/expressions/901") not in set(dict_g.subjects())
+    assert URIRef("https://iqoqo.test/expressions/902") not in set(dict_g.subjects())
+    assert URIRef("https://iqoqo.test/works/901") not in set(dict_g.subjects())
+    assert URIRef("https://iqoqo.test/works/902") not in set(dict_g.subjects())
+    assert (URIRef("https://iqoqo.test/manifestations/902"), SCHEMA.inLanguage, Literal("de")) not in dict_g
+    assert (URIRef("https://iqoqo.test/manifestations/902"), SIOC.topic, Literal("indie")) not in dict_g
+
+    class _BareItemStub:
+        id = 777
+        manifestation_id = 888
+        manifestation = None
+        status = "available"
+        collection_status = "available"
+        condition = "good"
+        local_barcode = None
+        physical_location = None
+        meta = {}
+
+    orm_g = build_collection_rdf_graph([_BareItemStub()], base_url="https://iqoqo.test")
+    assert URIRef("https://iqoqo.test/expressions/777") not in set(orm_g.subjects())
+    assert URIRef("https://iqoqo.test/works/777") not in set(orm_g.subjects())
+    assert (URIRef("https://iqoqo.test/items/777"), FRBRER.exemplarOf, URIRef("https://iqoqo.test/manifestations/888")) in orm_g
+
+
+def test_c170_work_and_expression_anchors_enrich_child_manifestations(app) -> None:
+    """Passing a Work or Expression anchor recursively enriches child Expression and Manifestation graphs."""
+    with app.app_context():
+        work = Work(title="Anchored Album")
+        db.session.add(work)
+        db.session.flush()
+
+        expr = Expression(work_id=work.id, content_type="music", language="pl", meta={"tags": ["jazz"]})
+        db.session.add(expr)
+        db.session.flush()
+
+        manif = Manifestation(expression_id=expr.id, format="vinyl", publisher="Polskie Nagrania", meta={"catalog_number": "SXL 0236"})
+        db.session.add(manif)
+        db.session.flush()
+
+        pub_contrib = Contributor(name="Polskie Nagrania Studio", type="organization")
+        db.session.add(pub_contrib)
+        db.session.flush()
+
+        db.session.add(ManifestationContribution(manifestation_id=manif.id, contributor_id=pub_contrib.id, role="publisher"))
+        db.session.add(ImageScan(manifestation_id=manif.id, file_path="scans/jazz-front.jpg", scan_type="front"))
+        db.session.add(
+            SemanticLink(
+                entity_type="expression",
+                entity_id=expr.id,
+                authority="musicbrainz",
+                external_uri="https://musicbrainz.org/work/00000000-0000-0000-0000-000000000001",
+                status="accepted",
+                verified=True,
+            )
+        )
+        db.session.add(
+            SemanticLink(
+                entity_type="manifestation",
+                entity_id=manif.id,
+                authority="discogs",
+                external_uri="https://www.discogs.com/release/7654321",
+                status="accepted",
+                verified=True,
+            )
+        )
+        db.session.commit()
+
+        # Reload bare Work and bare Expression anchors cleanly
+        loaded_work = db.session.get(Work, work.id)
+        loaded_expr = db.session.get(Expression, expr.id)
+        assert loaded_work is not None and loaded_expr is not None
+
+        e_uri = URIRef(f"https://iqoqo.test/expressions/{expr.id}")
+        m_uri = URIRef(f"https://iqoqo.test/manifestations/{manif.id}")
+        c_uri = URIRef(f"https://iqoqo.test/contributors/{pub_contrib.id}")
+        scan_img = URIRef("https://iqoqo.test/scans/jazz-front.jpg")
+        mb_uri = URIRef("https://musicbrainz.org/work/00000000-0000-0000-0000-000000000001")
+        dc_uri = URIRef("https://www.discogs.com/release/7654321")
+
+        for anchor in (loaded_work, loaded_expr):
+            g = build_collection_rdf_graph([anchor], base_url="https://iqoqo.test", enrichment_profile="full")
+            assert (e_uri, SCHEMA.inLanguage, Literal("pl")) in g
+            assert (e_uri, SIOC.topic, Literal("jazz")) in g
+            assert (e_uri, OWL.sameAs, mb_uri) in g
+            assert (m_uri, SCHEMA.publisher, Literal("Polskie Nagrania")) in g
+            assert (m_uri, SCHEMA.contributor, c_uri) in g
+            assert (m_uri, SCHEMA.image, scan_img) in g
+            assert (m_uri, OWL.sameAs, dc_uri) in g
+            assert (m_uri, SCHEMA.inLanguage, Literal("pl")) not in g
+            assert (m_uri, SIOC.topic, Literal("jazz")) not in g

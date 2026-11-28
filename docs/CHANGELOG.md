@@ -9,9 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **FRBR Consumption Activity Ontology & Meta Drift Cleanup Utility (`C170`)**:
+  - Defined `iqoqo:ItemStatusLog` (`statusLogItem`, `statusLogActor`, `oldStatus`, `newStatus`, `statusChangedAt`) and `iqoqo:ReadingSession` (`sessionItem`, `sessionDurationMinutes`, `sessionStartedAt`, `sessionEndedAt`, `sessionNotes`) in `docs/ontology/iqoqo.ttl` with SHACL shapes in `docs/ontology/iqoqo-shapes.ttl` and registered them in `scripts/sync_ontology.py`.
+  - Added idempotent keyset-paginated CLI utility [`scripts/clean_frbr_meta_drift.py`](../scripts/clean_frbr_meta_drift.py) (`--dry-run` / `--apply`) to purge legacy cross-tier keys (`publisher` from `Work.meta`; `Authors`, `mechanics`, `work_kind`, `issn` from `Manifestation.meta`).
+
 ### Changed
 
+- **Strict `F2` Expression vs `F3` Manifestation RDF Separation & SPARQL Migration Guide (`C170`)**:
+  - Moved `schema:inLanguage`, `sioc:topic`, and live-concert `schema:MusicEvent` (`schema:startDate`, `schema:location`, `schema:performer`) triples strictly onto canonical `Expression` IRIs (`<BASE_URL>/expressions/<id>`) in `app/core/frbr_service.py` (forbidding `schema:inLanguage` and `sioc:topic` on `Manifestation` in `iqoqo-shapes.ttl`). Downstream SPARQL queries starting from `Manifestation` must join `frbrer:embodimentOf ?e` (documented in `docs/SEMANTIC_WEB.md`).
+
 ### Fixed
+
+- **Synthetic Tier IRI Aliasing, Work/Expression Enrichment & Ingestion Tier Purity (`C170`)**:
+  - Removed synthetic `expression_id = item_id` / `work_id = expression_id` fallbacks in `app/core/frbr_service.py` (`build_collection_rdf_graph`, `_enrich_dict_item`) and `app/core/export_service.py`, and updated `_enrich_graph_from_db()` to recursively enrich child `Expression` and `Manifestation` entities when serializing `Work` or `Expression` anchors.
+  - Stopped writing `publisher` onto `Work.meta` and `Authors`, `mechanics`, `work_kind`, and `issn` onto `Manifestation.meta` in `app/core/ingest.py` (`IngestService`) and `app/core/frbr_service.py` (`get_or_create_book_manifestation`).
 
 ## [1.2.0] - 2026-11-27
 

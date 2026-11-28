@@ -253,23 +253,23 @@ class ExportService:
                 work = expr.work if expr else None
 
                 item_id = item.id
-                m_id = m.id if m else item_id
-                e_id = expr.id if expr else m_id
-                w_id = work.id if work else e_id
+                m_id = m.id if m else None
+                e_id = expr.id if expr else None
+                w_id = work.id if work else None
 
                 i_iri = f"{resolved_base_url}/items/{item_id}"
-                m_iri = f"{resolved_base_url}/manifestations/{m_id}"
-                e_iri = f"{resolved_base_url}/expressions/{e_id}"
-                w_iri = f"{resolved_base_url}/works/{w_id}"
+                m_iri = f"{resolved_base_url}/manifestations/{m_id}" if m_id is not None else None
+                e_iri = f"{resolved_base_url}/expressions/{e_id}" if e_id is not None else None
+                w_iri = f"{resolved_base_url}/works/{w_id}" if w_id is not None else None
 
                 nodes_to_emit: list[dict[str, Any]] = []
 
                 # Work node
-                if w_iri not in seen_entity_iris:
+                if work and w_iri and w_iri not in seen_entity_iris:
                     seen_entity_iris.add(w_iri)
-                    w_title = (work.title if work else getattr(m, "title", "Untitled")) or "Untitled"
+                    w_title = (work.title or (m.title if m else None) or "Untitled") or "Untitled"
                     authors: list[str] = []
-                    if work and work.meta and isinstance(work.meta, dict):
+                    if work.meta and isinstance(work.meta, dict):
                         raw_authors = work.meta.get("authors") or work.meta.get("Authors")
                         if isinstance(raw_authors, list):
                             authors = [str(a) for a in raw_authors if a]
@@ -295,39 +295,40 @@ class ExportService:
                     nodes_to_emit.append(w_node)
 
                 # Expression node
-                if e_iri not in seen_entity_iris:
+                if expr and e_iri and e_iri not in seen_entity_iris:
                     seen_entity_iris.add(e_iri)
                     e_node: dict[str, Any] = {
                         "@id": e_iri,
                         "@type": ["frbr:Expression", "frbrer:Expression"],
-                        "expressionOf": w_iri,
                     }
-                    if expr and expr.language:
+                    if w_iri:
+                        e_node["expressionOf"] = w_iri
+                    if expr.language:
                         e_node["language"] = expr.language
                         e_node["schema:inLanguage"] = expr.language
                     nodes_to_emit.append(e_node)
 
                 # Manifestation node
-                if m_iri not in seen_entity_iris:
+                if m and m_iri and m_iri not in seen_entity_iris:
                     seen_entity_iris.add(m_iri)
-                    m_title = (m.title if m else getattr(work, "title", "Untitled")) or "Untitled"
+                    m_title = (m.title or (work.title if work else None) or "Untitled") or "Untitled"
                     m_node: dict[str, Any] = {
                         "@id": m_iri,
                         "@type": ["frbr:Manifestation", "frbrer:Manifestation", "schema:CreativeWork"],
-                        "embodimentOf": e_iri,
                         "title": m_title,
                         "schema:name": m_title,
                     }
-                    if m:
-                        # Physical attributes strictly on Manifestation
-                        if m.isbn13 and len(m.isbn13) == 13 and m.isbn13.isdigit():
-                            m_node["isbn"] = m.isbn13
-                        if m.publisher:
-                            m_node["publisher"] = m.publisher
-                        if m.publication_date:
-                            m_node["schema:datePublished"] = str(m.publication_date)
-                        if m.format or m.format_type:
-                            m_node["format"] = m.format or m.format_type
+                    if e_iri:
+                        m_node["embodimentOf"] = e_iri
+                    # Physical attributes strictly on Manifestation
+                    if m.isbn13 and len(m.isbn13) == 13 and m.isbn13.isdigit():
+                        m_node["isbn"] = m.isbn13
+                    if m.publisher:
+                        m_node["publisher"] = m.publisher
+                    if m.publication_date:
+                        m_node["schema:datePublished"] = str(m.publication_date)
+                    if m.format or m.format_type:
+                        m_node["format"] = m.format or m.format_type
                     nodes_to_emit.append(m_node)
 
                 # Item node
@@ -336,8 +337,9 @@ class ExportService:
                     i_node: dict[str, Any] = {
                         "@id": i_iri,
                         "@type": ["frbr:Item", "frbrer:Item"],
-                        "exemplarOf": m_iri,
                     }
+                    if m_iri:
+                        i_node["exemplarOf"] = m_iri
                     if item.condition:
                         i_node["schema:itemCondition"] = item.condition
                     if item.status:

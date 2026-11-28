@@ -191,8 +191,10 @@ class TestSchemaOrgTypeMapping:
             }
         ]
         g = self._serialize_and_parse(items)
+        e_uri = URIRef("http://localhost:5000/expressions/e1")
         m_uri = URIRef("http://localhost:5000/manifestations/m1")
-        assert (m_uri, SCHEMA.inLanguage, Literal("fr")) in g
+        assert (e_uri, SCHEMA.inLanguage, Literal("fr")) in g
+        assert (m_uri, SCHEMA.inLanguage, Literal("fr")) not in g
 
     def test_no_content_type_still_has_creative_work(self):
         items = [
