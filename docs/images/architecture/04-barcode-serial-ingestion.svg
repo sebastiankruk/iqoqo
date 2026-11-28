@@ -15,10 +15,10 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.2.0 Architecture Blueprint -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
 <svg id="svg-bp4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp4-title bp4-desc">
-            <title id="bp4-title">04 · Barcode, ISSN/977 Periodical &amp; Multi-Provider Ingestion Pipeline — iqoqo v1.2.0</title>
-            <desc id="bp4-desc">7-stage swimlane ingestion flowchart for iqoqo v1.2.0 showing 8 TopBar formats, 15s AbortController client capture, local preview resolution, Prefix Router with cd_dvd_combo/vcd, 6s multi-provider waterfalls with Primo VE BN fallback, Disambiguation Gates, and WEMI persistence.</desc>
+            <title id="bp4-title">04 · Barcode, ISSN/977 Periodical &amp; Multi-Provider Ingestion Pipeline — iqoqo v1.3.0</title>
+            <desc id="bp4-desc">7-stage swimlane ingestion flowchart for iqoqo v1.3.0 showing 8 TopBar formats, 15s AbortController client capture, local preview resolution, Prefix Router with cd_dvd_combo/vcd, 6s multi-provider waterfalls with Primo VE BN fallback, Disambiguation Gates, and WEMI persistence.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .title { font-family: Georgia, 'Merriweather', serif; font-size: 20px; font-weight: 700; fill: #2B3D4F; }
@@ -97,7 +97,7 @@
             <text x="32" y="55" class="sub">Blueprint 4 of 12  •  8-Format TopBar, 15s AbortController, Primo VE BN Fallback, Disambiguation &amp; WEMI Persistence</text>
             <rect x="1256" y="16" width="152" height="32" rx="16" class="ver-pill"/>
             <circle cx="1276" cy="32" r="4" class="ver-dot"/>
-            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.2.0</text>
+            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== ROW 1: STAGES 1–3 ==================== -->
             <rect x="32" y="74" width="1376" height="154" rx="12" class="lane-indigo"/>

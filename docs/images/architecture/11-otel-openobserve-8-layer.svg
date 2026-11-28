@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp11" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp11-title bp11-desc">
             <title id="bp11-title">Blueprint 11: Zero-Blind-Spot 8-Layer OpenTelemetry &amp; OpenObserve Pipeline</title>
-            <desc id="bp11-desc">Modern Athenaeum observability topology for iqoqo v1.2.0 showing all 8 instrumented layers (L1–L8), OTel Collector gRPC :4317 and http/protobuf :4318 fan-in, direct Browser RUM /rum/ bypass, OpenObserve v0.91.5 Parquet SQL store, and make status verification bar.</desc>
+            <desc id="bp11-desc">Modern Athenaeum observability topology for iqoqo v1.3.0 showing all 8 instrumented layers (L1–L8), OTel Collector gRPC :4317 and http/protobuf :4318 fan-in, direct Browser RUM /rum/ bypass, OpenObserve v0.91.5 Parquet SQL store, and make status verification bar.</desc>
             <defs>
               <style>
                 .b11-bg { fill: #FDFBF7; }
@@ -95,7 +95,7 @@
             <text x="36" y="57" class="b11-sub">Unified OTLP Fan-In (gRPC :4317 / HTTP :4318) • Direct Browser RUM Bypass • Parquet ANSI SQL Store</text>
             <rect x="1152" y="17" width="252" height="30" rx="15" class="b11-pill-ver"/>
             <circle cx="1170" cy="32" r="4" fill="#D15400"/>
-            <text x="1284" y="36" text-anchor="middle" class="b11-pill-ver-t">iqoqo v1.2.0 • Modern Athenaeum</text>
+            <text x="1284" y="36" text-anchor="middle" class="b11-pill-ver-t">iqoqo v1.3.0 • Modern Athenaeum</text>
             <line x1="36" y1="71" x2="1404" y2="71" stroke="#E5DFD3" stroke-width="1.2"/>
 
             <!-- ==================== LEFT COLUMN: 3 GROUPS OF 8 LAYERS ==================== -->
