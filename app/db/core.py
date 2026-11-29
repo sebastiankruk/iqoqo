@@ -121,14 +121,18 @@ DUPLICATE_RESOLUTION_LLAMA: str = "llama"
 
 class SemanticLink(db.Model):  # type: ignore[name-defined]
     """
-    Linked Open Data (LOD) link connecting FRBR entities to external authorities.
+    Linked Open Data (LOD) and external reference link connecting FRBR entities to external authorities or URLs.
 
-    Supported authorities: ``dbpedia``, ``geonames``, ``wordnet``.
+    Supported formal LOD authorities (serialized as ``owl:sameAs`` + ``schema:sameAs``):
+    ``dbpedia``, ``wikidata``, ``viaf``, ``musicbrainz``, ``discogs``, ``geonames``,
+    ``wordnet``, ``opencollections``.
+    Supported reference URL authority (serialized as ``rdfs:seeAlso`` + ``schema:sameAs``):
+    ``custom_url``.
     Entities mapped:
-    - ``work``: DBpedia creative works, WordNet synsets
-    - ``expression``: Expression-level realization authority links
-    - ``manifestation``: GeoNames publication places, publishers, format URIs
-    - ``contributor``: DBpedia person / organisation
+    - ``work``: DBpedia/Wikidata/VIAF creative works, WordNet synsets, reference URLs
+    - ``expression``: Expression-level realization authority links and URLs
+    - ``manifestation``: GeoNames publication places, publishers, format URIs, edition URLs
+    - ``contributor``: DBpedia/Wikidata/VIAF/MusicBrainz/Discogs person or organisation
     """
 
     __tablename__ = "semantic_links"

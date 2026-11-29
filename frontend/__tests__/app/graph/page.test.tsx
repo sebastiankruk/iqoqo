@@ -58,6 +58,12 @@ vi.mock("@/lib/api/hooks/catalog", async importOriginal => {
       mockUseCatalogLibraryGraph(entityTypes, edgeTypes, enabled),
     useCatalogGraphSearch: (q: string, types?: string, limit?: number, enabled?: boolean) =>
       mockUseCatalogGraphSearch(q, types, limit, enabled),
+    useSemanticLinks: () => ({ data: undefined, isLoading: false }),
+    useEntitySemanticLinks: () => ({ data: undefined, isLoading: false }),
+    useTriggerRelink: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
+    useDeleteSemanticLink: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
+    useCreateSemanticLink: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
+    useDeleteSemanticLinkById: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   };
 });
 

@@ -742,6 +742,8 @@ export function ManifestationDetailClient({ manifestationId, initialManifestatio
             {/* Linked Open Data (LOD) Entities */}
             <SemanticLinks
               manifestationId={manifestation.id}
+              workId={manifestation.work_id}
+              expressionId={manifestation.expression_id}
               canEdit={Boolean(userProfile?.permissions?.includes(PermissionName.WRITE_METADATA))}
             />
           </div>

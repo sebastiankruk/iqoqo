@@ -642,7 +642,8 @@ iqoqo:SemanticLinkShape a sh:NodeShape ;
         sh:minCount 1 ;
         sh:maxCount 1 ;
         sh:datatype xsd:string ;
-        sh:message "semanticAuthority must be an authority identifier string." ;
+        sh:in ( "dbpedia" "wikidata" "viaf" "musicbrainz" "discogs" "geonames" "wordnet" "opencollections" "custom_url" ) ;
+        sh:message "semanticAuthority must be one of: dbpedia, wikidata, viaf, musicbrainz, discogs, geonames, wordnet, opencollections, custom_url." ;
     ] ;
     sh:property [
         sh:path iqoqo:externalUri ;

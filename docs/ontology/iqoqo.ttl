@@ -953,7 +953,7 @@ iqoqo:scanSource a owl:DatatypeProperty ;
 
 :semanticAuthority a owl:DatatypeProperty ;
     rdfs:label "semantic authority" ;
-    rdfs:comment "LOD authority source ('dbpedia', 'geonames', 'wordnet')." ;
+    rdfs:comment "LOD authority source or reference URL discriminator ('dbpedia', 'wikidata', 'viaf', 'musicbrainz', 'discogs', 'geonames', 'wordnet', 'opencollections', 'custom_url')." ;
     rdfs:domain :SemanticLink ;
     rdfs:range xsd:string .
 

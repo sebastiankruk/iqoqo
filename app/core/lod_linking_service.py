@@ -27,6 +27,7 @@ import re
 import sqlite3
 from difflib import SequenceMatcher
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import requests
 from sqlalchemy import func, select
@@ -36,13 +37,41 @@ from app.core.cache import cache
 from app.core.config_service import ConfigService
 from app.db import db
 from app.db.contributions import Contributor, WorkContribution
-from app.db.core import Manifestation, SemanticLink, Work
+from app.db.core import EntityAuditLog, Expression, Manifestation, SemanticLink, Work
+from app.utils.http_client import is_safe_url
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "iqoqo/0.8.2 (https://iqoqo.org; dev@kruk.me)"
 DEFAULT_REQUEST_TIMEOUT = 3.0
 CACHE_TTL_24H = 86400  # 24 hours in seconds
+
+FORMAL_LOD_AUTHORITIES: frozenset[str] = frozenset(
+    {
+        "dbpedia",
+        "wikidata",
+        "viaf",
+        "musicbrainz",
+        "discogs",
+        "geonames",
+        "wordnet",
+        "opencollections",
+    }
+)
+CUSTOM_URL_AUTHORITY = "custom_url"
+ALLOWED_SEMANTIC_LINK_AUTHORITIES: frozenset[str] = FORMAL_LOD_AUTHORITIES | {CUSTOM_URL_AUTHORITY}
+ALLOWED_SEMANTIC_LINK_ENTITY_TYPES: frozenset[str] = frozenset({"work", "expression", "manifestation", "contributor"})
+MAX_SEMANTIC_LINK_URI_LENGTH = 2048
+MAX_SEMANTIC_LINK_LABEL_LENGTH = 500
+
+
+class SemanticLinkError(ValueError):
+    """Domain validation error carrying the HTTP status code for manual SemanticLink operations."""
+
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 MEDIA_CATEGORY_DBO_MAP: dict[str, str] = {
     "book": "dbo:Book",
@@ -2445,15 +2474,11 @@ def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) 
     return created_links
 
 
-def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, Any]:
-    """Retrieve and group semantic links for a manifestation and its parent work."""
-    manifestation = db.session.get(Manifestation, manifestation_id)
-    if not manifestation:
-        return {"manifestation_id": manifestation_id, "links": [], "grouped": {}}
-
-    all_links = manifestation.get_semantic_links(include_work=True, status=None)
-    serialized = [link.to_dict() for link in all_links]
-
+def _serialize_and_group_semantic_links(
+    links: list[SemanticLink],
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Serialize SemanticLink rows and group them cleanly by authority slug."""
+    serialized = [link.to_dict() for link in links]
     grouped: dict[str, list[dict[str, Any]]] = {
         "dbpedia": [],
         "geonames": [],
@@ -2462,6 +2487,17 @@ def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, An
     for item in serialized:
         auth = item.get("authority", "other")
         grouped.setdefault(auth, []).append(item)
+    return serialized, grouped
+
+
+def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, Any]:
+    """Retrieve and group semantic links for a manifestation and its parent work."""
+    manifestation = db.session.get(Manifestation, manifestation_id)
+    if not manifestation:
+        return {"manifestation_id": manifestation_id, "links": [], "grouped": {}}
+
+    all_links = manifestation.get_semantic_links(include_work=True, status=None)
+    serialized, grouped = _serialize_and_group_semantic_links(all_links)
 
     return {
         "manifestation_id": manifestation_id,
@@ -2469,3 +2505,229 @@ def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, An
         "links": serialized,
         "grouped": grouped,
     }
+
+
+def validate_semantic_link_uri(raw_uri: Any) -> tuple[str | None, str | None]:
+    """Validate an external LOD URI or reference URL against length, scheme, and SSRF policies."""
+    if not isinstance(raw_uri, str):
+        return None, "external_uri must be a non-empty string"
+    uri = raw_uri.strip()
+    if not uri:
+        return None, "external_uri must not be empty"
+    if len(uri) > MAX_SEMANTIC_LINK_URI_LENGTH:
+        return None, f"external_uri exceeds maximum length of {MAX_SEMANTIC_LINK_URI_LENGTH} characters"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in uri):
+        return None, "external_uri contains invalid whitespace or control characters"
+
+    try:
+        parts = urlsplit(uri)
+    except ValueError:
+        return None, "Invalid external_uri format"
+
+    if parts.scheme.lower() not in {"http", "https"}:
+        return None, "Only http:// and https:// URLs are allowed"
+    if not parts.netloc or not parts.hostname:
+        return None, "external_uri must include a valid hostname"
+    if not is_safe_url(uri):
+        return None, "external_uri targets a restricted, private, or non-routable address"
+
+    return uri, None
+
+
+def _resolve_semantic_link_target(entity_type: str, entity_id: int) -> Any:
+    """Fetch the ORM target entity for a validated SemanticLink entity_type."""
+    model_map: dict[str, Any] = {
+        "work": Work,
+        "expression": Expression,
+        "manifestation": Manifestation,
+        "contributor": Contributor,
+    }
+    model = model_map.get(entity_type)
+    if model is None:
+        return None
+    return db.session.get(model, entity_id)
+
+
+def get_entity_semantic_links_dict(entity_type: Any, entity_id: Any) -> dict[str, Any]:
+    """Retrieve and group semantic links scoped to a specific Work, Expression, Manifestation, or Contributor."""
+    norm_type = str(entity_type or "").strip().lower()
+    if norm_type not in ALLOWED_SEMANTIC_LINK_ENTITY_TYPES:
+        raise SemanticLinkError(
+            f"Invalid entity_type '{norm_type}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_ENTITY_TYPES))}",
+            400,
+        )
+    if isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id <= 0:
+        raise SemanticLinkError("entity_id must be a positive integer", 400)
+
+    target = _resolve_semantic_link_target(norm_type, entity_id)
+    if target is None:
+        raise SemanticLinkError(f"{norm_type.capitalize()} {entity_id} not found", 404)
+
+    if norm_type == "manifestation":
+        payload = get_manifestation_semantic_links_dict(entity_id)
+        return {**payload, "entity_type": "manifestation", "entity_id": entity_id}
+
+    if norm_type == "work":
+        links = target.get_semantic_links(status=None, include_contributors=True)
+    elif norm_type == "expression":
+        links = list(
+            db.session.execute(
+                select(SemanticLink).where(
+                    SemanticLink.entity_type == "expression",
+                    SemanticLink.entity_id == entity_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        contrib_ids = {ec.contributor_id for ec in (getattr(target, "contributions", None) or []) if ec.contributor_id}
+        if contrib_ids:
+            links.extend(
+                db.session.execute(
+                    select(SemanticLink).where(
+                        SemanticLink.entity_type == "contributor",
+                        SemanticLink.entity_id.in_(contrib_ids),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    else:
+        links = list(
+            db.session.execute(
+                select(SemanticLink).where(
+                    SemanticLink.entity_type == "contributor",
+                    SemanticLink.entity_id == entity_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    serialized, grouped = _serialize_and_group_semantic_links(links)
+    return {
+        "entity_type": norm_type,
+        "entity_id": entity_id,
+        "total": len(serialized),
+        "links": serialized,
+        "grouped": grouped,
+    }
+
+
+def create_manual_semantic_link(
+    *,
+    entity_type: Any,
+    entity_id: Any,
+    authority: Any,
+    external_uri: Any,
+    pref_label: Any = None,
+    actor_id: Any = None,
+) -> SemanticLink:
+    """Create a manually curated SemanticLink with strict SSRF, target, and uniqueness guards."""
+    norm_type = str(entity_type or "").strip().lower()
+    if norm_type not in ALLOWED_SEMANTIC_LINK_ENTITY_TYPES:
+        raise SemanticLinkError(
+            f"Invalid entity_type '{norm_type}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_ENTITY_TYPES))}",
+            400,
+        )
+
+    if isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id <= 0:
+        raise SemanticLinkError("entity_id must be a positive integer", 400)
+
+    target = _resolve_semantic_link_target(norm_type, entity_id)
+    if target is None:
+        raise SemanticLinkError(f"{norm_type.capitalize()} {entity_id} not found", 404)
+
+    norm_auth = str(authority or "").strip().lower()
+    if norm_auth not in ALLOWED_SEMANTIC_LINK_AUTHORITIES:
+        raise SemanticLinkError(
+            f"Invalid authority '{norm_auth}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_AUTHORITIES))}",
+            400,
+        )
+
+    clean_uri, uri_err = validate_semantic_link_uri(external_uri)
+    if uri_err or not clean_uri:
+        raise SemanticLinkError(uri_err or "Invalid external_uri", 400)
+
+    clean_label: str | None = None
+    if pref_label is not None:
+        if not isinstance(pref_label, str):
+            raise SemanticLinkError("pref_label must be a string", 400)
+        stripped_label = pref_label.strip()
+        if len(stripped_label) > MAX_SEMANTIC_LINK_LABEL_LENGTH:
+            raise SemanticLinkError(
+                f"pref_label exceeds maximum length of {MAX_SEMANTIC_LINK_LABEL_LENGTH} characters",
+                400,
+            )
+        clean_label = stripped_label or None
+
+    existing = db.session.execute(
+        select(SemanticLink).where(
+            SemanticLink.entity_type == norm_type,
+            SemanticLink.entity_id == entity_id,
+            SemanticLink.external_uri == clean_uri,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise SemanticLinkError("Semantic link already exists for this entity and URI", 409)
+
+    link = SemanticLink(
+        entity_type=norm_type,
+        entity_id=entity_id,
+        authority=norm_auth,
+        external_uri=clean_uri,
+        pref_label=clean_label,
+        confidence=1.0,
+        match_strategy="manual",
+        verified=True,
+        status="accepted",
+    )
+    try:
+        db.session.add(link)
+        db.session.flush()
+        db.session.add(
+            EntityAuditLog(
+                entity_type=norm_type,
+                entity_id=entity_id,
+                actor_id=actor_id,
+                change_type="semantic_link_created",
+                diff={
+                    "link_id": link.id,
+                    "authority": norm_auth,
+                    "external_uri": clean_uri,
+                    "pref_label": clean_label,
+                    "match_strategy": "manual",
+                },
+            )
+        )
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise SemanticLinkError("Semantic link already exists for this entity and URI", 409) from exc
+
+    return link
+
+
+def delete_semantic_link_by_id(link_id: int, actor_id: Any = None) -> None:
+    """Delete a SemanticLink directly by ID and record its removal in EntityAuditLog."""
+    link = db.session.get(SemanticLink, link_id)
+    if link is None:
+        raise SemanticLinkError("Semantic link not found", 404)
+
+    db.session.add(
+        EntityAuditLog(
+            entity_type=link.entity_type,
+            entity_id=link.entity_id,
+            actor_id=actor_id,
+            change_type="semantic_link_deleted",
+            diff={
+                "link_id": link.id,
+                "authority": link.authority,
+                "external_uri": link.external_uri,
+                "old_status": link.status,
+                "new_status": "deleted",
+            },
+        )
+    )
+    db.session.delete(link)
+    db.session.commit()

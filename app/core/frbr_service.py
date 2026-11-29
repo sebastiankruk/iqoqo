@@ -2570,6 +2570,24 @@ def _emit_expression_rdf_triples(
         g.add((e_uri, SCHEMA.location, Literal(str(location))))
 
 
+def _emit_semantic_link_triple(g: Graph, subj_uri: URIRef, link: Any) -> None:
+    """Emit RDF equivalence or seeAlso triples for one accepted SemanticLink."""
+    ext_uri = link.get("external_uri") if isinstance(link, dict) else getattr(link, "external_uri", None)
+    if not ext_uri:
+        return
+    safe_ext = _safe_iri(str(ext_uri))
+    if safe_ext is None or not safe_ext.startswith(("http://", "https://")):
+        return
+    authority = str(link.get("authority", "") if isinstance(link, dict) else getattr(link, "authority", "")).strip().lower()
+    ext_ref = URIRef(safe_ext)
+    if authority == "custom_url":
+        g.add((subj_uri, RDFS.seeAlso, ext_ref))
+        g.add((subj_uri, SCHEMA.sameAs, ext_ref))
+    else:
+        g.add((subj_uri, OWL.sameAs, ext_ref))
+        g.add((subj_uri, SCHEMA.sameAs, ext_ref))
+
+
 def _enrich_dict_item(g: Graph, item: dict[str, Any], base_url: str) -> None:
     """Enrich graph with relational and provenance metadata from a plain dictionary item."""
     m_id = item.get("manifestation_id")
@@ -2634,24 +2652,19 @@ def _enrich_dict_item(g: Graph, item: dict[str, Any], base_url: str) -> None:
     for link in item.get("semantic_links", []):
         link_status = link.get("status", "accepted") if isinstance(link, dict) else getattr(link, "status", "accepted")
         if link_status == "accepted":
-            ext_uri = link.get("external_uri") if isinstance(link, dict) else getattr(link, "external_uri", None)
             e_type = link.get("entity_type") if isinstance(link, dict) else getattr(link, "entity_type", "manifestation")
             e_id_link = link.get("entity_id") if isinstance(link, dict) else getattr(link, "entity_id", None)
-            if ext_uri:
-                safe_link = _safe_iri(str(ext_uri))
-                if safe_link:
-                    target_uri: URIRef | None
-                    if e_type == "contributor":
-                        target_uri = _related_uri("contributors", e_id_link, base_url) if e_id_link else None
-                    elif e_type == "work":
-                        target_uri = w_uri
-                    elif e_type == "expression":
-                        target_uri = e_uri
-                    else:
-                        target_uri = m_uri
-                    if target_uri is not None:
-                        g.add((target_uri, OWL.sameAs, URIRef(safe_link)))
-                        g.add((target_uri, SCHEMA.sameAs, URIRef(safe_link)))
+            target_uri: URIRef | None
+            if e_type == "contributor":
+                target_uri = _related_uri("contributors", e_id_link, base_url) if e_id_link else None
+            elif e_type == "work":
+                target_uri = w_uri
+            elif e_type == "expression":
+                target_uri = e_uri
+            else:
+                target_uri = m_uri
+            if target_uri is not None:
+                _emit_semantic_link_triple(g, target_uri, link)
 
     if w_uri is not None:
         for sm in item.get("series_memberships", []):
@@ -3098,16 +3111,11 @@ def _enrich_graph_from_db(
         if sem_clauses:
             sem_links = db.session.execute(select(SemanticLink).where(SemanticLink.status == "accepted", or_(*sem_clauses))).scalars().all()
             for sl in sem_links:
-                safe_ext = _safe_iri(sl.external_uri)
-                if safe_ext is None:
-                    continue
                 if sl.entity_type == "contributor":
                     subj_uri = _related_uri("contributors", sl.entity_id, base_url)
                 else:
                     subj_uri = _frbr_uri(sl.entity_type, sl.entity_id, base_url)
-                ext_ref = URIRef(safe_ext)
-                g.add((subj_uri, OWL.sameAs, ext_ref))
-                g.add((subj_uri, SCHEMA.sameAs, ext_ref))
+                _emit_semantic_link_triple(g, subj_uri, sl)
     except (SQLAlchemyError, AttributeError, KeyError):
         pass
 
@@ -3934,11 +3942,7 @@ def build_collection_rdf_graph(
         if m_uri is not None and m_obj and hasattr(m_obj, "semantic_links"):
             for sl in getattr(m_obj, "semantic_links", []) or []:
                 if getattr(sl, "status", None) == "accepted":
-                    ext_iri = _safe_iri(str(sl.external_uri))
-                    if ext_iri:
-                        ext_ref = URIRef(ext_iri)
-                        g.add((m_uri, OWL.sameAs, ext_ref))
-                        g.add((m_uri, SCHEMA.sameAs, ext_ref))
+                    _emit_semantic_link_triple(g, m_uri, sl)
 
         # External LOD semantic links and series memberships for Work
         w_obj = None
@@ -3950,11 +3954,7 @@ def build_collection_rdf_graph(
         if w_uri is not None and w_obj and hasattr(w_obj, "semantic_links"):
             for sl in getattr(w_obj, "semantic_links", []) or []:
                 if getattr(sl, "status", None) == "accepted":
-                    ext_iri = _safe_iri(str(sl.external_uri))
-                    if ext_iri:
-                        ext_ref = URIRef(ext_iri)
-                        g.add((w_uri, OWL.sameAs, ext_ref))
-                        g.add((w_uri, SCHEMA.sameAs, ext_ref))
+                    _emit_semantic_link_triple(g, w_uri, sl)
 
         if w_uri is not None and w_obj and hasattr(w_obj, "series_memberships"):
             for sm in getattr(w_obj, "series_memberships", []) or []:

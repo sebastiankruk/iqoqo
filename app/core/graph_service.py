@@ -278,6 +278,13 @@ def _merge_lod_node(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
         existing["label"] = incoming_label
 
 
+def _semantic_edge_spec(link: SemanticLink) -> tuple[str, str]:
+    """Return relation type and human label distinguishing custom reference URLs from formal LOD links."""
+    if link.authority == "custom_url":
+        return "see_also", "seeAlso (URL)"
+    return "same_as", f"sameAs ({link.authority})"
+
+
 def _lod_node_dict(link: SemanticLink, *, hop: int) -> dict[str, Any]:
     fallback_label = (link.external_uri or "").rstrip("/").rsplit("/", 1)[-1] or link.authority
     canonical_uri = _canonical_lod_uri(link.external_uri or "")
@@ -290,6 +297,7 @@ def _lod_node_dict(link: SemanticLink, *, hop: int) -> dict[str, Any]:
         "authority": link.authority,
         "external_uri": link.external_uri,
         "canonical_uri": canonical_uri,
+        "relation": "see_also" if link.authority == "custom_url" else "same_as",
         "hop": hop,
         "is_anchor": False,
         "url": link.external_uri,
@@ -784,7 +792,8 @@ class GraphService:
             for sl in lod_rows:
                 lod_payload = _lod_node_dict(sl, hop=0)
                 if try_add_node(lod_payload["id"], lod_payload):
-                    add_edge(_node_key(sl.entity_type, sl.entity_id), lod_payload["id"], "same_as", "lod", f"sameAs ({sl.authority})")
+                    rel_type, rel_label = _semantic_edge_spec(sl)
+                    add_edge(_node_key(sl.entity_type, sl.entity_id), lod_payload["id"], rel_type, "lod", rel_label)
 
         # 7. Connect edges between present nodes
         present_item_ids = [int(k.split(":")[1]) for k in nodes if k.startswith("item:")]
@@ -1034,7 +1043,8 @@ class GraphService:
         for link in links:
             lod_payload = _lod_node_dict(link, hop=next_hop)
             if try_add_node(lod_payload["id"], lod_payload):
-                add_edge(source_key, lod_payload["id"], "same_as", "lod", f"sameAs ({link.authority})")
+                rel_type, rel_label = _semantic_edge_spec(link)
+                add_edge(source_key, lod_payload["id"], rel_type, "lod", rel_label)
 
     @staticmethod
     def _expand_work(

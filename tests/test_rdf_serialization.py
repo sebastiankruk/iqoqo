@@ -31,7 +31,7 @@ import json
 import pytest
 from rdflib import Graph, Literal, Namespace, URIRef
 from rdflib.compare import isomorphic
-from rdflib.namespace import OWL, RDF, XSD
+from rdflib.namespace import OWL, RDF, RDFS, XSD
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -1408,3 +1408,66 @@ def test_c170_work_and_expression_anchors_enrich_child_manifestations(app) -> No
             assert (m_uri, OWL.sameAs, dc_uri) in g
             assert (m_uri, SCHEMA.inLanguage, Literal("pl")) not in g
             assert (m_uri, SIOC.topic, Literal("jazz")) not in g
+
+
+def test_c166_formal_lod_vs_custom_url_rdf_and_graph_semantics(app) -> None:
+    """Formal LOD links emit owl:sameAs while custom_url emits rdfs:seeAlso + schema:sameAs without owl:sameAs."""
+    from app.core.graph_service import GraphService
+
+    with app.app_context():
+        work = Work(title="Solaris")
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="pl")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="book")
+        db.session.add(manif)
+        db.session.flush()
+
+        wikidata_url = "https://www.wikidata.org/wiki/Q261281"
+        custom_url = "https://lem.pl/ksiazki/solaris"
+        db.session.add(
+            SemanticLink(
+                entity_type="work",
+                entity_id=work.id,
+                authority="wikidata",
+                external_uri=wikidata_url,
+                pref_label="Solaris (Wikidata)",
+                match_strategy="manual",
+                verified=True,
+                status="accepted",
+            )
+        )
+        db.session.add(
+            SemanticLink(
+                entity_type="manifestation",
+                entity_id=manif.id,
+                authority="custom_url",
+                external_uri=custom_url,
+                pref_label="Official Lem Page",
+                match_strategy="manual",
+                verified=True,
+                status="accepted",
+            )
+        )
+        db.session.commit()
+
+        loaded_manif = db.session.get(Manifestation, manif.id)
+        g = build_collection_rdf_graph([loaded_manif], base_url="https://iqoqo.test", enrichment_profile="full")
+        w_uri = URIRef(f"https://iqoqo.test/works/{work.id}")
+        m_uri = URIRef(f"https://iqoqo.test/manifestations/{manif.id}")
+        wd_ref = URIRef(wikidata_url)
+        custom_ref = URIRef(custom_url)
+
+        assert (w_uri, OWL.sameAs, wd_ref) in g
+        assert (w_uri, SCHEMA.sameAs, wd_ref) in g
+
+        assert (m_uri, RDFS.seeAlso, custom_ref) in g
+        assert (m_uri, SCHEMA.sameAs, custom_ref) in g
+        assert (m_uri, OWL.sameAs, custom_ref) not in g
+
+        graph_payload = GraphService.build_neighborhood("manifestation", manif.id, depth=3)
+        lod_edges = [e for e in graph_payload["edges"] if e.get("category") == "lod"]
+        assert any(e["relation"] == "same_as" and "wikidata" in e["label"] for e in lod_edges)
+        assert any(e["relation"] == "see_also" and e["label"] == "seeAlso (URL)" for e in lod_edges)

@@ -1267,6 +1267,110 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path in ("/api/semantic-links", "/api/v1/semantic-links") and method == "get":
+                    operation.setdefault("parameters", [])
+                    existing_names = {p.get("name") for p in operation["parameters"] if isinstance(p, dict)}
+                    if "entity_type" not in existing_names:
+                        operation["parameters"].append(
+                            {
+                                "name": "entity_type",
+                                "in": "query",
+                                "required": True,
+                                "schema": {
+                                    "type": "string",
+                                    "enum": ["work", "expression", "manifestation", "contributor"],
+                                },
+                                "description": "Target FRBR or Contributor tier.",
+                            }
+                        )
+                    if "entity_id" not in existing_names:
+                        operation["parameters"].append(
+                            {
+                                "name": "entity_id",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Target entity primary key.",
+                            }
+                        )
+                elif openapi_path in ("/api/semantic-links", "/api/v1/semantic-links") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "required": ["entity_type", "entity_id", "authority", "external_uri"],
+                                    "properties": {
+                                        "entity_type": {
+                                            "type": "string",
+                                            "enum": ["work", "expression", "manifestation", "contributor"],
+                                        },
+                                        "entity_id": {"type": "integer", "minimum": 1},
+                                        "authority": {
+                                            "type": "string",
+                                            "enum": [
+                                                "dbpedia",
+                                                "wikidata",
+                                                "viaf",
+                                                "musicbrainz",
+                                                "discogs",
+                                                "geonames",
+                                                "wordnet",
+                                                "opencollections",
+                                                "custom_url",
+                                            ],
+                                        },
+                                        "external_uri": {"type": "string", "format": "uri", "maxLength": 2048},
+                                        "pref_label": {"type": ["string", "null"], "maxLength": 500},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation["responses"] = {
+                        "201": {
+                            "description": "Manual semantic link created.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                        },
+                        "400": {
+                            "description": "Validation or SSRF policy error.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "401": {
+                            "description": "Authentication required.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "403": {
+                            "description": "Missing WRITE_METADATA permission or Federation Head mode active.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "404": {
+                            "description": "Target entity not found.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "409": {
+                            "description": "Duplicate semantic link already exists for this entity and URI.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                    }
+                elif openapi_path in ("/api/semantic-links/{link_id}", "/api/v1/semantic-links/{link_id}") and method == "delete":
+                    operation["responses"] = {
+                        "204": {"description": "Semantic link deleted."},
+                        "401": {
+                            "description": "Authentication required.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "403": {
+                            "description": "Missing WRITE_METADATA permission or Federation Head mode active.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "404": {
+                            "description": "Semantic link not found.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                    }
                 elif openapi_path == "/api/v1/admin/work-links" and method == "post":
                     operation["requestBody"] = {
                         "required": True,

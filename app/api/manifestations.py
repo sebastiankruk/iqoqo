@@ -31,6 +31,7 @@ from werkzeug.utils import secure_filename
 import app.utils.isbn as isbn_utils
 from app.api.core import api_bp, invalid_json_payload_response
 from app.api.decorators import optional_auth, require_auth, require_permission
+from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import CatalogFilterBuilder, parse_csv_param
 from app.core.events import publish_transition_event
 from app.core.frbr_service import normalize_authors_list
@@ -1950,4 +1951,88 @@ def delete_manifestation_semantic_link(manifestation_id: int, link_id: int) -> t
     db.session.add(audit_entry)
     db.session.delete(link)
     db.session.commit()
+    return "", 204
+
+
+@api_bp.route("/semantic-links", methods=["GET"])
+@optional_auth
+def get_semantic_links_by_entity() -> tuple[Response, int]:
+    """Fetch grouped semantic links for a Work, Expression, Manifestation, or Contributor."""
+    from app.core.lod_linking_service import SemanticLinkError, get_entity_semantic_links_dict
+
+    entity_type = (request.args.get("entity_type") or "").strip().lower()
+    raw_id = request.args.get("entity_id")
+    if not entity_type or raw_id is None:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "entity_type and entity_id query parameters are required",
+                    "code": 400,
+                }
+            ),
+            400,
+        )
+    try:
+        entity_id = int(raw_id)
+    except ValueError:
+        return jsonify({"success": False, "data": None, "error": "entity_id must be a positive integer", "code": 400}), 400
+
+    try:
+        data = get_entity_semantic_links_dict(entity_type, entity_id)
+    except SemanticLinkError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": exc.status_code}), exc.status_code
+
+    return jsonify({"success": True, "data": data, "error": None}), 200
+
+
+@api_bp.route("/semantic-links", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def create_manual_semantic_link_route() -> tuple[Response, int]:
+    """Attach a manually verified LOD authority URI or custom reference URL onto an FRBR/Contributor entity."""
+    from app.core.lod_linking_service import SemanticLinkError, create_manual_semantic_link
+
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return invalid_json_payload_response()
+
+    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    try:
+        link = create_manual_semantic_link(
+            entity_type=payload.get("entity_type"),
+            entity_id=payload.get("entity_id"),
+            authority=payload.get("authority"),
+            external_uri=payload.get("external_uri"),
+            pref_label=payload.get("pref_label"),
+            actor_id=actor_id,
+        )
+    except SemanticLinkError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": exc.status_code}), exc.status_code
+
+    return jsonify({"success": True, "data": link.to_dict(), "error": None}), 201
+
+
+@api_bp.route("/semantic-links/<int:link_id>", methods=["DELETE"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def delete_semantic_link_route(link_id: int) -> tuple[Response | str, int]:
+    """Delete a manual or automated SemanticLink by ID."""
+    from app.core.lod_linking_service import SemanticLinkError, delete_semantic_link_by_id
+
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    try:
+        delete_semantic_link_by_id(link_id, actor_id=actor_id)
+    except SemanticLinkError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": exc.status_code}), exc.status_code
+
     return "", 204

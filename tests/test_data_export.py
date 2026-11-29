@@ -455,3 +455,37 @@ def test_multidomain_rdf_exports_and_physical_location_shacl_boundaries(app):
         assert len(constructed) > 0
         conforms_sparql, _, report_sparql = validate_graph(constructed)
         assert conforms_sparql, report_sparql
+
+    def test_semantic_link_shape_allows_wikidata_and_custom_url_and_rejects_unknown(self):
+        """SemanticLinkShape accepts C166 authorities and rejects unapproved authority identifiers."""
+        from rdflib.namespace import XSD
+
+        iqoqo_ns = Namespace("https://iqoqo.org/ontology#")
+        valid_g = Graph()
+        for idx, (auth, uri) in enumerate(
+            [
+                ("wikidata", "https://www.wikidata.org/wiki/Q42"),
+                ("custom_url", "https://example.org/reference"),
+            ],
+            start=1,
+        ):
+            subj = URIRef(f"https://iqoqo.test/semantic-links/{idx}")
+            valid_g.add((subj, RDF.type, iqoqo_ns.SemanticLink))
+            valid_g.add((subj, iqoqo_ns.semanticEntityType, Literal("work", datatype=XSD.string)))
+            valid_g.add((subj, iqoqo_ns.semanticEntityId, Literal(idx, datatype=XSD.integer)))
+            valid_g.add((subj, iqoqo_ns.semanticAuthority, Literal(auth, datatype=XSD.string)))
+            valid_g.add((subj, iqoqo_ns.externalUri, Literal(uri, datatype=XSD.string)))
+
+        conforms_valid, _, report_valid = validate_graph(valid_g)
+        assert conforms_valid, report_valid
+
+        invalid_g = Graph()
+        bad_subj = URIRef("https://iqoqo.test/semantic-links/99")
+        invalid_g.add((bad_subj, RDF.type, iqoqo_ns.SemanticLink))
+        invalid_g.add((bad_subj, iqoqo_ns.semanticEntityType, Literal("work", datatype=XSD.string)))
+        invalid_g.add((bad_subj, iqoqo_ns.semanticEntityId, Literal(1, datatype=XSD.integer)))
+        invalid_g.add((bad_subj, iqoqo_ns.semanticAuthority, Literal("unapproved_source", datatype=XSD.string)))
+        invalid_g.add((bad_subj, iqoqo_ns.externalUri, Literal("https://example.org", datatype=XSD.string)))
+
+        conforms_invalid, _, _ = validate_graph(invalid_g)
+        assert not conforms_invalid
