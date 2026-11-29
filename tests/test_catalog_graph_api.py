@@ -210,11 +210,11 @@ def test_catalog_graph_clamping_filtering_and_validation(app, client):
         db.session.commit()
         work_id = work.id
 
-    # Clamped depth=99 -> 4 and max_nodes=4 triggers truncated=True
+    # Clamped depth=99 -> 6 and max_nodes=4 triggers truncated=True
     res = client.get(f"/api/catalog/graph?entity_type=work&entity_id={work_id}&depth=99&max_nodes=4")
     assert res.status_code == 200
     data = res.get_json()["data"]
-    assert data["meta"]["depth"] == 4
+    assert data["meta"]["depth"] == 6
     assert len(data["nodes"]) == 4
     assert data["meta"]["truncated"] is True
     assert data["meta"]["truncated_reason"] in ("node_cap", "both")
@@ -597,3 +597,124 @@ def test_catalog_graph_person_deduplicates_lod_nodes_by_canonical_uri(app, clien
 
     blank_link = SemanticLink(id=777, entity_type="contributor", entity_id=1, authority="dbpedia", external_uri="", status="accepted")
     assert _canonical_lod_node_key(blank_link) == "lod:777"
+
+
+def test_catalog_graph_deep_traversal_5_and_6_hops_visibility_and_ceilings(app, client):
+    """Person root reaches 5-hop and 6-hop Items while enforcing 3-tier visibility, consent, and adaptive caps."""
+    from app.db.core import WorkRelation
+    from app.db.federation import FederationConsent
+
+    with app.app_context():
+        owner = User(email="d6_owner@iqoqo.local", public_username="d6_owner", visibility="public")
+        friend = User(email="d6_friend@iqoqo.local", public_username="d6_friend", visibility="public")
+        stranger = User(email="d6_stranger@iqoqo.local", public_username="d6_stranger", visibility="public")
+        opted_out_owner = User(email="d6_optout@iqoqo.local", public_username="d6_optout", visibility="public")
+        db.session.add_all([owner, friend, stranger, opted_out_owner])
+        db.session.flush()
+
+        db.session.add(UserFriendship(requester_id=owner.id, addressee_id=friend.id, status="accepted"))
+        db.session.add(FederationConsent(user_id=opted_out_owner.id, federated_collection=False))
+
+        person = Contributor(name="Deep Traversal Author", type="person")
+        work_a = Work(title="Hop 1 Anchor Work")
+        work_b = Work(title="Hop 2 Related Work")
+        work_c = Work(title="Hop 3 Adapted Work")
+        db.session.add_all([person, work_a, work_b, work_c])
+        db.session.flush()
+
+        # Hop 0 (person) -> Hop 1 (work_a) -> Hop 2 (work_b) -> Hop 3 (work_c)
+        db.session.add(WorkContribution(work_id=work_a.id, contributor_id=person.id, role="author", sequence=0))
+        db.session.add(WorkPart(container_work_id=work_a.id, part_work_id=work_b.id, sequence=1))
+        db.session.add(WorkRelation(source_work_id=work_c.id, target_work_id=work_b.id, relation_type="is_adaptation_of"))
+
+        # Hop 3 -> 4 -> 5 branch from work_b
+        expr_b = Expression(work_id=work_b.id, content_type="text", language="en")
+        expr_c = Expression(work_id=work_c.id, content_type="movie", language="en")
+        db.session.add_all([expr_b, expr_c])
+        db.session.flush()
+
+        man_b = Manifestation(expression_id=expr_b.id, format="hardcover", meta={"title": "Hop 4 Edition"})
+        man_c = Manifestation(expression_id=expr_c.id, format="bluray", meta={"title": "Hop 5 Adaptation"})
+        db.session.add_all([man_b, man_c])
+        db.session.flush()
+
+        pub_b = Item(manifestation_id=man_b.id, owner_id=owner.id, visibility="public", is_hidden=False)
+        fri_b = Item(manifestation_id=man_b.id, owner_id=owner.id, visibility="friends_only", is_hidden=False)
+        pri_b = Item(manifestation_id=man_b.id, owner_id=owner.id, visibility="private", is_hidden=True)
+        optout_b = Item(manifestation_id=man_b.id, owner_id=opted_out_owner.id, visibility="public", is_hidden=False)
+        pub_c = Item(manifestation_id=man_c.id, owner_id=owner.id, visibility="public", is_hidden=False)
+        db.session.add_all([pub_b, fri_b, pri_b, optout_b, pub_c])
+        db.session.commit()
+
+        person_id = person.id
+        pub_b_id, fri_b_id, pri_b_id, optout_b_id, pub_c_id = pub_b.id, fri_b.id, pri_b.id, optout_b.id, pub_c.id
+        owner_hdr = _auth_header(owner)
+        friend_hdr = _auth_header(friend)
+        stranger_hdr = _auth_header(stranger)
+
+    # 1. Depth=4 stops at Manifestation B (hop 4) and excludes hop 5 & hop 6 Items
+    d4_data = client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=4", headers=owner_hdr).get_json()["data"]
+    assert d4_data["meta"]["depth"] == 4
+    d4_ids = {n["id"] for n in d4_data["nodes"]}
+    assert not any(n.startswith("item:") for n in d4_ids)
+
+    # 2. Depth=5 reaches Item B (hop 5) with strict 3-tier visibility + FederationConsent exclusion, excluding Item C (hop 6)
+    anon_d5 = client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=5").get_json()["data"]
+    assert anon_d5["meta"]["depth"] == 5
+    anon_d5_nodes = {n["id"]: n for n in anon_d5["nodes"]}
+    assert f"item:{pub_b_id}" in anon_d5_nodes
+    assert anon_d5_nodes[f"item:{pub_b_id}"]["hop"] == 5
+    assert f"item:{fri_b_id}" not in anon_d5_nodes
+    assert f"item:{pri_b_id}" not in anon_d5_nodes
+    assert f"item:{optout_b_id}" not in anon_d5_nodes
+    assert f"item:{pub_c_id}" not in anon_d5_nodes
+
+    stranger_d5_ids = {
+        n["id"]
+        for n in client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=5", headers=stranger_hdr).get_json()[
+            "data"
+        ]["nodes"]
+    }
+    assert f"item:{pub_b_id}" in stranger_d5_ids
+    assert f"item:{fri_b_id}" not in stranger_d5_ids
+    assert f"item:{pri_b_id}" not in stranger_d5_ids
+    assert f"item:{optout_b_id}" not in stranger_d5_ids
+
+    friend_d5_ids = {
+        n["id"]
+        for n in client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=5", headers=friend_hdr).get_json()["data"][
+            "nodes"
+        ]
+    }
+    assert {f"item:{pub_b_id}", f"item:{fri_b_id}"} <= friend_d5_ids
+    assert f"item:{pri_b_id}" not in friend_d5_ids
+    assert f"item:{optout_b_id}" not in friend_d5_ids
+
+    owner_d5_ids = {
+        n["id"]
+        for n in client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=5", headers=owner_hdr).get_json()["data"][
+            "nodes"
+        ]
+    }
+    assert {f"item:{pub_b_id}", f"item:{fri_b_id}", f"item:{pri_b_id}"} <= owner_d5_ids
+    assert f"item:{optout_b_id}" not in owner_d5_ids
+
+    # 3. Depth=6 reaches Item C at hop 6
+    d6_data = client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=6").get_json()["data"]
+    assert d6_data["meta"]["depth"] == 6
+    d6_nodes = {n["id"]: n for n in d6_data["nodes"]}
+    assert f"item:{pub_c_id}" in d6_nodes
+    assert d6_nodes[f"item:{pub_c_id}"]["hop"] == 6
+
+    # 4. Adaptive ceiling checks: depth=6 allows up to 220 nodes / 800 edges; depth=4 clamps to 150 / 600
+    d6_cap = client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=6&max_nodes=500&max_edges=1200").get_json()[
+        "data"
+    ]
+    assert d6_cap["meta"]["max_nodes"] == 220
+    assert d6_cap["meta"]["max_edges"] == 800
+
+    d4_cap = client.get(f"/api/catalog/graph?entity_type=person&entity_id={person_id}&depth=4&max_nodes=220&max_edges=800").get_json()[
+        "data"
+    ]
+    assert d4_cap["meta"]["max_nodes"] == 150
+    assert d4_cap["meta"]["max_edges"] == 600

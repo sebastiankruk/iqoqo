@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Deep FRBR Relation Graph Traversal (`C173`)**:
+  - Raised `MAX_GRAPH_DEPTH` from `4` to `6` in `app/core/graph_service.py` and `GET /api/catalog/graph` (`app/api/works.py`, OpenAPI `app/api/docs.py`), adding adaptive deep ceilings for depth `5..6` (`MAX_GRAPH_NODES_DEEP = 220`, `MAX_GRAPH_EDGES_CEILING = 800`, `MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP = 15` at `hop >= 4`) while enforcing 3-tier `Item` visibility and `FederationConsent` across `_expand_manifestation` and `ContainerAggregation` items.
+  - Extended `/graph` (`frontend/app/graph/page.tsx`) depth controls to `1..6` with `?depth=5`/`?depth=6` URL sync, updated `computeRadialLayout()` and `fitToView()` zoom bounds (`MIN_GRAPH_ZOOM = 0.22`) in `frontend/components/graph/frbr-relation-graph.tsx` for concentric rings 5 and 6, and added `hop5`/`hop6` EN/PL translations.
 - **Strict `F2` Expression vs `F3` Manifestation RDF Separation & SPARQL Migration Guide (`C170`)**:
   - Moved `schema:inLanguage`, `sioc:topic`, and live-concert `schema:MusicEvent` (`schema:startDate`, `schema:location`, `schema:performer`) triples strictly onto canonical `Expression` IRIs (`<BASE_URL>/expressions/<id>`) in `app/core/frbr_service.py` (forbidding `schema:inLanguage` and `sioc:topic` on `Manifestation` in `iqoqo-shapes.ttl`). Downstream SPARQL queries starting from `Manifestation` must join `frbrer:embodimentOf ?e` (documented in `docs/SEMANTIC_WEB.md`).
 

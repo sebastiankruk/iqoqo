@@ -14,10 +14,17 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FRBRRelationGraph } from "@/components/graph/frbr-relation-graph";
 import type { CatalogGraphData } from "@/types/frbr";
+
+/** Parse `translate(x y)` coordinates into Euclidean radius from origin. */
+function parseRadius(transformAttr: string | null): number {
+  const match = transformAttr?.match(/translate\(([-\d.]+)\s+([-\d.]+)\)/);
+  if (!match) return 0;
+  return Math.hypot(Number(match[1]), Number(match[2]));
+}
 
 describe("FRBRRelationGraph depth 3-4 & library layout (C140)", () => {
   it("places hop 3 and hop 4 nodes on non-origin radial coordinates", () => {
@@ -173,5 +180,107 @@ describe("FRBRRelationGraph depth 3-4 & library layout (C140)", () => {
     expect(n1).toBeInTheDocument();
     expect(n2).toBeInTheDocument();
     expect(n1.getAttribute("transform")).not.toBe(n2.getAttribute("transform"));
+  });
+
+  it("places hop 5 and hop 6 nodes on distinct outer concentric rings and fits 6 rings cleanly (C173)", () => {
+    const graph: CatalogGraphData = {
+      anchor: { entity_type: "contributor", entity_id: 1, node_id: "contributor:1" },
+      mode: "neighborhood",
+      nodes: [
+        { id: "contributor:1", entity_type: "contributor", entity_id: 1, label: "Author", hop: 0, is_anchor: true },
+        { id: "work:2", entity_type: "work", entity_id: 2, label: "Main Work", hop: 1, is_anchor: false },
+        { id: "work:3", entity_type: "work", entity_id: 3, label: "Adapted Work", hop: 2, is_anchor: false },
+        { id: "expression:4", entity_type: "expression", entity_id: 4, label: "Expr", hop: 3, is_anchor: false },
+        {
+          id: "manifestation:5",
+          entity_type: "manifestation",
+          entity_id: 5,
+          label: "Edition",
+          hop: 4,
+          is_anchor: false,
+        },
+        { id: "item:6", entity_type: "item", entity_id: 6, label: "Copy #6", hop: 5, is_anchor: false },
+        { id: "lod:7", entity_type: "lod", entity_id: 7, label: "External LOD", hop: 6, is_anchor: false },
+        { id: "lod:8", entity_type: "lod", entity_id: 8, label: "Ring East", hop: 6, is_anchor: false },
+        { id: "lod:9", entity_type: "lod", entity_id: 9, label: "Ring South", hop: 6, is_anchor: false },
+        { id: "lod:10", entity_type: "lod", entity_id: 10, label: "Ring West", hop: 6, is_anchor: false },
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "work:2",
+          target: "contributor:1",
+          relation: "contributed_by",
+          category: "contributors",
+          label: "author",
+        },
+        {
+          id: "e2",
+          source: "work:3",
+          target: "work:2",
+          relation: "is_adaptation_of",
+          category: "derivatives",
+          label: "is adaptation of",
+        },
+        {
+          id: "e3",
+          source: "expression:4",
+          target: "work:3",
+          relation: "realizes",
+          category: "frbr",
+          label: "realizes",
+        },
+        {
+          id: "e4",
+          source: "manifestation:5",
+          target: "expression:4",
+          relation: "embodies",
+          category: "frbr",
+          label: "embodies",
+        },
+        {
+          id: "e5",
+          source: "item:6",
+          target: "manifestation:5",
+          relation: "exemplifies",
+          category: "frbr",
+          label: "exemplifies",
+        },
+        { id: "e6", source: "item:6", target: "lod:7", relation: "same_as", category: "lod", label: "sameAs" },
+        { id: "e7", source: "item:6", target: "lod:8", relation: "same_as", category: "lod", label: "sameAs" },
+        { id: "e8", source: "item:6", target: "lod:9", relation: "same_as", category: "lod", label: "sameAs" },
+        { id: "e9", source: "item:6", target: "lod:10", relation: "same_as", category: "lod", label: "sameAs" },
+      ],
+      meta: {
+        depth: 6,
+        requested_depth: 6,
+        max_nodes: 220,
+        max_edges: 800,
+        node_count: 10,
+        edge_count: 9,
+        truncated: false,
+      },
+    };
+
+    render(<FRBRRelationGraph graph={graph} onRecenter={vi.fn()} />);
+
+    const r4 = parseRadius(screen.getByTestId("graph-node-manifestation:5").getAttribute("transform"));
+    const r5 = parseRadius(screen.getByTestId("graph-node-item:6").getAttribute("transform"));
+    const r6 = parseRadius(screen.getByTestId("graph-node-lod:7").getAttribute("transform"));
+
+    expect(r4).toBeGreaterThan(850);
+    expect(r5).toBeGreaterThan(1100);
+    expect(r6).toBeGreaterThan(1350);
+    expect(r5).toBeGreaterThan(r4);
+    expect(r6).toBeGreaterThan(r5);
+
+    fireEvent.click(screen.getByTestId("graph-fit-view"));
+    const svg = screen.getByTestId("frbr-relation-graph-svg");
+    const viewportGroup = svg.querySelector("g[transform]");
+    const scaleMatch = viewportGroup?.getAttribute("transform")?.match(/scale\(([-\d.]+)\)/);
+    expect(scaleMatch).not.toBeNull();
+    const fitScale = Number(scaleMatch![1]);
+    expect(fitScale).toBeGreaterThanOrEqual(0.22);
+    expect(fitScale).toBeLessThan(0.35);
   });
 });

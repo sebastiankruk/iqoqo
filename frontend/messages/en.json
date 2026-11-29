@@ -1333,6 +1333,8 @@
     "hop2": "2 hops",
     "hop3": "3 hops",
     "hop4": "4 hops",
+    "hop5": "5 hops",
+    "hop6": "6 hops",
     "libraryMode": "Full Library",
     "moreTypes": "More types",
     "filtersLabel": "Filters",

@@ -224,6 +224,8 @@ describe("FRBR Relation Graph Explorer (/graph) & Entry Buttons (C133)", () => {
     expect(screen.getByTestId("graph-node-lod:9")).toBeInTheDocument();
     expect(screen.getByTestId("graph-depth-3")).toBeInTheDocument();
     expect(screen.getByTestId("graph-depth-4")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-depth-5")).toBeInTheDocument();
+    expect(screen.getByTestId("graph-depth-6")).toBeInTheDocument();
 
     // Open compact filter popover and toggle LOD filter off -> hides lod:9 node
     fireEvent.click(screen.getByTestId("graph-filters-trigger"));
@@ -239,9 +241,27 @@ describe("FRBR Relation Graph Explorer (/graph) & Entry Buttons (C133)", () => {
     fireEvent.click(screen.getByTestId("graph-recenter-button"));
     expect(mockPush).toHaveBeenCalledWith("/graph?type=manifestation&id=88&depth=2");
 
-    // Clicking depth 4 navigates to depth=4
+    // Clicking depths 4, 5, 6 navigates to corresponding depth URL params
     fireEvent.click(screen.getByTestId("graph-depth-4"));
     expect(mockPush).toHaveBeenCalledWith("/graph?type=work&id=42&depth=4");
+    fireEvent.click(screen.getByTestId("graph-depth-5"));
+    expect(mockPush).toHaveBeenCalledWith("/graph?type=work&id=42&depth=5");
+    fireEvent.click(screen.getByTestId("graph-depth-6"));
+    expect(mockPush).toHaveBeenCalledWith("/graph?type=work&id=42&depth=6");
+  });
+
+  it("parses depth=5..6 and clamps oversized depth to 6 cleanly", () => {
+    mockSearchParams.set("type", "person");
+    mockSearchParams.set("id", "7");
+    mockSearchParams.set("depth", "5");
+
+    const { unmount } = render(<GraphPage />);
+    expect(mockUseCatalogGraph).toHaveBeenCalledWith("person", 7, 5, true);
+    unmount();
+
+    mockSearchParams.set("depth", "99");
+    render(<GraphPage />);
+    expect(mockUseCatalogGraph).toHaveBeenCalledWith("person", 7, 6, true);
   });
 
   it("opens full-library concept explorer when type/id params are absent", () => {

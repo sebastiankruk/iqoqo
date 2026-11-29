@@ -29,6 +29,8 @@ import { GraphRootPicker } from "@/components/graph/graph-root-picker";
 import { useCatalogGraph, useCatalogLibraryGraph } from "@/lib/api/hooks/catalog";
 import type { GraphAnchorEntityType } from "@/types/frbr";
 
+const DEPTH_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
+type GraphDepth = (typeof DEPTH_OPTIONS)[number];
 const VALID_TYPES = new Set<string>(["work", "expression", "manifestation", "item", "person", "contributor", "series"]);
 const PRIMARY_LIBRARY_ENTITY_TYPES = ["work", "expression", "manifestation", "item"] as const;
 const SECONDARY_LIBRARY_ENTITY_TYPES = ["series", "contributor", "map", "lod"] as const;
@@ -43,7 +45,8 @@ function GraphExplorerContent() {
   const rawType = (searchParams.get("type") || "").toLowerCase();
   const rawId = Number(searchParams.get("id") || 0);
   const rawDepth = Number(searchParams.get("depth") || 2);
-  const depth: 1 | 2 | 3 | 4 = rawDepth === 1 ? 1 : rawDepth === 3 ? 3 : rawDepth >= 4 ? 4 : 2;
+  const depth: GraphDepth =
+    !Number.isFinite(rawDepth) || rawDepth < 1 ? 2 : rawDepth >= 6 ? 6 : (Math.trunc(rawDepth) as GraphDepth);
   const rawMode = (searchParams.get("mode") || "").toLowerCase();
   const rawEntities = searchParams.get("entities") || "";
 
@@ -78,7 +81,7 @@ function GraphExplorerContent() {
         : `/${rawType}/${rawId}`;
   const openEntityHref = anchorUrl ?? fallbackAnchorUrl;
 
-  const handleDepthChange = (nextDepth: 1 | 2 | 3 | 4) => {
+  const handleDepthChange = (nextDepth: GraphDepth) => {
     if (!isValidAnchor) return;
     router.push(`/graph?type=${encodeURIComponent(rawType)}&id=${rawId}&depth=${nextDepth}`);
   };
@@ -141,9 +144,9 @@ function GraphExplorerContent() {
         </div>
 
         {!isLibraryMode && isValidAnchor ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-medium text-muted-foreground mr-1">{t("depthLabel")}:</span>
-            {([1, 2, 3, 4] as const).map(d => (
+            {DEPTH_OPTIONS.map(d => (
               <Button
                 key={d}
                 type="button"
