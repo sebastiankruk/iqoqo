@@ -13,203 +13,75 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
-import { test, expect, type Page } from "@playwright/test";
-import packageJson from "../../package.json" assert { type: "json" };
+import { test, expect, type APIRequestContext } from "@playwright/test";
 
-interface MockSemanticLink {
-  id: number;
-  entity_type: string;
-  entity_id: number;
-  authority: string;
-  external_uri: string;
-  pref_label: string | null;
-  confidence: number;
-  match_strategy: string | null;
-  verified: boolean;
-  status: string;
+const flaskApiUrl = process.env.FLASK_API_URL || "http://127.0.0.1:5000/api";
+
+interface SeededManifestation {
+  token: string;
+  authHeaders: Record<string, string>;
+  workId: number;
+  expressionId: number;
+  manifestationId: number;
 }
 
-/** Setup common API mocks for /manifestation/1946 semantic-links E2E tests. */
-async function setupManifestationMocks(
-  page: Page,
-  options: { permissions: string[]; initialLinks: MockSemanticLink[] }
-) {
-  let nextId = 900;
-  let links: MockSemanticLink[] = [...options.initialLinks];
-
-  await page.addInitScript(() => {
-    window.localStorage.setItem("iqoqo-cookie-consent", "true");
+/** Seed a fresh Work -> Expression -> Manifestation via the E2E Flask backend as e2e-admin. */
+async function seedManifestation(request: APIRequestContext): Promise<SeededManifestation> {
+  const loginRes = await request.post(`${flaskApiUrl}/auth/login`, {
+    data: { email: "e2e-admin@iqoqo.local", password: "E2ETestPassword123!" },
   });
+  expect(loginRes.ok()).toBeTruthy();
+  const { token } = (await loginRes.json()) as { token: string };
+  const authHeaders = { Authorization: `Bearer ${token}` };
 
-  await page
-    .context()
-    .addCookies([{ name: "iqoqo_session", value: "mock-session-token", domain: "localhost", path: "/" }]);
-
-  await page.route("**/api/**", async route => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const path = url.pathname;
-    const method = req.method();
-
-    if (path === "/api/config") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: { federation_enabled: false, federation_head_mode: false, version: packageJson.version },
-        }),
-      });
-    }
-
-    if (path === "/api/profile" || path === "/api/profile/") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: "test-user-id",
-            email: "curator@iqoqo.local",
-            display_name: "Catalog Curator",
-            roles: ["admin"],
-            permissions: options.permissions,
-          },
-        }),
-      });
-    }
-
-    if (path.startsWith("/api/notifications")) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: { notifications: [], total: 0, unread_count: 0, limit: 20, offset: 0 },
-        }),
-      });
-    }
-
-    if (path === "/api/manifestations/1946") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: 1946,
-            expression_id: 202,
-            work_id: 101,
-            title: "Solaris",
-            authors: ["Stanisław Lem"],
-            content_type: "text",
-            format: "book",
-            format_type: "book",
-            publisher: "Wydawnictwo Literackie",
-            year: 1961,
-            user_owns: false,
-            owner_count: 1,
-            meta: { type: "book" },
-          },
-        }),
-      });
-    }
-
-    if (path === "/api/manifestations/1946/semantic-links" && method === "GET") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            manifestation_id: 1946,
-            total: links.length,
-            links,
-            grouped: {},
-          },
-          error: null,
-        }),
-      });
-    }
-
-    if (path === "/api/semantic-links" && method === "POST") {
-      const payload = req.postDataJSON() as {
-        entity_type: string;
-        entity_id: number;
-        authority: string;
-        external_uri: string;
-        pref_label?: string;
-      };
-      const created: MockSemanticLink = {
-        id: nextId++,
-        entity_type: payload.entity_type,
-        entity_id: payload.entity_id,
-        authority: payload.authority,
-        external_uri: payload.external_uri,
-        pref_label: payload.pref_label ?? null,
-        confidence: 1.0,
-        match_strategy: "manual",
-        verified: true,
-        status: "accepted",
-      };
-      links = [...links, created];
-      return route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: created, error: null }),
-      });
-    }
-
-    const manifDeleteMatch = path.match(/^\/api\/manifestations\/1946\/semantic-links\/(\d+)$/);
-    if (manifDeleteMatch && method === "DELETE") {
-      const linkId = Number(manifDeleteMatch[1]);
-      links = links.filter(l => l.id !== linkId);
-      return route.fulfill({ status: 204, body: "" });
-    }
-
-    if (path === "/api/manifestations/1946/images") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: [] }),
-      });
-    }
-
-    if (path === "/api/manifestations/1946/stats") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            manifestation_id: 1946,
-            total_items: 0,
-            reader_count: 0,
-            completed_count: 0,
-            avg_reading_days: null,
-            avg_session_minutes: null,
-            popularity_over_time: [],
-          },
-        }),
-      });
-    }
-
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ success: true, data: [] }),
-    });
+  const uniqueTitle = `C166 Semantic Links Solaris ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const createRes = await request.post(`${flaskApiUrl}/items/manual`, {
+    headers: authHeaders,
+    data: {
+      Title: uniqueTitle,
+      Authors: ["Stanisław Lem"],
+      Format: "text",
+    },
   });
+  expect(createRes.ok()).toBeTruthy();
+  const created = (await createRes.json()) as { data: { item_id: number } };
+
+  const itemRes = await request.get(`${flaskApiUrl}/items/${created.data.item_id}`, {
+    headers: authHeaders,
+  });
+  expect(itemRes.ok()).toBeTruthy();
+  const itemJson = (await itemRes.json()) as {
+    data: { work?: { id: number }; expression?: { id: number }; manifestation_id?: number };
+  };
+
+  const workId = itemJson.data.work?.id;
+  const expressionId = itemJson.data.expression?.id;
+  const manifestationId = itemJson.data.manifestation_id;
+  expect(workId).toBeTruthy();
+  expect(expressionId).toBeTruthy();
+  expect(manifestationId).toBeTruthy();
+
+  return {
+    token,
+    authHeaders,
+    workId: workId!,
+    expressionId: expressionId!,
+    manifestationId: manifestationId!,
+  };
 }
 
 test.describe("Manual LOD & Simple URL Linking E2E (C166)", () => {
-  test("authorized curator attaches and removes formal LOD and custom_url links", async ({ page }) => {
-    await setupManifestationMocks(page, {
-      permissions: ["read:metadata", "write:metadata"],
-      initialLinks: [],
+  test("authorized curator attaches and removes formal LOD and custom_url links", async ({ page, request }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
     });
 
-    await page.goto("/manifestation/1946");
+    const { token, workId, manifestationId } = await seedManifestation(request);
+
+    const exchangeRes = await page.request.post("/api/auth-exchange", { data: { token } });
+    expect(exchangeRes.ok()).toBeTruthy();
+
+    await page.goto(`/manifestation/${manifestationId}`);
     await page.waitForLoadState("networkidle");
 
     // 1. Add formal Wikidata link on Work level
@@ -234,33 +106,56 @@ test.describe("Manual LOD & Simple URL Linking E2E (C166)", () => {
     await expect(page.getByTestId("semantic-link-badge-custom_url")).toHaveText("Simple URL");
     await expect(page.getByRole("link", { name: /Official Lem Page/ })).toBeVisible();
 
-    // 3. Delete the custom URL link cleanly
-    const customRow = page.locator('[data-testid="semantic-link-row-901"]');
+    // 3. Reload to verify persistence in PostgreSQL
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("semantic-link-badge-wikidata")).toHaveText("Wikidata");
+    await expect(page.getByRole("link", { name: /Solaris \(Wikidata\)/ })).toBeVisible();
+    await expect(page.getByTestId("semantic-link-badge-custom_url")).toHaveText("Simple URL");
+    await expect(page.getByRole("link", { name: /Official Lem Page/ })).toBeVisible();
+
+    // 4. Delete the custom URL link cleanly
+    const customRow = page.locator('[data-testid^="semantic-link-row-"]', { hasText: "Official Lem Page" });
     await customRow.getByRole("button", { name: "Remove link" }).click();
     await expect(page.getByRole("link", { name: /Official Lem Page/ })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Solaris \(Wikidata\)/ })).toBeVisible();
+
+    // 5. Verify Work-level link renders directly on /work/<workId>
+    await page.goto(`/work/${workId}`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("semantic-link-badge-wikidata")).toHaveText("Wikidata");
+    await expect(page.getByRole("link", { name: /Solaris \(Wikidata\)/ })).toBeVisible();
   });
 
-  test("standard user views links in read-only mode without curator controls", async ({ page }) => {
-    await setupManifestationMocks(page, {
-      permissions: ["read:metadata"],
-      initialLinks: [
-        {
-          id: 77,
-          entity_type: "work",
-          entity_id: 101,
-          authority: "custom_url",
-          external_uri: "https://lem.pl/ksiazki/solaris",
-          pref_label: "Official Lem Page",
-          confidence: 1.0,
-          match_strategy: "manual",
-          verified: true,
-          status: "accepted",
-        },
-      ],
+  test("standard user views links in read-only mode without curator controls", async ({ page, request }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
     });
 
-    await page.goto("/manifestation/1946");
+    const { authHeaders, workId, manifestationId } = await seedManifestation(request);
+
+    const createLinkRes = await request.post(`${flaskApiUrl}/semantic-links`, {
+      headers: authHeaders,
+      data: {
+        entity_type: "work",
+        entity_id: workId,
+        authority: "custom_url",
+        external_uri: "https://lem.pl/ksiazki/solaris-readonly",
+        pref_label: "Official Lem Page",
+      },
+    });
+    expect(createLinkRes.ok()).toBeTruthy();
+
+    const borrowerLoginRes = await request.post(`${flaskApiUrl}/auth/login`, {
+      data: { email: "borrower@iqoqo.local", password: "SecurePassword123!" },
+    });
+    expect(borrowerLoginRes.ok()).toBeTruthy();
+    const { token: borrowerToken } = (await borrowerLoginRes.json()) as { token: string };
+
+    const exchangeRes = await page.request.post("/api/auth-exchange", { data: { token: borrowerToken } });
+    expect(exchangeRes.ok()).toBeTruthy();
+
+    await page.goto(`/manifestation/${manifestationId}`);
     await page.waitForLoadState("networkidle");
 
     await expect(page.getByTestId("semantic-link-badge-custom_url")).toHaveText("Simple URL");
