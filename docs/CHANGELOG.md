@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Context-Aware Contributor LOD Disambiguation & Stale Task Recovery (`C172`)**:
+  - Extended `DBpediaClient.resolve_person()` and `resolve_manifestation_links()` in `app/core/lod_linking_service.py` with role, work-title, and media-category context (`compute_person_composite_score`), context-partitioned cache keys (`lod:dbpedia:person:<name>:<domain>`), non-creative subclass rejection (`dbo:Athlete`, `dbo:Politician`, etc.), and `LIMIT 5` SPARQL fallback scoring without blind `0.80` score floors so homonymous names (e.g. `"Stephen King"`) do not mislink onto unrelated public figures.
+  - Added dispatch timestamps and per-item worker heartbeats (`lod:active_task_meta:<task_id>`) in `app/core/tasks.py` and `app/api/admin.py` (`detect_and_expire_stale_lod_task`) to auto-expire stale `PENDING` / stalled `PROGRESS` batch LOD tasks into a diagnostic `"stale_expired"` summary, unblock `POST /api/admin/lod/reconcile`, document the schema in `app/api/docs.py`, and recover the `/admin/lod` UI cleanly (`BatchControl`, `AuditLogStream`, `localStorage` cleanup, and `"Reset / Cancel"` recovery).
 - **Synthetic Tier IRI Aliasing, Work/Expression Enrichment & Ingestion Tier Purity (`C170`)**:
   - Removed synthetic `expression_id = item_id` / `work_id = expression_id` fallbacks in `app/core/frbr_service.py` (`build_collection_rdf_graph`, `_enrich_dict_item`) and `app/core/export_service.py`, and updated `_enrich_graph_from_db()` to recursively enrich child `Expression` and `Manifestation` entities when serializing `Work` or `Expression` anchors.
   - Stopped writing `publisher` onto `Work.meta` and `Authors`, `mechanics`, `work_kind`, and `issn` onto `Manifestation.meta` in `app/core/ingest.py` (`IngestService`) and `app/core/frbr_service.py` (`get_or_create_book_manifestation`).

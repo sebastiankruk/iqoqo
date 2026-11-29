@@ -390,3 +390,172 @@ def test_get_lod_task_cancelled_result_on_success(app, client):
             assert data["status"] == "cancelled"
             assert data["processed"] == 25
             assert data["percentage"] == 25.0
+
+
+def test_lod_stale_pending_task_auto_expires_and_unblocks_reconcile(app, client):
+    """Expired PENDING tasks past grace window auto-expire to stale_expired and unblock POST /reconcile."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, LOD_LAST_STALE_SUMMARY_KEY, clear_lod_active_task
+    from app.db.models import InstanceSettings
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_stale_pending@iqoqo.org", "admin")
+        stale_id = "stale-pending-task-001"
+        old_dispatched = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+        stale_meta = {
+            "task_id": stale_id,
+            "dispatched_at": old_dispatched,
+            "last_heartbeat": None,
+            "last_processed": 0,
+            "total": 0,
+            "total_resolved": 0,
+            "counts": {"dbpedia": 0, "geonames": 0, "wordnet": 0},
+            "recent_logs": [],
+        }
+        cache.set(LOD_ACTIVE_TASK_CACHE_KEY, stale_id, timeout=3600)
+        cache.set(f"lod:active_task_meta:{stale_id}", stale_meta, timeout=3600)
+        cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", stale_id)
+
+        mock_pending = MagicMock()
+        mock_pending.state = "PENDING"
+
+        try:
+            with (
+                patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_stale1", "exp": 9999999999}),
+                patch("app.api.decorators._is_token_revoked", return_value=False),
+                patch("celery.result.AsyncResult", return_value=mock_pending),
+            ):
+                resp_active = client.get("/api/v1/admin/lod/tasks/active", headers={"Authorization": "Bearer mock-token"})
+                assert resp_active.status_code == 200
+                data = resp_active.get_json()["data"]
+                assert data["active_task_id"] is None
+                assert data["task"] is not None
+                assert data["task"]["status"] == "stale_expired"
+                assert data["task"]["stale_reason"] == "pending_timeout"
+                assert cache.get(LOD_ACTIVE_TASK_CACHE_KEY) is None
+
+                # Seed another expired PENDING task and verify POST /reconcile clears it and returns 202 (not 409)
+                stale_id_2 = "stale-pending-task-002"
+                cache.set(LOD_ACTIVE_TASK_CACHE_KEY, stale_id_2, timeout=3600)
+                cache.set(
+                    f"lod:active_task_meta:{stale_id_2}",
+                    {**stale_meta, "task_id": stale_id_2},
+                    timeout=3600,
+                )
+                cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+                InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", stale_id_2)
+
+                with patch("app.core.tasks.batch_link_catalog_lod_task.delay") as mock_delay:
+                    fresh_task = MagicMock()
+                    fresh_task.id = "fresh-task-999"
+                    mock_delay.return_value = fresh_task
+
+                    resp_reconcile = client.post(
+                        "/api/v1/admin/lod/reconcile",
+                        json={"unlinked_only": True},
+                        headers={"Authorization": "Bearer mock-token"},
+                    )
+                    assert resp_reconcile.status_code == 202
+                    assert resp_reconcile.get_json()["data"]["task_id"] == "fresh-task-999"
+        finally:
+            clear_lod_active_task(clear_stale_summary=True)
+
+
+def test_lod_stalled_progress_task_auto_expires_on_heartbeat_timeout(app, client):
+    """Stalled PROGRESS tasks whose heartbeat stopped past timeout expire with last processed counts."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, LOD_LAST_STALE_SUMMARY_KEY, clear_lod_active_task
+    from app.db.models import InstanceSettings
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_stale_hb@iqoqo.org", "admin")
+        stalled_id = "stalled-progress-task-003"
+        old_ts = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+        cache.set(LOD_ACTIVE_TASK_CACHE_KEY, stalled_id, timeout=3600)
+        cache.set(
+            f"lod:active_task_meta:{stalled_id}",
+            {
+                "task_id": stalled_id,
+                "dispatched_at": old_ts,
+                "last_heartbeat": old_ts,
+                "last_processed": 12,
+                "total": 40,
+                "total_resolved": 5,
+                "counts": {"dbpedia": 4, "geonames": 1, "wordnet": 0},
+                "recent_logs": [],
+            },
+            timeout=3600,
+        )
+        cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", stalled_id)
+
+        mock_stalled = MagicMock()
+        mock_stalled.state = "PROGRESS"
+        mock_stalled.info = {"total": 40, "processed": 10, "percentage": 25.0}
+
+        try:
+            with (
+                patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_stale_hb", "exp": 9999999999}),
+                patch("app.api.decorators._is_token_revoked", return_value=False),
+                patch("celery.result.AsyncResult", return_value=mock_stalled),
+            ):
+                resp = client.get("/api/v1/admin/lod/tasks/active", headers={"Authorization": "Bearer mock-token"})
+                assert resp.status_code == 200
+                data = resp.get_json()["data"]
+                assert data["active_task_id"] is None
+                assert data["task"]["status"] == "stale_expired"
+                assert data["task"]["stale_reason"] == "heartbeat_timeout"
+                assert data["task"]["processed"] == 12
+                assert data["task"]["total"] == 40
+        finally:
+            clear_lod_active_task(clear_stale_summary=True)
+
+
+def test_lod_task_status_polling_dead_id_and_cancel_clear(app, client):
+    """Polling a dead localStorage task ID returns stale_expired, and POST /cancel clears stale diagnostics."""
+    from app.core.cache import cache
+    from app.core.tasks import LOD_LAST_STALE_SUMMARY_KEY, clear_lod_active_task
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_dead_poll@iqoqo.org", "admin")
+        clear_lod_active_task(clear_stale_summary=True)
+
+        mock_dead = MagicMock()
+        mock_dead.state = "PENDING"
+
+        try:
+            with (
+                patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_dead", "exp": 9999999999}),
+                patch("app.api.decorators._is_token_revoked", return_value=False),
+                patch("celery.result.AsyncResult", return_value=mock_dead),
+            ):
+                resp_poll = client.get(
+                    "/api/v1/admin/lod/tasks/dead-local-999",
+                    headers={"Authorization": "Bearer mock-token"},
+                )
+                assert resp_poll.status_code == 200
+                task_data = resp_poll.get_json()["data"]
+                assert task_data["status"] == "stale_expired"
+                assert task_data["stale_reason"] == "task_not_found_expired"
+                assert cache.get(LOD_LAST_STALE_SUMMARY_KEY) is not None
+
+                resp_cancel = client.post(
+                    "/api/v1/admin/lod/cancel",
+                    headers={"Authorization": "Bearer mock-token"},
+                )
+                assert resp_cancel.status_code == 200
+                assert cache.get(LOD_LAST_STALE_SUMMARY_KEY) is None
+
+                resp_active_after = client.get(
+                    "/api/v1/admin/lod/tasks/active",
+                    headers={"Authorization": "Bearer mock-token"},
+                )
+                assert resp_active_after.status_code == 200
+                assert resp_active_after.get_json()["data"] == {"active_task_id": None, "task": None}
+        finally:
+            clear_lod_active_task(clear_stale_summary=True)

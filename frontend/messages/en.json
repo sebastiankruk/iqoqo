@@ -748,10 +748,14 @@
       "throttleNormal": "Normal (0.5s)",
       "throttleGentle": "Gentle (1.0s)",
       "cancelScan": "Cancel scan",
+      "resetState": "Reset / Cancel",
       "statusPending": "Queued",
       "statusProcessing": "Reconciling catalog...",
       "statusCompleted": "Reconciliation complete",
       "statusFailed": "Reconciliation failed",
+      "statusCancelled": "Cancelled",
+      "statusStaleExpired": "Expired / stale",
+      "staleExpiredHint": "The previous reconciliation run expired without completing. You can start a new scan or clear this notice.",
       "progressLabel": "{processed} of {total} editions ({percent}%)"
     },
     "auditLog": {

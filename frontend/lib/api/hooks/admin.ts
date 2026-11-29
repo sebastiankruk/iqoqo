@@ -285,7 +285,7 @@ export function useLodTaskStatus(taskId: string | null) {
     enabled: Boolean(taskId),
     refetchInterval: query => {
       const status = query.state.data?.status;
-      if (status === "completed" || status === "failed") {
+      if (status === "completed" || status === "failed" || status === "cancelled" || status === "stale_expired") {
         return false;
       }
       return 1500;

@@ -16,7 +16,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ChevronRight, Home, Loader2, RefreshCw, Network } from "lucide-react";
@@ -51,7 +51,7 @@ export default function LodReconciliationPage() {
   const { data: profile, isLoading: isProfileLoading } = useProfile();
 
   const { data: activeTaskData } = useActiveLodTask();
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(() => {
+  const [storedTaskId, setStoredTaskId] = useState<string | null>(() => {
     if (typeof window !== "undefined") {
       try {
         return localStorage.getItem("iqoqo_active_lod_task_id");
@@ -61,6 +61,8 @@ export default function LodReconciliationPage() {
     }
     return null;
   });
+  const [triggeredTaskId, setTriggeredTaskId] = useState<string | null>(null);
+  const lastTerminalSyncRef = useRef<string | null>(null);
 
   // The server is authoritative about which task is running, so its answer is
   // merged during render rather than copied into state from an effect. Writing
@@ -69,7 +71,8 @@ export default function LodReconciliationPage() {
   // is a genuine side effect, so it stays in an effect -- but it now only
   // mirrors the id, and it no longer drives what the page displays.
   const serverActiveTaskId = activeTaskData?.active_task_id ?? null;
-  const effectiveActiveTaskId = activeTaskId ?? serverActiveTaskId;
+  const isServerIdle = activeTaskData !== undefined && activeTaskData !== null && serverActiveTaskId === null;
+  const effectiveActiveTaskId = triggeredTaskId ?? serverActiveTaskId ?? (isServerIdle ? null : storedTaskId);
 
   useEffect(() => {
     if (serverActiveTaskId) {
@@ -87,8 +90,13 @@ export default function LodReconciliationPage() {
   const cancelMutation = useCancelLodTask();
   const cleanupMutation = useTriggerLodCleanup();
 
-  // If activeTaskData has task snapshot from /active endpoint, use it before or alongside taskStatus
-  const effectiveTaskStatus = taskStatus ?? activeTaskData?.task ?? undefined;
+  // Prefer live polled status when tracking a task ID; otherwise surface server snapshot
+  // (including stale_expired diagnostics) only when it belongs to the active/latest run.
+  const effectiveTaskStatus =
+    taskStatus ??
+    (activeTaskData?.task && (!effectiveActiveTaskId || activeTaskData.task.task_id === effectiveActiveTaskId)
+      ? activeTaskData.task
+      : undefined);
 
   const roles = profile?.roles ?? [];
   const permissions = profile?.permissions ?? [];
@@ -100,23 +108,31 @@ export default function LodReconciliationPage() {
     permissions.includes(PermissionName.REFETCH_METADATA) ||
     permissions.includes(PermissionName.WRITE_METADATA);
 
-  // Monitor task completion to refresh catalog statistics and clean active storage
+  // Clean stale localStorage pointers and refresh lifetime stats once per terminal/stale transition.
   useEffect(() => {
-    if (taskStatus?.status === "completed" || taskStatus?.status === "cancelled") {
-      refetchStats();
-      try {
-        localStorage.removeItem("iqoqo_active_lod_task_id");
-      } catch {
-        // ignore
-      }
-    } else if (taskStatus?.status === "failed") {
+    const statusValue = effectiveTaskStatus?.status;
+    const isTerminalOrStale =
+      statusValue === "completed" ||
+      statusValue === "cancelled" ||
+      statusValue === "failed" ||
+      statusValue === "stale_expired";
+
+    if (isTerminalOrStale || (isServerIdle && !triggeredTaskId)) {
       try {
         localStorage.removeItem("iqoqo_active_lod_task_id");
       } catch {
         // ignore
       }
     }
-  }, [taskStatus?.status, refetchStats]);
+
+    if (statusValue === "completed" || statusValue === "cancelled" || statusValue === "stale_expired") {
+      const syncKey = `${effectiveTaskStatus?.task_id ?? "none"}:${statusValue}`;
+      if (lastTerminalSyncRef.current !== syncKey) {
+        lastTerminalSyncRef.current = syncKey;
+        refetchStats();
+      }
+    }
+  }, [effectiveTaskStatus?.status, effectiveTaskStatus?.task_id, isServerIdle, triggeredTaskId, refetchStats]);
 
   const handleRefreshStats = async () => {
     await refetchStats();
@@ -131,7 +147,8 @@ export default function LodReconciliationPage() {
       });
 
       if (result?.task_id) {
-        setActiveTaskId(result.task_id);
+        setTriggeredTaskId(result.task_id);
+        setStoredTaskId(result.task_id);
         try {
           localStorage.setItem("iqoqo_active_lod_task_id", result.task_id);
         } catch {
@@ -147,7 +164,8 @@ export default function LodReconciliationPage() {
       if (axiosErr.response?.status === 409) {
         const runningId = axiosErr.response.data?.data?.active_task_id;
         if (runningId) {
-          setActiveTaskId(runningId);
+          setTriggeredTaskId(runningId);
+          setStoredTaskId(runningId);
           try {
             localStorage.setItem("iqoqo_active_lod_task_id", runningId);
           } catch {
@@ -163,8 +181,9 @@ export default function LodReconciliationPage() {
   };
 
   const handleCancel = async () => {
-    const taskToCancel = effectiveActiveTaskId;
-    setActiveTaskId(null);
+    const taskToCancel = effectiveActiveTaskId ?? effectiveTaskStatus?.task_id ?? null;
+    setTriggeredTaskId(null);
+    setStoredTaskId(null);
     try {
       localStorage.removeItem("iqoqo_active_lod_task_id");
     } catch {

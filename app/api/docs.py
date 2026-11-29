@@ -1178,6 +1178,95 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path in ("/api/admin/lod/reconcile", "/api/v1/admin/lod/reconcile") and method == "post":
+                    if not operation.get("requestBody"):
+                        operation["requestBody"] = {
+                            "required": False,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "manifestation_ids": {
+                                                "type": "array",
+                                                "items": {"type": "integer", "minimum": 1},
+                                            },
+                                            "unlinked_only": {"type": "boolean", "default": True},
+                                            "throttle_delay": {"type": "number", "minimum": 0.0, "default": 0.5},
+                                            "chunk_size": {"type": "integer", "minimum": 1, "default": 10},
+                                        },
+                                    }
+                                }
+                            },
+                        }
+                    operation.setdefault("responses", {})["202"] = {
+                        "description": "Batch LOD reconciliation task queued.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["409"] = {
+                        "description": "Another non-stale batch LOD reconciliation task is currently active.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif (
+                    openapi_path
+                    in (
+                        "/api/admin/lod/tasks/active",
+                        "/api/v1/admin/lod/tasks/active",
+                        "/api/admin/lod/tasks/{task_id}",
+                        "/api/v1/admin/lod/tasks/{task_id}",
+                    )
+                    and method == "get"
+                ):
+                    lod_task_schema = {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "task_id": {"type": "string"},
+                            "status": {
+                                "type": "string",
+                                "enum": ["pending", "processing", "completed", "failed", "cancelled", "stale_expired"],
+                            },
+                            "state": {"type": "string"},
+                            "stale_reason": {"type": ["string", "null"]},
+                            "dispatched_at": {"type": ["string", "null"]},
+                            "last_heartbeat": {"type": ["string", "null"]},
+                            "expired_at": {"type": ["string", "null"]},
+                            "percentage": {"type": "number"},
+                            "total": {"type": "integer"},
+                            "processed": {"type": "integer"},
+                            "total_resolved": {"type": "integer"},
+                            "counts": {"type": "object"},
+                            "recent_logs": {"type": "array", "items": {"type": "object"}},
+                            "error": {"type": ["string", "null"]},
+                        },
+                    }
+                    data_schema = (
+                        {
+                            "type": "object",
+                            "properties": {
+                                "active_task_id": {"type": ["string", "null"]},
+                                "task": lod_task_schema,
+                            },
+                            "required": ["active_task_id", "task"],
+                        }
+                        if openapi_path.endswith("/active")
+                        else lod_task_schema
+                    )
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Batch LOD reconciliation task status or stale expiration diagnostic summary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {"type": "boolean"},
+                                        "data": data_schema,
+                                        "error": {"type": ["string", "null"]},
+                                    },
+                                    "required": ["success", "data"],
+                                }
+                            }
+                        },
+                    }
                 elif openapi_path == "/api/v1/admin/work-links" and method == "post":
                     operation["requestBody"] = {
                         "required": True,

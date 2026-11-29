@@ -748,10 +748,14 @@
       "throttleNormal": "Standardowe (0.5s)",
       "throttleGentle": "Łagodne (1.0s)",
       "cancelScan": "Anuluj skanowanie",
+      "resetState": "Resetuj / anuluj",
       "statusPending": "W kolejce",
       "statusProcessing": "Uzgadnianie katalogu...",
       "statusCompleted": "Uzgadnianie zakończone",
       "statusFailed": "Błąd uzgadniania",
+      "statusCancelled": "Anulowano",
+      "statusStaleExpired": "Wygasło / nieaktualne",
+      "staleExpiredHint": "Poprzednie uzgadnianie wygasło przed zakończeniem. Możesz uruchomić nowe skanowanie lub wyczyścić ten komunikat.",
       "progressLabel": "{processed} z {total} wydań ({percent}%)"
     },
     "auditLog": {
