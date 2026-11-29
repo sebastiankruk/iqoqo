@@ -15,10 +15,10 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.2.0 Architecture Blueprint -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
 <svg id="svg-bp3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp3-title bp3-desc">
-            <title id="bp3-title">03 · PostgreSQL 18 Multi-Schema Physical DB &amp; Merge Integrity — iqoqo v1.2.0</title>
-            <desc id="bp3-desc">Physical ER and schema boundary diagram for PostgreSQL 18 in iqoqo v1.2.0 showing all 7 schemas (auth, catalog, inventory, social, dedicated federation, config, public) and the frbr_merge.py consolidation map (20 Work, 8 Expression, 10 Manifestation ref-points).</desc>
+            <title id="bp3-title">03 · PostgreSQL 18 Multi-Schema Physical DB &amp; Merge Integrity — iqoqo v1.3.0</title>
+            <desc id="bp3-desc">Physical ER and schema boundary diagram for PostgreSQL 18 in iqoqo v1.3.0 showing all 7 schemas (auth, catalog, inventory, social, dedicated federation, config, public) and the frbr_merge.py consolidation map (20 Work, 8 Expression, 10 Manifestation ref-points).</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .title { font-family: Georgia, 'Merriweather', serif; font-size: 20px; font-weight: 700; fill: #2B3D4F; }
@@ -90,7 +90,7 @@
             <text x="32" y="55" class="sub">Blueprint 3 of 12  •  7 Schemas (auth, catalog, inventory, social, federation, config, public), GIN FTS &amp; frbr_merge.py</text>
             <rect x="1256" y="16" width="152" height="32" rx="16" class="ver-pill"/>
             <circle cx="1276" cy="32" r="4" class="ver-dot"/>
-            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.2.0</text>
+            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== ROW 1: AUTH, CATALOG, INVENTORY ==================== -->
             <!-- 1. auth (11 tables) -->

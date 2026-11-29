@@ -42,6 +42,8 @@ import { Footer } from "@/components/dashboard/footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkRollupBadge } from "@/components/work/work-rollup-badge";
+import { SemanticLinks } from "@/components/manifestation/semantic-links";
+import { PermissionName } from "@/lib/permissions";
 import { resolveSchemaType } from "@/lib/schema-org";
 import { getCoverTimestamp, getCoverUrl } from "@/lib/utils";
 import { queryKeys, useProfile, useWork } from "@/lib/api/hooks";
@@ -574,6 +576,15 @@ export function WorkDetailClient({ workId, initialWork }: WorkDetailClientProps)
               </div>
             )}
           </div>
+        </div>
+
+        {/* Work Linked Open Data & Reference Links */}
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <SemanticLinks
+            entityType="work"
+            entityId={work.id}
+            canEdit={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+          />
         </div>
       </main>
 

@@ -182,6 +182,7 @@ export function FRBRTreeView({
             className={`flex items-center gap-2 pl-8 pr-2 py-1.5 cursor-pointer hover:bg-muted/30 ${
               selectedLevel === "work" && selectedId === tree.work.id ? "bg-primary/10" : ""
             }`}
+            aria-current={selectedLevel === "work" && selectedId === tree.work.id ? "true" : undefined}
             onClick={() => tree.work && onSelect("work", tree.work.id)}
             data-testid="tree-node-work"
           >
@@ -217,6 +218,7 @@ export function FRBRTreeView({
             className={`flex items-center gap-2 pl-8 pr-2 py-1.5 cursor-pointer hover:bg-muted/30 ${
               selectedLevel === "expression" && selectedId === tree.expression.id ? "bg-primary/10" : ""
             }`}
+            aria-current={selectedLevel === "expression" && selectedId === tree.expression.id ? "true" : undefined}
             onClick={() => tree.expression && onSelect("expression", tree.expression.id)}
             data-testid="tree-node-expression"
           >
@@ -245,7 +247,13 @@ export function FRBRTreeView({
           </Badge>
           <span className="font-medium truncate flex-1">
             #{tree.manifestation.id}
-            {(tree.manifestation.meta?.type as string) ? ` — ${tree.manifestation.meta.type}` : ""}
+            {(() => {
+              const displayFmt =
+                tree.manifestation.format_type ||
+                tree.manifestation.format ||
+                (tree.manifestation.meta?.type as string | undefined);
+              return displayFmt ? ` — ${displayFmt}` : "";
+            })()}
           </span>
         </button>
         {expandedSections.has("manifestation") && (
@@ -253,6 +261,9 @@ export function FRBRTreeView({
             className={`flex items-center gap-2 pl-8 pr-2 py-1.5 cursor-pointer hover:bg-muted/30 ${
               selectedLevel === "manifestation" && selectedId === tree.manifestation.id ? "bg-primary/10" : ""
             }`}
+            aria-current={
+              selectedLevel === "manifestation" && selectedId === tree.manifestation.id ? "true" : undefined
+            }
             onClick={() => onSelect("manifestation", tree.manifestation.id)}
             data-testid="tree-node-manifestation"
           >
@@ -292,6 +303,7 @@ export function FRBRTreeView({
               className={`flex items-center gap-2 pl-8 pr-2 py-1.5 cursor-pointer hover:bg-muted/30 ${
                 selectedLevel === "item" && selectedId === item.id ? "bg-primary/10" : ""
               }`}
+              aria-current={selectedLevel === "item" && selectedId === item.id ? "true" : undefined}
               onClick={() => onSelect("item", item.id)}
               data-testid={`tree-node-item-${item.id}`}
             >

@@ -14,7 +14,16 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import { apiFetch, apiClient } from "./client";
-import type { ApiResponse, FrbrReassignPayload, FrbrMergePayload, FrbrSplitPayload } from "@/types/frbr";
+import type {
+  ApiResponse,
+  CreateSemanticLinkPayload,
+  FrbrMergePayload,
+  FrbrReassignPayload,
+  FrbrSplitPayload,
+  SemanticLink,
+  SemanticLinkEntityType,
+  SemanticLinksData,
+} from "@/types/frbr";
 import type {
   LODReconciliationTaskStatus,
   LODStats,
@@ -271,6 +280,8 @@ export interface FrbrManifestation {
   ean: string | null;
   publisher: string | null;
   publication_date: string | null;
+  format?: string | null;
+  format_type?: string | null;
   meta: Record<string, unknown>;
   contributions?: FrbrContribution[];
 }
@@ -376,6 +387,8 @@ export async function updateFrbrExpression(
  * @param manifestationId - The manifestation ID
  * @param data - The update data
  * @param data.expression_id - Optional new expression ID association
+ * @param data.format - Optional canonical carrier format
+ * @param data.format_type - Optional canonical physical format type
  * @param data.isbn13 - Optional new ISBN-13
  * @param data.upc - Optional new UPC
  * @param data.ean - Optional new EAN
@@ -389,6 +402,8 @@ export async function updateFrbrManifestation(
   manifestationId: number,
   data: {
     expression_id?: number;
+    format?: string;
+    format_type?: string;
     isbn13?: string;
     upc?: string;
     ean?: string;
@@ -1296,4 +1311,47 @@ export async function deleteWorkRelation(relationId: number): Promise<void> {
   if (!res.data.success) {
     throw new Error(res.data.error ?? "Failed to delete work relation");
   }
+}
+
+/**
+ * Fetch grouped semantic links for a Work, Expression, Manifestation, or Contributor.
+ *
+ * @param entityType - Target entity tier ('work', 'expression', 'manifestation', 'contributor').
+ * @param entityId - Primary key of the target entity.
+ * @returns Grouped SemanticLinksData payload.
+ */
+export async function getEntitySemanticLinks(
+  entityType: SemanticLinkEntityType | string,
+  entityId: number
+): Promise<SemanticLinksData> {
+  const res = await apiClient.get<ApiResponse<SemanticLinksData>>("/semantic-links", {
+    params: { entity_type: entityType, entity_id: entityId },
+  });
+  if (!res?.data?.success || !res?.data?.data) {
+    return { entity_type: entityType, entity_id: entityId, total: 0, links: [], grouped: {} };
+  }
+  return res.data.data;
+}
+
+/**
+ * Attach a manual LOD authority link or simple reference URL onto an entity.
+ *
+ * @param payload - Entity target, authority discriminator, URL, and optional label.
+ * @returns Created SemanticLink record.
+ */
+export async function createSemanticLink(payload: CreateSemanticLinkPayload): Promise<SemanticLink> {
+  const res = await apiClient.post<ApiResponse<SemanticLink>>("/semantic-links", payload);
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to create semantic link");
+  }
+  return res.data.data;
+}
+
+/**
+ * Delete a semantic link by primary key.
+ *
+ * @param linkId - SemanticLink primary key.
+ */
+export async function deleteSemanticLinkById(linkId: number): Promise<void> {
+  await apiClient.delete(`/semantic-links/${linkId}`);
 }

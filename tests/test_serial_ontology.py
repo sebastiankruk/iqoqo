@@ -181,6 +181,7 @@ def test_serial_rdf_dict_forwards_publication_year_and_guards_non_numeric():
             {
                 "id": 101,
                 "work_id": 201,
+                "expression_id": 401,
                 "manifestation_id": 301,
                 "title": "Polityka",
                 "issn": "0032-3500",
@@ -210,6 +211,7 @@ def test_serial_rdf_shacl_validation_positive_and_negative():
             {
                 "id": 102,
                 "work_id": 202,
+                "expression_id": 402,
                 "manifestation_id": 302,
                 "title": "Wiedza i Zycie",
                 "issn": "0137-8929",
@@ -232,6 +234,7 @@ def test_serial_rdf_shacl_validation_positive_and_negative():
             {
                 "id": 103,
                 "work_id": 203,
+                "expression_id": 403,
                 "manifestation_id": 303,
                 "title": "Bad Serial",
                 "issn": "NOT-ISSN",

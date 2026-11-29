@@ -318,28 +318,57 @@ iqoqo automatically embeds Schema.org structured data in RDF serializations, ena
 
 ### Audio Pressing, Serial Issue & Cross-Media Extensions (`v1.0.3`–`v1.2.0`)
 
+- **Strict `F2` Expression vs `F3` Manifestation Separation (`C170`):** Language (`schema:inLanguage`), topic tags (`sioc:topic`), and concert performance events (`schema:MusicEvent`, `schema:startDate`, `schema:location`, `schema:performer`) attach strictly to `Expression` IRIs (`<BASE_URL>/expressions/<id>`), never to `Manifestation` (`<BASE_URL>/manifestations/<id>`). Passing a `Work` or `Expression` anchor to the RDF serializer recursively enriches child `Expression` and `Manifestation` graphs, and no synthetic cross-tier ID aliasing is emitted.
 - **Audio Pressing RDF Triples (`_emit_audio_rdf_triples()`):** Audio Manifestations emit paired `schema:MusicAlbum` / `schema:MusicRelease` descriptions carrying `schema:recordLabel`, `schema:catalogNumber`, `schema:gtin13`, `iqoqo:matrixRunout` (wax matrix etching), and `owl:sameAs` links to Discogs / MusicBrainz.
 - **FRBRoo Serials (`F18_Serial_Work`, `iqoqo:SerialWork` & `iqoqo:PublicationIssue`):** Serial Works (`work_kind = "serial"`) emit `frbroo:F18_Serial_Work`, `iqoqo:SerialWork`, and `schema:Periodical` alongside `schema:issn`/`iqoqo:issn`, while each issue Manifestation emits `schema:PublicationIssue`, `iqoqo:PublicationIssue`, `iqoqo:issueNumber`, `iqoqo:volume`, and `schema:datePublished` (validated actively by `SerialWorkShape` and `PublicationIssueShape`).
 - **Contributor LOD & Reified Container/Image Nodes (`C169`):** Author `SemanticLink`s attach strictly to `Contributor` (`<BASE_URL>/contributors/<id>`) rather than `Work` so `owl:sameAs` never collapses shared authors' Works; `ContainerAggregation` and owner-profile `ImageScan` records emit reified `iqoqo:ContainerAggregation` and `iqoqo:ImageScan` nodes validated against `docs/ontology/iqoqo-shapes.ttl`.
+- **Item Activity & Reading Models (`C170`):** `iqoqo:ItemStatusLog` (`statusLogItem`, `statusLogActor`, `oldStatus`, `newStatus`, `statusChangedAt`) and `iqoqo:ReadingSession` (`sessionItem`, `sessionDurationMinutes`, `sessionStartedAt`, `sessionEndedAt`, `sessionNotes`) are defined in `docs/ontology/iqoqo.ttl` and validated in `docs/ontology/iqoqo-shapes.ttl`.
 - **Cross-Media Derivatives (`WorkRelation`):** Linked derivative Works emit `frbroo:R2_is_derivative_of` and `schema:isBasedOn` between canonical Work IRIs.
 - **Owner-Authorized Physical Locations (`Item.physical_location`):** Under `enrichment_profile="full"` when requested by the authorized owner, physical copies emit `iqoqo:physicalLocation` and `schema:location` (forbidden on `Work`/`Manifestation` by SHACL); public and anonymous serializations redact shelf locations.
 - **OpenCollections.org LOD Bridge:** `OpenCollectionsLookupStrategy` reconciles records and emits `owl:sameAs`, `schema:sameAs`, and `rdfs:seeAlso` triples referencing canonical OpenCollections URIs.
 
 ### Properties Mapped
 
-| FRBR Attribute     | Schema.org Property                    |
-| ------------------ | -------------------------------------- |
-| Title              | `schema:name`                          |
-| ISBN-13            | `schema:isbn`                          |
-| Publisher          | `schema:publisher`                     |
-| Language           | `schema:inLanguage`                    |
-| Publication Date   | `schema:datePublished`                 |
-| Cover Image        | `schema:image`                         |
-| Authors            | `schema:author` / `schema:contributor` |
-| Board Game Players | `schema:numberOfPlayers`               |
-| Concert Performers | `schema:performer`                     |
-| Concert Date       | `schema:startDate`                     |
-| Concert Location   | `schema:location`                      |
+| FRBR Attribute     | FRBR Tier (`Subject`)   | Schema.org / Vocabulary Property       |
+| ------------------ | ----------------------- | -------------------------------------- |
+| Title              | `Work`, `Manifestation` | `schema:name`                          |
+| ISBN-13            | `Manifestation`         | `schema:isbn`                          |
+| Publisher          | `Manifestation`         | `schema:publisher`                     |
+| Language           | `Expression`            | `schema:inLanguage`                    |
+| Topic Tags         | `Expression`            | `sioc:topic`                           |
+| Publication Date   | `Manifestation`         | `schema:datePublished`                 |
+| Cover Image        | `Manifestation`         | `schema:image`                         |
+| Authors            | `Work`                  | `schema:author` / `schema:contributor` |
+| Board Game Players | `Manifestation`         | `schema:numberOfPlayers`               |
+| Concert Event      | `Expression`            | `rdf:type schema:MusicEvent`           |
+| Concert Performers | `Expression`            | `schema:performer`                     |
+| Concert Date       | `Expression`            | `schema:startDate`                     |
+| Concert Location   | `Expression`            | `schema:location`                      |
+
+### v1.3.0 SPARQL Migration Guide (C170)
+
+Starting in `v1.3.0`, `schema:inLanguage`, `sioc:topic`, and live-concert `schema:MusicEvent` (`schema:startDate`, `schema:location`, `schema:performer`) attach to the `Expression` node rather than the `Manifestation` carrier node. Queries starting at a `Manifestation` MUST join across `frbrer:embodimentOf`:
+
+```sparql
+PREFIX frbrer: <http://iflastandards.info/ns/frbr/frbrer/>
+PREFIX schema: <https://schema.org/>
+PREFIX sioc:   <http://rdfs.org/sioc/ns#>
+
+# v1.3.0+ (join Manifestation -> Expression for language, topic, and live concert events)
+SELECT ?title ?lang ?topic ?eventDate ?venue
+WHERE {
+  ?m a <http://purl.org/vocab/frbr/core#Manifestation> ;
+     schema:name ?title ;
+     frbrer:embodimentOf ?e .
+  OPTIONAL { ?e schema:inLanguage ?lang . }
+  OPTIONAL { ?e sioc:topic ?topic . }
+  OPTIONAL {
+    ?e a schema:MusicEvent ;
+       schema:startDate ?eventDate ;
+       schema:location ?venue .
+  }
+}
+```
 
 ### Benefits
 

@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp8-title bp8-desc">
             <title id="bp8-title">08 · Interactive FRBR Visual Relation Graph (/graph) Traversal Engine</title>
-            <desc id="bp8-desc">iqoqo v1.2.0 6-stage architecture diagram for /graph showing UI anchor launch &amp; Library Mode, depth 1–4 validation &amp; clamping, FederationConsent visibility gate, bounded BFS with LOD canonical dedupe, 7 cross-schema edge categories including derivatives, and FRBRRelationGraph canvas with recenter loop.</desc>
+            <desc id="bp8-desc">iqoqo v1.3.0 6-stage architecture diagram for /graph showing UI anchor launch &amp; Library Mode, depth 1–4 validation &amp; clamping, FederationConsent visibility gate, bounded BFS with LOD canonical dedupe, 7 cross-schema edge categories including derivatives, and FRBRRelationGraph canvas with recenter loop.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
@@ -91,10 +91,10 @@
 
             <!-- Header -->
             <text x="36" y="36" class="hdr-title">08 · Interactive FRBR Visual Relation Graph (/graph) Traversal Engine</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.2.0 — Depth 1–4 BFS, Library Mode, FederationConsent Gate, 7 Edge Categories &amp; LOD Canonical Dedupe</text>
+            <text x="36" y="58" class="hdr-sub">iqoqo v1.3.0 — Depth 1–4 BFS, Library Mode, FederationConsent Gate, 7 Edge Categories &amp; LOD Canonical Dedupe</text>
             <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
             <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.2.0</text>
+            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== TOP ROW: STAGES 1 -> 2 -> 3 -> 4 ==================== -->
             <rect x="36" y="84" width="1368" height="348" rx="14" class="z-indigo"/>

@@ -27,6 +27,7 @@ import re
 import sqlite3
 from difflib import SequenceMatcher
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import requests
 from sqlalchemy import func, select
@@ -36,13 +37,41 @@ from app.core.cache import cache
 from app.core.config_service import ConfigService
 from app.db import db
 from app.db.contributions import Contributor, WorkContribution
-from app.db.core import Manifestation, SemanticLink, Work
+from app.db.core import EntityAuditLog, Expression, Manifestation, SemanticLink, Work
+from app.utils.http_client import is_safe_url
 
 logger = logging.getLogger(__name__)
 
 USER_AGENT = "iqoqo/0.8.2 (https://iqoqo.org; dev@kruk.me)"
 DEFAULT_REQUEST_TIMEOUT = 3.0
 CACHE_TTL_24H = 86400  # 24 hours in seconds
+
+FORMAL_LOD_AUTHORITIES: frozenset[str] = frozenset(
+    {
+        "dbpedia",
+        "wikidata",
+        "viaf",
+        "musicbrainz",
+        "discogs",
+        "geonames",
+        "wordnet",
+        "opencollections",
+    }
+)
+CUSTOM_URL_AUTHORITY = "custom_url"
+ALLOWED_SEMANTIC_LINK_AUTHORITIES: frozenset[str] = FORMAL_LOD_AUTHORITIES | {CUSTOM_URL_AUTHORITY}
+ALLOWED_SEMANTIC_LINK_ENTITY_TYPES: frozenset[str] = frozenset({"work", "expression", "manifestation", "contributor"})
+MAX_SEMANTIC_LINK_URI_LENGTH = 2048
+MAX_SEMANTIC_LINK_LABEL_LENGTH = 500
+
+
+class SemanticLinkError(ValueError):
+    """Domain validation error carrying the HTTP status code for manual SemanticLink operations."""
+
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 MEDIA_CATEGORY_DBO_MAP: dict[str, str] = {
     "book": "dbo:Book",
@@ -587,6 +616,410 @@ AGENT_CLASSES: set[str] = {
     "schema:Organization",
 }
 
+PERSON_DOMAIN_PROFILES: dict[str, dict[str, Any]] = {
+    "literature": {
+        "roles": {
+            "author",
+            "writer",
+            "novelist",
+            "poet",
+            "translator",
+            "editor",
+            "illustrator",
+            "comic_writer",
+            "scriptwriter",
+            "playwright",
+        },
+        "media_categories": {
+            "book",
+            "text",
+            "audiobook",
+            "comic",
+            "manga",
+            "magazine",
+            "serial",
+            "newspaper",
+            "periodical",
+        },
+        "preferred_classes": {
+            "dbo:Writer",
+            "Writer",
+            "dbo:Author",
+            "Author",
+            "dbo:Poet",
+            "Poet",
+            "dbo:Novelist",
+            "Novelist",
+            "dbo:ComicsCreator",
+            "ComicsCreator",
+            "dbo:ScreenWriter",
+            "ScreenWriter",
+            "dbo:Journalist",
+            "Journalist",
+            "dbo:Playwright",
+            "Playwright",
+            "dbo:Philosopher",
+            "Philosopher",
+            "dbo:Historian",
+            "Historian",
+            "dbo:Scientist",
+            "Scientist",
+            "dbo:Academic",
+            "Academic",
+            "dbo:Artist",
+            "Artist",
+        },
+        "domain_keywords": (
+            "novel",
+            "novels",
+            "book",
+            "books",
+            "author",
+            "writer",
+            "novelist",
+            "poet",
+            "fiction",
+            "horror",
+            "fantasy",
+            "science fiction",
+            "literature",
+            "essayist",
+            "journalist",
+            "playwright",
+            "comic",
+            "manga",
+            "translator",
+            "editor",
+            "illustrator",
+            "short stories",
+            "pisarz",
+            "pisarka",
+            "autor",
+            "autorka",
+            "poeta",
+            "poetka",
+            "powieść",
+        ),
+    },
+    "music": {
+        "roles": {
+            "musician",
+            "composer",
+            "singer",
+            "vocalist",
+            "performer",
+            "artist",
+            "band",
+            "conductor",
+            "lyricist",
+            "producer",
+            "songwriter",
+        },
+        "media_categories": {
+            "music",
+            "audio",
+            "sound",
+            "concert",
+            "album",
+        },
+        "preferred_classes": {
+            "dbo:MusicalArtist",
+            "MusicalArtist",
+            "dbo:Band",
+            "Band",
+            "dbo:MusicDirector",
+            "MusicDirector",
+            "dbo:ClassicalMusicArtist",
+            "ClassicalMusicArtist",
+            "dbo:Instrumentalist",
+            "Instrumentalist",
+            "dbo:Singer",
+            "Singer",
+            "dbo:Composer",
+            "Composer",
+            "dbo:Artist",
+            "Artist",
+        },
+        "domain_keywords": (
+            "musician",
+            "singer",
+            "vocalist",
+            "composer",
+            "songwriter",
+            "band",
+            "rock",
+            "jazz",
+            "classical",
+            "album",
+            "discography",
+            "guitarist",
+            "pianist",
+            "drummer",
+            "conductor",
+            "record producer",
+            "musical artist",
+            "muzyk",
+            "piosenkarz",
+            "kompozytor",
+            "zespół",
+        ),
+    },
+    "film": {
+        "roles": {
+            "director",
+            "film_director",
+            "actor",
+            "actress",
+            "screenwriter",
+            "cinematographer",
+            "filmmaker",
+        },
+        "media_categories": {
+            "movie",
+            "film",
+            "video",
+            "tv",
+            "series",
+        },
+        "preferred_classes": {
+            "dbo:FilmDirector",
+            "FilmDirector",
+            "dbo:MovieDirector",
+            "MovieDirector",
+            "dbo:Actor",
+            "Actor",
+            "dbo:VoiceActor",
+            "VoiceActor",
+            "dbo:ScreenWriter",
+            "ScreenWriter",
+            "dbo:Comedian",
+            "Comedian",
+            "dbo:Artist",
+            "Artist",
+        },
+        "domain_keywords": (
+            "film",
+            "movie",
+            "cinema",
+            "director",
+            "actor",
+            "actress",
+            "screenwriter",
+            "filmmaker",
+            "cinematographer",
+            "television",
+            "documentary",
+            "reżyser",
+            "aktor",
+            "aktorka",
+        ),
+    },
+    "games": {
+        "roles": {
+            "game_designer",
+            "designer",
+            "developer",
+        },
+        "media_categories": {
+            "board_game",
+            "boardgame",
+            "game",
+            "videogame",
+            "video_game",
+            "puzzle",
+            "lego",
+        },
+        "preferred_classes": {
+            "dbo:GameDesigner",
+            "GameDesigner",
+            "dbo:Designer",
+            "Designer",
+            "dbo:SoftwareDeveloper",
+            "SoftwareDeveloper",
+            "dbo:Artist",
+            "Artist",
+            "dbo:Company",
+            "Company",
+            "dbo:Organisation",
+            "Organisation",
+            "dbo:Organization",
+            "Organization",
+        },
+        "domain_keywords": (
+            "board game",
+            "game designer",
+            "video game",
+            "tabletop",
+            "designer",
+            "developer",
+            "puzzle",
+            "lego",
+            "role-playing game",
+            "projektant gier",
+            "gry planszowe",
+        ),
+    },
+}
+
+EXTENDED_AGENT_CLASSES: set[str] = AGENT_CLASSES | set().union(
+    *(cast(set[str], profile["preferred_classes"]) for profile in PERSON_DOMAIN_PROFILES.values())
+)
+
+NON_CREATIVE_PERSON_CLASSES: set[str] = {
+    "dbo:Athlete",
+    "Athlete",
+    "dbo:SoccerPlayer",
+    "SoccerPlayer",
+    "dbo:FootballPlayer",
+    "FootballPlayer",
+    "dbo:AmericanFootballPlayer",
+    "AmericanFootballPlayer",
+    "dbo:AustralianRulesFootballPlayer",
+    "AustralianRulesFootballPlayer",
+    "dbo:BasketballPlayer",
+    "BasketballPlayer",
+    "dbo:BaseballPlayer",
+    "BaseballPlayer",
+    "dbo:IceHockeyPlayer",
+    "IceHockeyPlayer",
+    "dbo:Cricketer",
+    "Cricketer",
+    "dbo:TennisPlayer",
+    "TennisPlayer",
+    "dbo:Swimmer",
+    "Swimmer",
+    "dbo:Cyclist",
+    "Cyclist",
+    "dbo:Boxer",
+    "Boxer",
+    "dbo:Wrestler",
+    "Wrestler",
+    "dbo:SportsManager",
+    "SportsManager",
+    "dbo:Coach",
+    "Coach",
+    "dbo:Politician",
+    "Politician",
+    "dbo:OfficeHolder",
+    "OfficeHolder",
+    "dbo:MemberOfParliament",
+    "MemberOfParliament",
+    "dbo:Congressman",
+    "Congressman",
+    "dbo:Senator",
+    "Senator",
+    "dbo:Mayor",
+    "Mayor",
+    "dbo:Governor",
+    "Governor",
+    "dbo:MilitaryPerson",
+    "MilitaryPerson",
+    "dbo:Judge",
+    "Judge",
+    "dbo:Criminal",
+    "Criminal",
+    "dbo:Cleric",
+    "Cleric",
+    "dbo:Royalty",
+    "Royalty",
+    "dbo:BusinessPerson",
+    "BusinessPerson",
+}
+
+NON_CREATIVE_COMMENT_MARKERS: tuple[str, ...] = (
+    "footballer",
+    "football player",
+    "soccer player",
+    "basketball player",
+    "baseball player",
+    "hockey player",
+    "cricketer",
+    "politician",
+    "member of parliament",
+    "congressman",
+    "representative from",
+    "senator",
+    "mayor of",
+    "governor of",
+    "military officer",
+    "boxer",
+    "wrestler",
+    "athlete",
+    "rugby player",
+    "australian rules",
+)
+
+
+def _normalize_rdf_types(raw_types: set[str] | list[str] | tuple[str, ...] | None) -> set[str]:
+    """Normalize URIs, prefixed names, and bare class labels into a canonical match set."""
+    normalized: set[str] = set()
+    if not raw_types:
+        return normalized
+    for raw in raw_types:
+        if not raw or not isinstance(raw, str):
+            continue
+        cleaned = raw.strip()
+        if not cleaned:
+            continue
+        normalized.add(cleaned)
+        if "/" in cleaned or "#" in cleaned:
+            short = cleaned.rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+            if short:
+                normalized.add(short)
+                normalized.add(f"dbo:{short}")
+        elif ":" in cleaned:
+            normalized.add(cleaned.split(":", 1)[-1])
+    return normalized
+
+
+def _resolve_person_domain_bucket(
+    role: str | None = None,
+    media_categories: list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Resolve contributor lookup context into a canonical domain cache bucket."""
+    if role:
+        role_norm = role.strip().lower().replace("-", "_").replace(" ", "_")
+        if role_norm and role_norm != "creator":
+            for bucket, profile in PERSON_DOMAIN_PROFILES.items():
+                if role_norm in cast(set[str], profile["roles"]):
+                    return bucket
+
+    for raw_cat in media_categories or ():
+        cat_norm = str(raw_cat).strip().lower().replace("-", "_").replace(" ", "_")
+        if not cat_norm:
+            continue
+        for bucket, profile in PERSON_DOMAIN_PROFILES.items():
+            if cat_norm in cast(set[str], profile["media_categories"]):
+                return bucket
+
+    return "generic"
+
+
+def _comment_contains_keyword(comment_lower: str, keywords: tuple[str, ...] | set[str]) -> bool:
+    """Return True if any keyword appears in the comment on a word boundary."""
+    if not comment_lower:
+        return False
+    for kw in keywords:
+        if re.search(r"\b" + re.escape(kw.lower()) + r"\b", comment_lower):
+            return True
+    return False
+
+
+def _comment_corroborates_works(comment: str, work_titles: list[str] | tuple[str, ...] | None) -> bool:
+    """Return True when any associated creative work title appears in the candidate abstract."""
+    if not comment or not work_titles:
+        return False
+    comment_lower = comment.lower()
+    comment_norm = normalize_title_for_comparison(comment)
+    for title in work_titles:
+        norm_title = normalize_title_for_comparison(str(title))
+        if len(norm_title) < 3:
+            continue
+        if norm_title in comment_norm or str(title).strip().lower() in comment_lower:
+            return True
+    return False
+
+
 DISAMBIGUATION_MARKERS: tuple[str, ...] = (
     "(disambiguation)",
     "may refer to",
@@ -698,6 +1131,90 @@ def compute_composite_score(
     return round(max(0.0, min(1.0, total)), 2)
 
 
+def compute_person_composite_score(
+    candidate_label: str,
+    target_name: str,
+    *,
+    candidate_types: set[str] | list[str] | tuple[str, ...] | None = None,
+    candidate_comment: str | None = None,
+    role: str | None = None,
+    work_titles: list[str] | tuple[str, ...] | None = None,
+    media_categories: list[str] | tuple[str, ...] | None = None,
+    rank_margin: float = 0.0,
+    has_agent_class: bool = True,
+) -> float:
+    """Compute context-aware confidence score for Contributor/Person LOD candidates.
+
+    Combines name similarity (0.50 max) with DBpedia subclass compatibility,
+    work-title corroboration, creative domain keywords, and negative homonym checks.
+    """
+    if not has_agent_class:
+        return 0.0
+
+    comm = candidate_comment or ""
+    if is_disambiguation("", candidate_label, comm):
+        return 0.0
+
+    norm_target = normalize_title_for_comparison(target_name)
+    norm_cand = normalize_title_for_comparison(candidate_label)
+    if not norm_target or not norm_cand:
+        sim = 0.0
+    elif norm_target == norm_cand:
+        sim = 1.0
+    else:
+        sim = SequenceMatcher(None, norm_target, norm_cand).ratio()
+    label_score = sim * 0.50
+
+    norm_types = _normalize_rdf_types(candidate_types)
+    comm_lower = comm.lower()
+    domain_bucket = _resolve_person_domain_bucket(role, media_categories)
+    work_corroborated = _comment_corroborates_works(comm, work_titles)
+    has_non_creative_class = bool(norm_types & NON_CREATIVE_PERSON_CLASSES)
+    has_non_creative_comment = _comment_contains_keyword(comm_lower, NON_CREATIVE_COMMENT_MARKERS)
+
+    if domain_bucket != "generic":
+        profile = PERSON_DOMAIN_PROFILES[domain_bucket]
+        preferred_classes = cast(set[str], profile["preferred_classes"])
+        domain_keywords = cast(tuple[str, ...], profile["domain_keywords"])
+        has_preferred_class = bool(norm_types & preferred_classes)
+        keyword_corroborated = _comment_contains_keyword(comm_lower, domain_keywords)
+
+        if (has_non_creative_class or has_non_creative_comment) and not (has_preferred_class or work_corroborated or keyword_corroborated):
+            return 0.0
+
+        context_score = 0.0
+        if has_preferred_class:
+            context_score += 0.25
+        if work_corroborated:
+            context_score += 0.20
+        if keyword_corroborated:
+            context_score += 0.15
+        context_score = min(0.40, context_score)
+
+        # Generic dbo:Person lacking subclass, work, or bio corroboration stays capped below 0.55.
+        margin_score = 0.0 if context_score == 0.0 else max(0.0, min(1.0, float(rank_margin))) * 0.10
+    else:
+        all_preferred: set[str] = set().union(*(cast(set[str], p["preferred_classes"]) for p in PERSON_DOMAIN_PROFILES.values()))
+        all_keywords: tuple[str, ...] = tuple(
+            kw for p in PERSON_DOMAIN_PROFILES.values() for kw in cast(tuple[str, ...], p["domain_keywords"])
+        )
+        has_preferred_class = bool(norm_types & all_preferred)
+        keyword_corroborated = _comment_contains_keyword(comm_lower, all_keywords)
+
+        if has_preferred_class or keyword_corroborated:
+            context_score = 0.30
+        elif has_non_creative_class or has_non_creative_comment:
+            return 0.0
+        elif not norm_types and not comm.strip():
+            context_score = 0.25
+        else:
+            context_score = 0.15
+        margin_score = max(0.0, min(1.0, float(rank_margin))) * 0.10
+
+    total = label_score + context_score + margin_score
+    return round(max(0.0, min(1.0, total)), 2)
+
+
 def is_lod_linking_enabled() -> bool:
     """Check if LOD linking is enabled via configuration or environment."""
     env_val = os.environ.get("ENABLE_LOD_LINKING", "true").lower()
@@ -753,21 +1270,42 @@ class DBpediaClient:
         return result
 
     @classmethod
-    def resolve_person(cls, name: str, fast_mode: bool = False) -> dict[str, Any] | None:
-        """Resolve a person (author, artist, contributor) on DBpedia."""
+    def resolve_person(
+        cls,
+        name: str,
+        *,
+        role: str | None = None,
+        work_titles: list[str] | tuple[str, ...] | None = None,
+        media_categories: list[str] | tuple[str, ...] | None = None,
+        fast_mode: bool = False,
+    ) -> dict[str, Any] | None:
+        """Resolve a person (author, artist, contributor) on DBpedia with role and work context."""
         if not name:
             return None
 
         normalized_name = name.strip()
-        cache_key = f"lod:dbpedia:person:{normalized_name.lower()}"
+        domain_bucket = _resolve_person_domain_bucket(role, media_categories)
+        cache_key = f"lod:dbpedia:person:{normalized_name.lower()}:{domain_bucket}"
 
         cached = cache.get(cache_key)
         if cached is not None:
             return cast(dict[str, Any], cached)
 
-        result = cls._query_lookup(normalized_name, type_name="Person")
+        result = cls._query_lookup(
+            normalized_name,
+            type_name="Person",
+            role=role,
+            work_titles=work_titles,
+            media_categories=media_categories,
+        )
         if not result and not fast_mode:
-            result = cls._query_sparql(normalized_name, dbo_type="dbo:Person")
+            result = cls._query_sparql(
+                normalized_name,
+                dbo_type="dbo:Person",
+                role=role,
+                work_titles=work_titles,
+                media_categories=media_categories,
+            )
 
         cache.set(cache_key, result, timeout=CACHE_TTL_24H)
         return result
@@ -779,10 +1317,14 @@ class DBpediaClient:
         type_name: str | None = None,
         author: str | None = None,
         year: int | None = None,
+        role: str | None = None,
+        work_titles: list[str] | tuple[str, ...] | None = None,
+        media_categories: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any] | None:
         """Execute query against DBpedia Lookup API and rank candidate resources."""
         lookup_type = type_name.split(":")[-1] if type_name else None
-        params: dict[str, Any] = {"query": query, "maxResults": 5, "format": "json"}
+        is_agent_query = lookup_type in ("Person", "Organisation", "Organization", "Agent")
+        params: dict[str, Any] = {"query": query, "maxResults": 10 if is_agent_query else 5, "format": "json"}
         if lookup_type:
             params["typeName"] = lookup_type
         else:
@@ -804,8 +1346,7 @@ class DBpediaClient:
             if not docs:
                 return None
 
-            is_agent_query = lookup_type in ("Person", "Organisation", "Organization", "Agent")
-            allowed_classes = AGENT_CLASSES if is_agent_query else CREATIVE_WORK_CLASSES
+            allowed_classes = EXTENDED_AGENT_CLASSES if is_agent_query else CREATIVE_WORK_CLASSES
 
             candidates: list[dict[str, Any]] = []
             for doc in docs:
@@ -832,9 +1373,10 @@ class DBpediaClient:
                 if isinstance(doc_uris, str):
                     doc_uris = [doc_uris]
 
-                all_type_strings = set(doc_types) | {u.split("/")[-1] for u in doc_uris}
+                raw_type_strings = set(doc_types) | set(doc_uris)
+                all_type_strings = _normalize_rdf_types(raw_type_strings)
                 has_class_match = True
-                if all_type_strings and not (all_type_strings & allowed_classes):
+                if all_type_strings and all_type_strings.isdisjoint(allowed_classes):
                     has_class_match = False
 
                 if not has_class_match:
@@ -854,6 +1396,7 @@ class DBpediaClient:
                         "comment": clean_comment,
                         "raw_score": score_num,
                         "has_class_match": has_class_match,
+                        "types": all_type_strings,
                     }
                 )
 
@@ -863,32 +1406,58 @@ class DBpediaClient:
             first_raw = candidates[0]["raw_score"]
             second_raw = candidates[1]["raw_score"] if len(candidates) > 1 else 0.0
             rank_margin = (first_raw - second_raw) / (first_raw + 1e-6) if first_raw > 0 else 1.0
+            domain_bucket = _resolve_person_domain_bucket(role, media_categories)
+            min_agent_score = ConfigService.get_float("LOD_SUGGESTION_THRESHOLD", 0.55)
 
             scored_candidates: list[tuple[float, dict[str, Any]]] = []
             for cand in candidates:
-                conf = compute_composite_score(
-                    candidate_label=cand["label"],
-                    target_title=query,
-                    author=author,
-                    candidate_comment=cand["comment"],
-                    year=year,
-                    rank_margin=rank_margin if cand == candidates[0] else 0.0,
-                    has_class_match=cand["has_class_match"],
-                )
+                cand_margin = rank_margin if cand == candidates[0] else 0.0
+                if is_agent_query:
+                    conf = compute_person_composite_score(
+                        candidate_label=cand["label"],
+                        target_name=query,
+                        candidate_types=cand["types"],
+                        candidate_comment=cand["comment"],
+                        role=role,
+                        work_titles=work_titles,
+                        media_categories=media_categories,
+                        rank_margin=cand_margin,
+                        has_agent_class=cand["has_class_match"],
+                    )
+                    if conf <= 0.0 or (domain_bucket != "generic" and conf < min_agent_score):
+                        continue
+                else:
+                    conf = compute_composite_score(
+                        candidate_label=cand["label"],
+                        target_title=query,
+                        author=author,
+                        candidate_comment=cand["comment"],
+                        year=year,
+                        rank_margin=cand_margin,
+                        has_class_match=cand["has_class_match"],
+                    )
                 scored_candidates.append((conf, cand))
+
+            if not scored_candidates:
+                return None
 
             scored_candidates.sort(key=lambda x: x[0], reverse=True)
             best_score, best_cand = scored_candidates[0]
+
+            attrs: dict[str, Any] = {
+                "dbo_type": type_name or "dbo:Work",
+                "comment": best_cand["comment"],
+            }
+            if is_agent_query:
+                attrs["domain"] = domain_bucket
+                attrs["types"] = sorted(best_cand["types"])
 
             return {
                 "uri": best_cand["uri"],
                 "label": best_cand["label"],
                 "confidence": best_score,
                 "strategy": "lookup",
-                "attributes": {
-                    "dbo_type": type_name or "dbo:Work",
-                    "comment": best_cand["comment"],
-                },
+                "attributes": attrs,
             }
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("DBpedia Lookup request failed for query %s: %s", query, exc)
@@ -901,22 +1470,32 @@ class DBpediaClient:
         dbo_type: str,
         author: str | None = None,
         year: int | None = None,
+        role: str | None = None,
+        work_titles: list[str] | tuple[str, ...] | None = None,
+        media_categories: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any] | None:
-        """Targeted SPARQL fallback query on DBpedia using full-text and literal indexing."""
+        """Targeted SPARQL fallback query on DBpedia fetching multi-candidate types and abstracts."""
         clean_words = re.sub(r"[^\w\s]", " ", query).strip().split()
         if not clean_words:
             return None
         fts_clause = " AND ".join(f"'{w}'" for w in clean_words)
+        is_agent_query = dbo_type in AGENT_CLASSES
 
         sparql_query = f"""
         PREFIX dbo: <http://dbpedia.org/ontology/>
+        PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
         PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-        SELECT DISTINCT ?res ?label WHERE {{
+        SELECT ?res ?label (SAMPLE(?c) AS ?comment) (GROUP_CONCAT(DISTINCT STR(?t); SEPARATOR="|") AS ?types) WHERE {{
           ?res a {dbo_type} ;
                rdfs:label ?label .
           ?label bif:contains "{fts_clause}" .
           FILTER(lang(?label) = "en" || lang(?label) = "pl" || lang(?label) = "")
-        }} LIMIT 1
+          OPTIONAL {{
+            ?res rdfs:comment ?c .
+            FILTER(lang(?c) = "en" || lang(?c) = "pl" || lang(?c) = "")
+          }}
+          OPTIONAL {{ ?res rdf:type ?t . }}
+        }} GROUP BY ?res ?label LIMIT 5
         """
         params = {"query": sparql_query, "format": "json"}
         headers = {"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT}
@@ -930,30 +1509,88 @@ class DBpediaClient:
             if not bindings:
                 return None
 
-            b = bindings[0]
-            uri = b.get("res", {}).get("value")
-            label = b.get("label", {}).get("value", query)
+            grouped: dict[str, dict[str, Any]] = {}
+            for b in bindings:
+                uri = b.get("res", {}).get("value")
+                if not uri:
+                    continue
+                entry = grouped.setdefault(uri, {"uri": uri, "label": query, "comment": "", "types": set()})
+                raw_label = b.get("label", {}).get("value")
+                if raw_label:
+                    entry["label"] = raw_label
+                raw_comment = b.get("comment", {}).get("value")
+                if raw_comment and not entry["comment"]:
+                    entry["comment"] = raw_comment
+                for type_field in ("types", "type", "rdfType"):
+                    raw_types_val = b.get(type_field, {}).get("value")
+                    if raw_types_val:
+                        parts = [p.strip() for p in str(raw_types_val).split("|") if p.strip()]
+                        entry["types"].update(parts)
 
-            if not uri:
+            allowed_classes = EXTENDED_AGENT_CLASSES if is_agent_query else CREATIVE_WORK_CLASSES
+            candidates: list[dict[str, Any]] = []
+            for entry in grouped.values():
+                if is_disambiguation(entry["uri"], entry["label"], entry["comment"]):
+                    continue
+                norm_types = _normalize_rdf_types(entry["types"])
+                if norm_types and norm_types.isdisjoint(allowed_classes):
+                    continue
+                candidates.append({**entry, "types": norm_types})
+
+            if not candidates:
                 return None
 
-            conf = compute_composite_score(
-                candidate_label=label,
-                target_title=query,
-                author=author,
-                year=year,
-                rank_margin=1.0,
-                has_class_match=True,
-            )
-            if conf < 0.80 and normalize_title_for_comparison(label) == normalize_title_for_comparison(query):
-                conf = 0.80
+            domain_bucket = _resolve_person_domain_bucket(role, media_categories)
+            min_agent_score = ConfigService.get_float("LOD_SUGGESTION_THRESHOLD", 0.55)
+            scored_candidates: list[tuple[float, dict[str, Any]]] = []
+            for idx, cand in enumerate(candidates):
+                cand_margin = 1.0 if len(candidates) == 1 else (0.5 if idx == 0 else 0.0)
+                if is_agent_query:
+                    conf = compute_person_composite_score(
+                        candidate_label=cand["label"],
+                        target_name=query,
+                        candidate_types=cand["types"],
+                        candidate_comment=cand["comment"],
+                        role=role,
+                        work_titles=work_titles,
+                        media_categories=media_categories,
+                        rank_margin=cand_margin,
+                        has_agent_class=True,
+                    )
+                    if conf <= 0.0 or (domain_bucket != "generic" and conf < min_agent_score):
+                        continue
+                else:
+                    conf = compute_composite_score(
+                        candidate_label=cand["label"],
+                        target_title=query,
+                        author=author,
+                        candidate_comment=cand["comment"],
+                        year=year,
+                        rank_margin=cand_margin,
+                        has_class_match=True,
+                    )
+                scored_candidates.append((conf, cand))
+
+            if not scored_candidates:
+                return None
+
+            scored_candidates.sort(key=lambda x: x[0], reverse=True)
+            best_score, best_cand = scored_candidates[0]
+
+            attrs: dict[str, Any] = {
+                "dbo_type": dbo_type,
+                "comment": best_cand["comment"],
+                "types": sorted(best_cand["types"]),
+            }
+            if is_agent_query:
+                attrs["domain"] = domain_bucket
 
             return {
-                "uri": uri,
-                "label": label,
-                "confidence": conf,
+                "uri": best_cand["uri"],
+                "label": best_cand["label"],
+                "confidence": best_score,
                 "strategy": "sparql",
-                "attributes": {"dbo_type": dbo_type},
+                "attributes": attrs,
             }
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("DBpedia SPARQL query failed for %s: %s", query, exc)
@@ -1322,7 +1959,19 @@ class WordNetMapper:
         }
 
 
-def _resolve_or_create_author_contributor(work: Work, author_name: str, sequence: int = 0) -> Contributor | None:
+def _infer_default_contributor_role(media_category: str | None) -> str:
+    """Infer default contributor role from work/manifestation media category."""
+    cat_norm = (media_category or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if cat_norm in cast(set[str], PERSON_DOMAIN_PROFILES["music"]["media_categories"]):
+        return "musician"
+    if cat_norm in cast(set[str], PERSON_DOMAIN_PROFILES["film"]["media_categories"]):
+        return "director"
+    if cat_norm in cast(set[str], PERSON_DOMAIN_PROFILES["games"]["media_categories"]):
+        return "game_designer"
+    return "author"
+
+
+def _resolve_or_create_author_contributor(work: Work, author_name: str, sequence: int = 0, role: str = "author") -> Contributor | None:
     """Resolve an existing author Contributor or create one and link via WorkContribution."""
     clean_name = author_name.strip()
     if not clean_name:
@@ -1385,7 +2034,7 @@ def _resolve_or_create_author_contributor(work: Work, author_name: str, sequence
             WorkContribution(
                 work_id=work.id,
                 contributor_id=contributor.id,
-                role="author",
+                role=role or "author",
                 sequence=sequence,
             )
         )
@@ -1480,22 +2129,81 @@ def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) 
                 created_links.append(link)
 
         # 1b. DBpedia Author / Contributor Resolution (Contributor-tier F10/F11 ownership)
-        authors: list[str] = []
-        if work.meta and isinstance(work.meta.get("authors"), list):
-            authors.extend([a for a in work.meta["authors"] if isinstance(a, str) and a.strip()])
-        elif work.contributions:
+        eligible_roles: set[str] = {"creator"}
+        for prof in PERSON_DOMAIN_PROFILES.values():
+            eligible_roles.update(cast(set[str], prof["roles"]))
+
+        default_role = _infer_default_contributor_role(media_cat)
+        contributor_specs: list[tuple[str, str, Contributor | None]] = []
+        seen_contrib_names: set[str] = set()
+
+        if work.contributions:
             ordered_wcs = sorted(work.contributions, key=lambda wc: (wc.sequence or 0, wc.id or 0))
             for wc in ordered_wcs:
-                if wc.role in ("author", "composer", "creator") and wc.contributor and wc.contributor.name:
-                    authors.append(wc.contributor.name)
-        if not authors and manifestation.author:
-            authors.append(manifestation.author)
+                wc_role = (wc.role or default_role).strip().lower()
+                if wc_role in eligible_roles and wc.contributor and wc.contributor.name:
+                    cname = wc.contributor.name.strip()
+                    if cname and cname.lower() not in seen_contrib_names:
+                        seen_contrib_names.add(cname.lower())
+                        contributor_specs.append((cname, wc_role, wc.contributor))
 
-        for seq, author_name in enumerate(authors[:3]):  # Resolve up to 3 authors to respect rate limits
-            contributor = _resolve_or_create_author_contributor(work, author_name, sequence=seq)
+        if work.meta and isinstance(work.meta.get("authors"), list):
+            for raw_author in work.meta["authors"]:
+                if isinstance(raw_author, str) and raw_author.strip():
+                    cname = raw_author.strip()
+                    if cname.lower() not in seen_contrib_names:
+                        seen_contrib_names.add(cname.lower())
+                        contributor_specs.append((cname, default_role, None))
+
+        if not contributor_specs and manifestation.author and manifestation.author.strip():
+            cname = manifestation.author.strip()
+            seen_contrib_names.add(cname.lower())
+            contributor_specs.append((cname, default_role, None))
+
+        media_categories_ctx: list[str] = []
+        for raw_cat in (
+            media_cat,
+            manifestation.expression.content_type if manifestation.expression else None,
+            manifestation.format_type,
+        ):
+            if raw_cat and str(raw_cat).strip() and str(raw_cat).strip() not in media_categories_ctx:
+                media_categories_ctx.append(str(raw_cat).strip())
+
+        for seq, (author_name, contrib_role, existing_contrib) in enumerate(contributor_specs[:3]):
+            contributor = existing_contrib or _resolve_or_create_author_contributor(
+                work,
+                author_name,
+                sequence=seq,
+                role=contrib_role,
+            )
             if contributor is None:
                 continue
-            author_match = DBpediaClient.resolve_person(author_name, fast_mode=fast_mode)
+
+            work_titles_ctx: list[str] = []
+            for wt in (work.title, manifestation.title):
+                if wt and wt.strip() and wt.strip() not in work_titles_ctx:
+                    work_titles_ctx.append(wt.strip())
+            extra_titles = (
+                db.session.execute(
+                    select(Work.title)
+                    .join(WorkContribution, WorkContribution.work_id == Work.id)
+                    .where(WorkContribution.contributor_id == contributor.id)
+                    .limit(5)
+                )
+                .scalars()
+                .all()
+            )
+            for wt in extra_titles:
+                if wt and wt.strip() and wt.strip() not in work_titles_ctx:
+                    work_titles_ctx.append(wt.strip())
+
+            author_match = DBpediaClient.resolve_person(
+                author_name,
+                role=contrib_role,
+                work_titles=work_titles_ctx,
+                media_categories=media_categories_ctx,
+                fast_mode=fast_mode,
+            )
             if author_match and author_match["confidence"] >= suggestion_threshold:
                 existing_author = db.session.execute(
                     select(SemanticLink).where(
@@ -1516,7 +2224,11 @@ def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) 
                         pref_label=author_match["label"],
                         confidence=author_match["confidence"],
                         match_strategy=author_match["strategy"],
-                        attributes={**author_match["attributes"], "role": "author", "contributor_name": contributor.name},
+                        attributes={
+                            **author_match["attributes"],
+                            "role": contrib_role,
+                            "contributor_name": contributor.name,
+                        },
                         status=author_status,
                         verified=False,
                     )
@@ -1762,15 +2474,11 @@ def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) 
     return created_links
 
 
-def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, Any]:
-    """Retrieve and group semantic links for a manifestation and its parent work."""
-    manifestation = db.session.get(Manifestation, manifestation_id)
-    if not manifestation:
-        return {"manifestation_id": manifestation_id, "links": [], "grouped": {}}
-
-    all_links = manifestation.get_semantic_links(include_work=True, status=None)
-    serialized = [link.to_dict() for link in all_links]
-
+def _serialize_and_group_semantic_links(
+    links: list[SemanticLink],
+) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """Serialize SemanticLink rows and group them cleanly by authority slug."""
+    serialized = [link.to_dict() for link in links]
     grouped: dict[str, list[dict[str, Any]]] = {
         "dbpedia": [],
         "geonames": [],
@@ -1779,6 +2487,17 @@ def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, An
     for item in serialized:
         auth = item.get("authority", "other")
         grouped.setdefault(auth, []).append(item)
+    return serialized, grouped
+
+
+def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, Any]:
+    """Retrieve and group semantic links for a manifestation and its parent work."""
+    manifestation = db.session.get(Manifestation, manifestation_id)
+    if not manifestation:
+        return {"manifestation_id": manifestation_id, "links": [], "grouped": {}}
+
+    all_links = manifestation.get_semantic_links(include_work=True, status=None)
+    serialized, grouped = _serialize_and_group_semantic_links(all_links)
 
     return {
         "manifestation_id": manifestation_id,
@@ -1786,3 +2505,229 @@ def get_manifestation_semantic_links_dict(manifestation_id: int) -> dict[str, An
         "links": serialized,
         "grouped": grouped,
     }
+
+
+def validate_semantic_link_uri(raw_uri: Any) -> tuple[str | None, str | None]:
+    """Validate an external LOD URI or reference URL against length, scheme, and SSRF policies."""
+    if not isinstance(raw_uri, str):
+        return None, "external_uri must be a non-empty string"
+    uri = raw_uri.strip()
+    if not uri:
+        return None, "external_uri must not be empty"
+    if len(uri) > MAX_SEMANTIC_LINK_URI_LENGTH:
+        return None, f"external_uri exceeds maximum length of {MAX_SEMANTIC_LINK_URI_LENGTH} characters"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in uri):
+        return None, "external_uri contains invalid whitespace or control characters"
+
+    try:
+        parts = urlsplit(uri)
+    except ValueError:
+        return None, "Invalid external_uri format"
+
+    if parts.scheme.lower() not in {"http", "https"}:
+        return None, "Only http:// and https:// URLs are allowed"
+    if not parts.netloc or not parts.hostname:
+        return None, "external_uri must include a valid hostname"
+    if not is_safe_url(uri):
+        return None, "external_uri targets a restricted, private, or non-routable address"
+
+    return uri, None
+
+
+def _resolve_semantic_link_target(entity_type: str, entity_id: int) -> Any:
+    """Fetch the ORM target entity for a validated SemanticLink entity_type."""
+    model_map: dict[str, Any] = {
+        "work": Work,
+        "expression": Expression,
+        "manifestation": Manifestation,
+        "contributor": Contributor,
+    }
+    model = model_map.get(entity_type)
+    if model is None:
+        return None
+    return db.session.get(model, entity_id)
+
+
+def get_entity_semantic_links_dict(entity_type: Any, entity_id: Any) -> dict[str, Any]:
+    """Retrieve and group semantic links scoped to a specific Work, Expression, Manifestation, or Contributor."""
+    norm_type = str(entity_type or "").strip().lower()
+    if norm_type not in ALLOWED_SEMANTIC_LINK_ENTITY_TYPES:
+        raise SemanticLinkError(
+            f"Invalid entity_type '{norm_type}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_ENTITY_TYPES))}",
+            400,
+        )
+    if isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id <= 0:
+        raise SemanticLinkError("entity_id must be a positive integer", 400)
+
+    target = _resolve_semantic_link_target(norm_type, entity_id)
+    if target is None:
+        raise SemanticLinkError(f"{norm_type.capitalize()} {entity_id} not found", 404)
+
+    if norm_type == "manifestation":
+        payload = get_manifestation_semantic_links_dict(entity_id)
+        return {**payload, "entity_type": "manifestation", "entity_id": entity_id}
+
+    if norm_type == "work":
+        links = target.get_semantic_links(status=None, include_contributors=True)
+    elif norm_type == "expression":
+        links = list(
+            db.session.execute(
+                select(SemanticLink).where(
+                    SemanticLink.entity_type == "expression",
+                    SemanticLink.entity_id == entity_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+        contrib_ids = {ec.contributor_id for ec in (getattr(target, "contributions", None) or []) if ec.contributor_id}
+        if contrib_ids:
+            links.extend(
+                db.session.execute(
+                    select(SemanticLink).where(
+                        SemanticLink.entity_type == "contributor",
+                        SemanticLink.entity_id.in_(contrib_ids),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    else:
+        links = list(
+            db.session.execute(
+                select(SemanticLink).where(
+                    SemanticLink.entity_type == "contributor",
+                    SemanticLink.entity_id == entity_id,
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    serialized, grouped = _serialize_and_group_semantic_links(links)
+    return {
+        "entity_type": norm_type,
+        "entity_id": entity_id,
+        "total": len(serialized),
+        "links": serialized,
+        "grouped": grouped,
+    }
+
+
+def create_manual_semantic_link(
+    *,
+    entity_type: Any,
+    entity_id: Any,
+    authority: Any,
+    external_uri: Any,
+    pref_label: Any = None,
+    actor_id: Any = None,
+) -> SemanticLink:
+    """Create a manually curated SemanticLink with strict SSRF, target, and uniqueness guards."""
+    norm_type = str(entity_type or "").strip().lower()
+    if norm_type not in ALLOWED_SEMANTIC_LINK_ENTITY_TYPES:
+        raise SemanticLinkError(
+            f"Invalid entity_type '{norm_type}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_ENTITY_TYPES))}",
+            400,
+        )
+
+    if isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id <= 0:
+        raise SemanticLinkError("entity_id must be a positive integer", 400)
+
+    target = _resolve_semantic_link_target(norm_type, entity_id)
+    if target is None:
+        raise SemanticLinkError(f"{norm_type.capitalize()} {entity_id} not found", 404)
+
+    norm_auth = str(authority or "").strip().lower()
+    if norm_auth not in ALLOWED_SEMANTIC_LINK_AUTHORITIES:
+        raise SemanticLinkError(
+            f"Invalid authority '{norm_auth}'. Must be one of: {', '.join(sorted(ALLOWED_SEMANTIC_LINK_AUTHORITIES))}",
+            400,
+        )
+
+    clean_uri, uri_err = validate_semantic_link_uri(external_uri)
+    if uri_err or not clean_uri:
+        raise SemanticLinkError(uri_err or "Invalid external_uri", 400)
+
+    clean_label: str | None = None
+    if pref_label is not None:
+        if not isinstance(pref_label, str):
+            raise SemanticLinkError("pref_label must be a string", 400)
+        stripped_label = pref_label.strip()
+        if len(stripped_label) > MAX_SEMANTIC_LINK_LABEL_LENGTH:
+            raise SemanticLinkError(
+                f"pref_label exceeds maximum length of {MAX_SEMANTIC_LINK_LABEL_LENGTH} characters",
+                400,
+            )
+        clean_label = stripped_label or None
+
+    existing = db.session.execute(
+        select(SemanticLink).where(
+            SemanticLink.entity_type == norm_type,
+            SemanticLink.entity_id == entity_id,
+            SemanticLink.external_uri == clean_uri,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise SemanticLinkError("Semantic link already exists for this entity and URI", 409)
+
+    link = SemanticLink(
+        entity_type=norm_type,
+        entity_id=entity_id,
+        authority=norm_auth,
+        external_uri=clean_uri,
+        pref_label=clean_label,
+        confidence=1.0,
+        match_strategy="manual",
+        verified=True,
+        status="accepted",
+    )
+    try:
+        db.session.add(link)
+        db.session.flush()
+        db.session.add(
+            EntityAuditLog(
+                entity_type=norm_type,
+                entity_id=entity_id,
+                actor_id=actor_id,
+                change_type="semantic_link_created",
+                diff={
+                    "link_id": link.id,
+                    "authority": norm_auth,
+                    "external_uri": clean_uri,
+                    "pref_label": clean_label,
+                    "match_strategy": "manual",
+                },
+            )
+        )
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise SemanticLinkError("Semantic link already exists for this entity and URI", 409) from exc
+
+    return link
+
+
+def delete_semantic_link_by_id(link_id: int, actor_id: Any = None) -> None:
+    """Delete a SemanticLink directly by ID and record its removal in EntityAuditLog."""
+    link = db.session.get(SemanticLink, link_id)
+    if link is None:
+        raise SemanticLinkError("Semantic link not found", 404)
+
+    db.session.add(
+        EntityAuditLog(
+            entity_type=link.entity_type,
+            entity_id=link.entity_id,
+            actor_id=actor_id,
+            change_type="semantic_link_deleted",
+            diff={
+                "link_id": link.id,
+                "authority": link.authority,
+                "external_uri": link.external_uri,
+                "old_status": link.status,
+                "new_status": "deleted",
+            },
+        )
+    )
+    db.session.delete(link)
+    db.session.commit()

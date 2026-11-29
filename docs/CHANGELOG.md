@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - TBD
+
+### Added
+
+- **Manual LOD & Simple Reference URL Linking (`C166`)**:
+  - Extended unified `SemanticLink` service (`app/core/lod_linking_service.py`) and endpoints (`GET`/`POST /api/semantic-links`, `DELETE /api/semantic-links/<id>` in `app/api/manifestations.py`, OpenAPI 3.1 contract in `app/api/docs.py`) supporting curator manual linking across `work`, `expression`, `manifestation`, and `contributor` (`dbpedia`, `wikidata`, `viaf`, `musicbrainz`, `discogs`, `geonames`, `wordnet`, `opencollections`, `custom_url`) with `http://`/`https://` + `is_safe_url()` SSRF validation, `FEDERATION_HEAD_MODE` and `WRITE_METADATA` guards, duplicate conflict detection (`409`), and `EntityAuditLog` auditing.
+  - Updated RDF serialization (`app/core/frbr_service.py`), `GraphService` (`see_also` vs `same_as` edges), and `SemanticLinkShape` (`docs/ontology/iqoqo.ttl`, `docs/ontology/iqoqo-shapes.ttl`) so `custom_url` links emit `rdfs:seeAlso` + `schema:sameAs` without `owl:sameAs`, while formal LOD authorities keep `owl:sameAs` + `schema:sameAs`.
+  - Extended `SemanticLinks` (`frontend/components/manifestation/semantic-links.tsx`), types/hooks (`frontend/types/frbr.ts`, `frontend/lib/api/admin.ts`, `frontend/lib/api/hooks/catalog.ts`), EN/PL localization (`SemanticLinks`), and `WorkDetailClient` / `ExpressionDetailClient` / `ManifestationDetailClient` / `ItemSidebar` with an inline `"Add Link"` form and distinct `Simple URL` badges.
+- **FRBR Consumption Activity Ontology & Meta Drift Cleanup Utility (`C170`)**:
+  - Defined `iqoqo:ItemStatusLog` (`statusLogItem`, `statusLogActor`, `oldStatus`, `newStatus`, `statusChangedAt`) and `iqoqo:ReadingSession` (`sessionItem`, `sessionDurationMinutes`, `sessionStartedAt`, `sessionEndedAt`, `sessionNotes`) in `docs/ontology/iqoqo.ttl` with SHACL shapes in `docs/ontology/iqoqo-shapes.ttl` and registered them in `scripts/sync_ontology.py`.
+  - Added idempotent keyset-paginated CLI utility [`scripts/clean_frbr_meta_drift.py`](../scripts/clean_frbr_meta_drift.py) (`--dry-run` / `--apply`) to purge legacy cross-tier keys (`publisher` from `Work.meta`; `Authors`, `mechanics`, `work_kind`, `issn` from `Manifestation.meta`).
+
+### Changed
+
+- **Compact Dashboard Currently Reading & Wishlist Cover Tiles (`C180`)**:
+  - Added shared minimalist shelf tile component [`CompactMediaTile`](../frontend/components/dashboard/compact-media-tile.tsx) alongside reusable creator/serial caption helper `formatDashboardCreatorCaption()` (also shared with [`FreshArrivals`](../frontend/components/dashboard/fresh-arrivals.tsx)) rendering strictly `w-16 sm:w-20` covers (`aspect-square` vs `aspect-[2/3]`), `line-clamp-2` titles, and truncated creator captions beneath without inline buttons or metadata badges.
+  - Refactored [`CurrentContext`](../frontend/components/dashboard/current-context.tsx) to render Currently Reading (`/item/<id>`) and Wish List (`/manifestation/<id>` with `/work/<id>` fallback) as horizontal cover-tile strips with view-all links (`/collection?status=reading`, `/wishlist`), keeping full interactive `ItemCard` and `WishlistCard` controls intact on library and wishlist pages.
+- **Deep FRBR Relation Graph Traversal (`C173`)**:
+  - Raised `MAX_GRAPH_DEPTH` from `4` to `6` in `app/core/graph_service.py` and `GET /api/catalog/graph` (`app/api/works.py`, OpenAPI `app/api/docs.py`), adding adaptive deep ceilings for depth `5..6` (`MAX_GRAPH_NODES_DEEP = 220`, `MAX_GRAPH_EDGES_CEILING = 800`, `MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP = 15` at `hop >= 4`) while enforcing 3-tier `Item` visibility and `FederationConsent` across `_expand_manifestation` and `ContainerAggregation` items.
+  - Extended `/graph` (`frontend/app/graph/page.tsx`) depth controls to `1..6` with `?depth=5`/`?depth=6` URL sync, updated `computeRadialLayout()` and `fitToView()` zoom bounds (`MIN_GRAPH_ZOOM = 0.22`) in `frontend/components/graph/frbr-relation-graph.tsx` for concentric rings 5 and 6, and added `hop5`/`hop6` EN/PL translations.
+- **Strict `F2` Expression vs `F3` Manifestation RDF Separation & SPARQL Migration Guide (`C170`)**:
+  - Moved `schema:inLanguage`, `sioc:topic`, and live-concert `schema:MusicEvent` (`schema:startDate`, `schema:location`, `schema:performer`) triples strictly onto canonical `Expression` IRIs (`<BASE_URL>/expressions/<id>`) in `app/core/frbr_service.py` (forbidding `schema:inLanguage` and `sioc:topic` on `Manifestation` in `iqoqo-shapes.ttl`). Downstream SPARQL queries starting from `Manifestation` must join `frbrer:embodimentOf ?e` (documented in `docs/SEMANTIC_WEB.md`).
+
+### Fixed
+
+- **Frontend Dependency Audit Hygiene, Vitest Alignment & Alert Fetcher Pagination (`C181`)**:
+  - Updated `@capacitor/cli` (`^7.6.11`), aligned `vitest` / `@vitest/coverage-v8` / `@vitest/browser` to `4.1.12`, and enforced `glob >= 14.0.2` and `rimraf >= 6.1.4` overrides in `frontend/package.json` and `frontend/package-lock.json` (`0` `npm audit` vulnerabilities, zero mixed-version warnings).
+  - Hardened `.github/tools/get_alerts.sh` to filter `?state=open&per_page=100` with `--paginate` by default (plus optional `--all`), covered by mocked BATS tests in [`tests/bash/get_alerts.bats`](../tests/bash/get_alerts.bats).
+- **FRBR Editor Type Sync, Stale Format Cleanup & Mobile Selector Fix (`C179`)**:
+  - Serialized `Manifestation.format` and `Manifestation.format_type` in `GET /api/v1/admin/frbr/tree/manifestation/<id>` (`app/api/admin.py`) and updated `update_manifestation()` / `update_frbr_entity_type()` (`app/core/frbr_service.py`) to keep structural `format_type`/`format` synchronized while stripping stale `format`/`Format` keys from `Manifestation.meta`.
+  - Updated `ExpressionEditor` to use canonical `MEDIA_CATEGORIES` / `MEDIA_HIERARCHY` labels with legacy compatibility options, upgraded `ManifestationEditor` to read `format_type`, filter carrier keys out of Dynamic Metadata, resync local state on server tree refreshes, and use a scroll-safe grouped native `<select>` (`<optgroup>`), and replaced the duplicate header level `<Select>` in `FrbrEditor` with a synchronized FRBR level tablist + highlighted `FRBRTreeView` selection (`AdminFrbr` EN/PL i18n keys).
+- **Context-Aware Contributor LOD Disambiguation & Stale Task Recovery (`C172`)**:
+  - Extended `DBpediaClient.resolve_person()` and `resolve_manifestation_links()` in `app/core/lod_linking_service.py` with role, work-title, and media-category context (`compute_person_composite_score`), context-partitioned cache keys (`lod:dbpedia:person:<name>:<domain>`), non-creative subclass rejection (`dbo:Athlete`, `dbo:Politician`, etc.), and `LIMIT 5` SPARQL fallback scoring without blind `0.80` score floors so homonymous names (e.g. `"Stephen King"`) do not mislink onto unrelated public figures.
+  - Added dispatch timestamps and per-item worker heartbeats (`lod:active_task_meta:<task_id>`) in `app/core/tasks.py` and `app/api/admin.py` (`detect_and_expire_stale_lod_task`) to auto-expire stale `PENDING` / stalled `PROGRESS` batch LOD tasks into a diagnostic `"stale_expired"` summary, unblock `POST /api/admin/lod/reconcile`, document the schema in `app/api/docs.py`, and recover the `/admin/lod` UI cleanly (`BatchControl`, `AuditLogStream`, `localStorage` cleanup, and `"Reset / Cancel"` recovery).
+- **Synthetic Tier IRI Aliasing, Work/Expression Enrichment & Ingestion Tier Purity (`C170`)**:
+  - Removed synthetic `expression_id = item_id` / `work_id = expression_id` fallbacks in `app/core/frbr_service.py` (`build_collection_rdf_graph`, `_enrich_dict_item`) and `app/core/export_service.py`, and updated `_enrich_graph_from_db()` to recursively enrich child `Expression` and `Manifestation` entities when serializing `Work` or `Expression` anchors.
+  - Stopped writing `publisher` onto `Work.meta` and `Authors`, `mechanics`, `work_kind`, and `issn` onto `Manifestation.meta` in `app/core/ingest.py` (`IngestService`) and `app/core/frbr_service.py` (`get_or_create_book_manifestation`).
+
 ## [1.2.0] - 2026-11-27
 
 ### Added

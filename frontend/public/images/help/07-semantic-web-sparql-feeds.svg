@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp7-title bp7-desc">
             <title id="bp7-title">07 · Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds</title>
-            <desc id="bp7-desc">iqoqo v1.2.0 three-column diagram showing 5 semantic web consumers, Cloudflare WAF Skip, Schema.org/FRBRoo WorkRelation and owner-only physicalLocation serialization, query-free AI share pages, streaming exports, and the hardened HMAC-signed sparql-runner:5050 perimeter.</desc>
+            <desc id="bp7-desc">iqoqo v1.3.0 three-column diagram showing 5 semantic web consumers, Cloudflare WAF Skip, Schema.org/FRBRoo WorkRelation and owner-only physicalLocation serialization, query-free AI share pages, streaming exports, and the hardened HMAC-signed sparql-runner:5050 perimeter.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
@@ -94,10 +94,10 @@
 
             <!-- Header -->
             <text x="36" y="36" class="hdr-title">07 · Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.2.0 — Content Negotiation, Schema.org/FRBRoo Triples, Query-Free AI Share Pages &amp; Hardened sparql-runner:5050</text>
+            <text x="36" y="58" class="hdr-sub">iqoqo v1.3.0 — Content Negotiation, Schema.org/FRBRoo Triples, Query-Free AI Share Pages &amp; Hardened sparql-runner:5050</text>
             <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
             <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.2.0</text>
+            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== COLUMN 1: Z1 CONSUMERS ==================== -->
             <rect x="36" y="84" width="320" height="792" rx="14" class="z-sand"/>

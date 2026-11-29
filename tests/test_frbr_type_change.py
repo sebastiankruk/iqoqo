@@ -137,8 +137,9 @@ def test_type_change_preserves_matching_carrier(app):
 
     assert updated.meta["type"] == "movie"
     assert updated.format == "bluray"
-    assert updated.meta["format"] == "bluray"
-    assert updated.meta["Format"] == "bluray"
+    assert updated.format_type == "bluray"
+    assert "format" not in (updated.meta or {})
+    assert "Format" not in (updated.meta or {})
 
 
 def test_type_change_degrades_cross_category_carrier(app):
@@ -149,8 +150,9 @@ def test_type_change_degrades_cross_category_carrier(app):
 
     assert updated.meta["type"] == "music"
     assert updated.format == "unknown_audio"
-    assert updated.meta["format"] == "unknown_audio"
-    assert updated.meta["Format"] == "unknown_audio"
+    assert updated.format_type == "unknown_audio"
+    assert "format" not in (updated.meta or {})
+    assert "Format" not in (updated.meta or {})
 
 
 def test_type_change_degrades_type_like_format_junk(app):
@@ -161,7 +163,9 @@ def test_type_change_degrades_type_like_format_junk(app):
 
     assert updated.meta["type"] == "movie"
     assert updated.format == "unknown_video"
-    assert updated.meta["format"] == "unknown_video"
+    assert updated.format_type == "unknown_video"
+    assert "format" not in (updated.meta or {})
+    assert "Format" not in (updated.meta or {})
 
 
 def test_expression_type_change_preserves_child_carriers(app):
@@ -174,7 +178,9 @@ def test_expression_type_change_preserves_child_carriers(app):
         manif = db.session.get(Manifestation, manif_id)
         assert manif.meta["type"] == "movie"
         assert manif.format == "bluray"
-        assert manif.meta["format"] == "bluray"
+        assert manif.format_type == "bluray"
+        assert "format" not in (manif.meta or {})
+        assert "Format" not in (manif.meta or {})
 
 
 def test_update_expression_content_type_preserves_child_carriers(app):
@@ -187,8 +193,9 @@ def test_update_expression_content_type_preserves_child_carriers(app):
         manif = db.session.get(Manifestation, manif_id)
         assert manif.meta["type"] == "music"
         assert manif.format == "vinyl"
-        assert manif.meta["format"] == "vinyl"
-        assert manif.meta["Format"] == "vinyl"
+        assert manif.format_type == "vinyl"
+        assert "format" not in (manif.meta or {})
+        assert "Format" not in (manif.meta or {})
 
 
 def test_item_level_metadata_is_not_propagated(app):
@@ -262,8 +269,10 @@ def test_item_level_metadata_is_not_propagated(app):
 
         # The Manifestation -- the structural authority -- is updated correctly.
         assert manifest.format == "unknown_audio"
+        assert manifest.format_type == "unknown_audio"
         assert manifest.meta["type"] == "music"
-        assert manifest.meta["format"] == "unknown_audio"
+        assert "format" not in (manifest.meta or {})
+        assert "Format" not in (manifest.meta or {})
 
         # C169 tier purity: carrier/format/type keys are pruned from Item.meta and Work.meta
         for drift_key in ("format", "Format", "type"):

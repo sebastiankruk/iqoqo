@@ -212,7 +212,13 @@ export function ItemSidebar({ item, onEdit }: ItemSidebarProps) {
         handleAddToCollection={handleAddToCollection}
         linkedOpenDataNode={
           item.manifestation_id ? (
-            <SemanticLinks manifestationId={item.manifestation_id} canEdit={hasEditPermission} compact />
+            <SemanticLinks
+              manifestationId={item.manifestation_id}
+              workId={item.work_id}
+              expressionId={item.expression_id}
+              canEdit={hasEditPermission}
+              compact
+            />
           ) : undefined
         }
         adminActionsNode={

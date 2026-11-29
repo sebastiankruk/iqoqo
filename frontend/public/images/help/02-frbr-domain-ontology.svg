@@ -15,10 +15,10 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.2.0 Architecture Blueprint -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
 <svg id="svg-bp2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp2-title bp2-desc">
-            <title id="bp2-title">02 · FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions — iqoqo v1.2.0</title>
-            <desc id="bp2-desc">Domain class and conceptual ER diagram for iqoqo v1.2.0 showing the WEMI 4-tier backbone, WorkRelation/WorkLinkCandidate cross-media linking, F18 Serials, F16 Containers, F15 Expansion SHACL guard, ImageScan gallery, physical_location, and reading rollups.</desc>
+            <title id="bp2-title">02 · FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions — iqoqo v1.3.0</title>
+            <desc id="bp2-desc">Domain class and conceptual ER diagram for iqoqo v1.3.0 showing the WEMI 4-tier backbone, WorkRelation/WorkLinkCandidate cross-media linking, F18 Serials, F16 Containers, F15 Expansion SHACL guard, ImageScan gallery, physical_location, and reading rollups.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .title { font-family: Georgia, 'Merriweather', serif; font-size: 20px; font-weight: 700; fill: #2B3D4F; }
@@ -103,7 +103,7 @@
             <text x="32" y="55" class="sub">Blueprint 2 of 12  •  WEMI Core Backbone, Cross-Media WorkRelation (v1.2.0), F15/F16/F18 Extensions &amp; Physical Location</text>
             <rect x="1256" y="16" width="152" height="32" rx="16" class="ver-pill"/>
             <circle cx="1276" cy="32" r="4" class="ver-dot"/>
-            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.2.0</text>
+            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.3.0</text>
 
             <!-- Zones -->
             <rect x="32" y="74" width="364" height="798" rx="14" class="zone"/>

@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp5-title bp5-desc">
             <title id="bp5-title">05 · 50MP Image Downscaling, 3-Tier Vision/OCR Waterfall &amp; Cover Pipeline</title>
-            <desc id="bp5-desc">iqoqo v1.2.0 architecture diagram showing Sub-Pipeline A (client 50MP downscaling, 100MP pixel bomb guard, 3-tier Gemini/Ollama/Tesseract waterfall, LLMTelemetry audit) and Sub-Pipeline B (7-tier cover acquisition chain and ImageScan gallery).</desc>
+            <desc id="bp5-desc">iqoqo v1.3.0 architecture diagram showing Sub-Pipeline A (client 50MP downscaling, 100MP pixel bomb guard, 3-tier Gemini/Ollama/Tesseract waterfall, LLMTelemetry audit) and Sub-Pipeline B (7-tier cover acquisition chain and ImageScan gallery).</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
@@ -93,10 +93,10 @@
 
             <!-- Header -->
             <text x="36" y="36" class="hdr-title">05 · 50MP Image Downscaling, 3-Tier Vision/OCR Waterfall &amp; Cover Pipeline</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.2.0 — Client Resize, 100MP Pixel Bomb Guard, Gemini → Ollama → Tesseract, 7-Tier Covers &amp; ImageScan Gallery</text>
+            <text x="36" y="58" class="hdr-sub">iqoqo v1.3.0 — Client Resize, 100MP Pixel Bomb Guard, Gemini → Ollama → Tesseract, 7-Tier Covers &amp; ImageScan Gallery</text>
             <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
             <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.2.0</text>
+            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== BAND A: SUB-PIPELINE A ==================== -->
             <rect x="36" y="84" width="1368" height="382" rx="14" class="z-indigo"/>

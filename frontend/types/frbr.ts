@@ -699,31 +699,55 @@ export interface FrbrImpactPreview {
   children: Array<{ id: number; label: string }>;
 }
 
+export type SemanticLinkEntityType = "work" | "expression" | "manifestation" | "contributor";
+
+export type FormalLodAuthority =
+  "dbpedia" | "wikidata" | "viaf" | "musicbrainz" | "discogs" | "geonames" | "wordnet" | "opencollections";
+
+export type SemanticLinkAuthority = FormalLodAuthority | "custom_url";
+
+export interface CreateSemanticLinkPayload {
+  entity_type: SemanticLinkEntityType | string;
+  entity_id: number;
+  authority: SemanticLinkAuthority | string;
+  external_uri: string;
+  pref_label?: string;
+}
+
 /** Linked Open Data external semantic link. */
 export interface SemanticLink {
   id: number;
-  entity_type: "work" | "manifestation" | "contributor" | string;
+  entity_type: SemanticLinkEntityType | string;
   entity_id: number;
-  authority: "dbpedia" | "geonames" | "wordnet" | string;
+  authority: SemanticLinkAuthority | string;
   external_uri: string;
   pref_label?: string | null;
   confidence: number;
   match_strategy?: string | null;
   attributes?: Record<string, unknown>;
   verified: boolean;
+  status?: string;
   created_at?: string | null;
   updated_at?: string | null;
 }
 
-/** Response structure for GET /api/manifestations/<id>/semantic-links */
+/** Response structure for GET /api/manifestations/<id>/semantic-links or GET /api/semantic-links */
 export interface SemanticLinksData {
-  manifestation_id: number;
+  manifestation_id?: number;
+  entity_type?: SemanticLinkEntityType | string;
+  entity_id?: number;
   total: number;
   links: SemanticLink[];
   grouped: {
     dbpedia?: SemanticLink[];
+    wikidata?: SemanticLink[];
+    viaf?: SemanticLink[];
+    musicbrainz?: SemanticLink[];
+    discogs?: SemanticLink[];
     geonames?: SemanticLink[];
     wordnet?: SemanticLink[];
+    opencollections?: SemanticLink[];
+    custom_url?: SemanticLink[];
     [authority: string]: SemanticLink[] | undefined;
   };
 }

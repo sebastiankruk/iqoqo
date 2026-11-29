@@ -953,7 +953,7 @@ iqoqo:scanSource a owl:DatatypeProperty ;
 
 :semanticAuthority a owl:DatatypeProperty ;
     rdfs:label "semantic authority" ;
-    rdfs:comment "LOD authority source ('dbpedia', 'geonames', 'wordnet')." ;
+    rdfs:comment "LOD authority source or reference URL discriminator ('dbpedia', 'wikidata', 'viaf', 'musicbrainz', 'discogs', 'geonames', 'wordnet', 'opencollections', 'custom_url')." ;
     rdfs:domain :SemanticLink ;
     rdfs:range xsd:string .
 
@@ -1146,4 +1146,76 @@ iqoqo:matrixRunout a owl:DatatypeProperty ;
     rdfs:label "matrix runout" ;
     rdfs:comment "Deadwax vinyl matrix runout or CD/SACD pressing identifier on a physical music Manifestation." ;
     rdfs:domain iqoqo:Manifestation ;
+    rdfs:range xsd:string .
+
+# ---------------------------------------------------------------------------
+# Item Activity & Consumption Logs (v1.3.0 - C170)
+# ---------------------------------------------------------------------------
+
+:ItemStatusLog a owl:Class ;
+    rdfs:label "ItemStatusLog" ;
+    rdfs:comment "Timeline of consumption or lifecycle status transitions on a specific owned Item (inventory.item_status_logs)." .
+
+:statusLogItem a owl:ObjectProperty ;
+    rdfs:label "status log item" ;
+    rdfs:comment "The Item whose status changed." ;
+    rdfs:domain :ItemStatusLog ;
+    rdfs:range :Item .
+
+:statusLogActor a owl:ObjectProperty ;
+    rdfs:label "status log actor" ;
+    rdfs:comment "The User whose Item status transitioned." ;
+    rdfs:domain :ItemStatusLog ;
+    rdfs:range :User .
+
+:oldStatus a owl:DatatypeProperty ;
+    rdfs:label "old status" ;
+    rdfs:comment "Previous consumption status prior to the transition." ;
+    rdfs:domain :ItemStatusLog ;
+    rdfs:range xsd:string .
+
+:newStatus a owl:DatatypeProperty ;
+    rdfs:label "new status" ;
+    rdfs:comment "Target consumption status recorded by the transition." ;
+    rdfs:domain :ItemStatusLog ;
+    rdfs:range xsd:string .
+
+:statusChangedAt a owl:DatatypeProperty ;
+    rdfs:label "status changed at" ;
+    rdfs:comment "Timestamp when the Item status transition occurred." ;
+    rdfs:domain :ItemStatusLog ;
+    rdfs:range xsd:dateTime .
+
+:ReadingSession a owl:Class ;
+    rdfs:label "ReadingSession" ;
+    rdfs:comment "An Item-scoped reading session event tracking duration and optional progress notes (stored under Item.meta['reading_sessions'])." .
+
+:sessionItem a owl:ObjectProperty ;
+    rdfs:label "session item" ;
+    rdfs:comment "The owned Item exemplar during which this reading session took place." ;
+    rdfs:domain :ReadingSession ;
+    rdfs:range :Item .
+
+:sessionDurationMinutes a owl:DatatypeProperty ;
+    rdfs:label "session duration minutes" ;
+    rdfs:comment "Duration of the reading session in whole minutes." ;
+    rdfs:domain :ReadingSession ;
+    rdfs:range xsd:integer .
+
+:sessionStartedAt a owl:DatatypeProperty ;
+    rdfs:label "session started at" ;
+    rdfs:comment "Timestamp when the reading session began." ;
+    rdfs:domain :ReadingSession ;
+    rdfs:range xsd:dateTime .
+
+:sessionEndedAt a owl:DatatypeProperty ;
+    rdfs:label "session ended at" ;
+    rdfs:comment "Timestamp when the reading session ended or was logged." ;
+    rdfs:domain :ReadingSession ;
+    rdfs:range xsd:dateTime .
+
+:sessionNotes a owl:DatatypeProperty ;
+    rdfs:label "session notes" ;
+    rdfs:comment "Optional reader note or page summary associated with the reading session." ;
+    rdfs:domain :ReadingSession ;
     rdfs:range xsd:string .

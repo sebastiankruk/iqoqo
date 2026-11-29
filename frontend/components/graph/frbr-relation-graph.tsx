@@ -60,6 +60,9 @@ const ALL_EDGE_CATEGORIES: GraphEdgeCategory[] = [
   "lod",
 ];
 
+const MIN_GRAPH_ZOOM = 0.22;
+const MAX_GRAPH_ZOOM = 2.5;
+
 const RECENTERABLE_TYPES = new Set<GraphNodeEntityType>([
   "work",
   "expression",
@@ -147,7 +150,7 @@ function truncateLabel(text: string, maxLen = 22): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-/** Compute deterministic concentric radial coordinates around the anchor node (supports hop 0..4+). */
+/** Compute deterministic concentric radial coordinates around the anchor node (supports hop 0..6+). */
 function computeRadialLayout(nodes: GraphNode[]): Record<string, Point> {
   const positions: Record<string, Point> = {};
   const byHop = new Map<number, GraphNode[]>();
@@ -170,6 +173,8 @@ function computeRadialLayout(nodes: GraphNode[]): Record<string, Point> {
     2: { base: 445, staggerLow: 415, staggerHigh: 510, threshold: 18, offset: -Math.PI / 3 },
     3: { base: 670, staggerLow: 640, staggerHigh: 740, threshold: 24, offset: -Math.PI / 4 },
     4: { base: 910, staggerLow: 880, staggerHigh: 980, threshold: 30, offset: -Math.PI / 5 },
+    5: { base: 1155, staggerLow: 1120, staggerHigh: 1225, threshold: 36, offset: -Math.PI / 6 },
+    6: { base: 1405, staggerLow: 1365, staggerHigh: 1475, threshold: 42, offset: -Math.PI / 7 },
   };
 
   for (const [hop, bucket] of byHop.entries()) {
@@ -328,7 +333,9 @@ export function FRBRRelationGraph({ graph, onRecenter }: FRBRRelationGraphProps)
     }
     const spanX = Math.max(300, maxX - minX + 240);
     const spanY = Math.max(240, maxY - minY + 180);
-    const nextZoom = Number(Math.min(1.5, Math.max(0.35, Math.min(1160 / spanX, 640 / spanY))).toFixed(2));
+    const nextZoom = Number(
+      Math.min(MAX_GRAPH_ZOOM, Math.max(MIN_GRAPH_ZOOM, Math.min(1160 / spanX, 640 / spanY))).toFixed(2)
+    );
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     setZoom(nextZoom);
@@ -378,7 +385,7 @@ export function FRBRRelationGraph({ graph, onRecenter }: FRBRRelationGraphProps)
   const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    setZoom(prev => Math.min(2.5, Math.max(0.35, Number((prev * factor).toFixed(2)))));
+    setZoom(prev => Math.min(MAX_GRAPH_ZOOM, Math.max(MIN_GRAPH_ZOOM, Number((prev * factor).toFixed(2)))));
   };
 
   return (
@@ -450,7 +457,7 @@ export function FRBRRelationGraph({ graph, onRecenter }: FRBRRelationGraphProps)
                 variant="outline"
                 size="icon"
                 className="h-8 w-8"
-                onClick={() => setZoom(z => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+                onClick={() => setZoom(z => Math.min(MAX_GRAPH_ZOOM, Number((z + 0.15).toFixed(2))))}
                 aria-label={t("zoomIn")}
               >
                 <ZoomIn className="h-3.5 w-3.5" />
@@ -460,7 +467,7 @@ export function FRBRRelationGraph({ graph, onRecenter }: FRBRRelationGraphProps)
                 variant="outline"
                 size="icon"
                 className="h-8 w-8"
-                onClick={() => setZoom(z => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
+                onClick={() => setZoom(z => Math.max(MIN_GRAPH_ZOOM, Number((z - 0.15).toFixed(2))))}
                 aria-label={t("zoomOut")}
               >
                 <ZoomOut className="h-3.5 w-3.5" />

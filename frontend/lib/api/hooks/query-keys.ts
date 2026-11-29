@@ -113,6 +113,7 @@ export const queryKeys = {
   work: (id: number) => ["work", id] as const,
   expression: (id: number) => ["expression", id] as const,
   semanticLinks: (manifestationId: number) => ["manifestation", manifestationId, "semantic-links"] as const,
+  entitySemanticLinks: (entityType: string, entityId: number) => ["semantic-links", entityType, entityId] as const,
 
   worksShelf: (
     query?: string,

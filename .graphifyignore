@@ -46,6 +46,7 @@
 .context/ai-memory/1.1.0/
 .context/ai-memory/1.1.1/
 .context/ai-memory/1.1.2/
+.context/ai-memory/1.2.0/
 
 # Standard exclusions
 .venv/

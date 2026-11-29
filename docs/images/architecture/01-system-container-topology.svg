@@ -15,10 +15,10 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.2.0 Architecture Blueprint -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
 <svg id="svg-bp1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp1-title bp1-desc">
-            <title id="bp1-title">01 · High-Level System &amp; Container Topology — iqoqo v1.2.0</title>
-            <desc id="bp1-desc">C4 Container and infrastructure topology for iqoqo v1.2.0 showing 7 trust zones (Z1–Z7), 10 services (N1–N10), 7 PostgreSQL 18 schemas, native boto3 S3Service egress, hardened sparql-runner perimeter, and OpenTelemetry pipelines.</desc>
+            <title id="bp1-title">01 · High-Level System &amp; Container Topology — iqoqo v1.3.0</title>
+            <desc id="bp1-desc">C4 Container and infrastructure topology for iqoqo v1.3.0 showing 7 trust zones (Z1–Z7), 10 services (N1–N10), 7 PostgreSQL 18 schemas, native boto3 S3Service egress, hardened sparql-runner perimeter, and OpenTelemetry pipelines.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .title { font-family: Georgia, 'Merriweather', serif; font-size: 20px; font-weight: 700; fill: #2B3D4F; }
@@ -117,7 +117,7 @@
             <text x="32" y="55" class="sub">Blueprint 1 of 12  •  7 Trust Zones (Z1–Z7), 10 Services (N1–N10), Docker Bridge (iqoqo_default) &amp; Native S3Service Egress</text>
             <rect x="1256" y="16" width="152" height="32" rx="16" class="ver-pill"/>
             <circle cx="1276" cy="32" r="4" class="ver-dot"/>
-            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.2.0</text>
+            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== BOUNDARY ZONES (Z1 - Z7) ==================== -->
             <!-- Z1 Clients -->

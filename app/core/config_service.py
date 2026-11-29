@@ -170,6 +170,25 @@ class ConfigService:
         except (TypeError, ValueError):
             return default
 
+    @staticmethod
+    def get_int(key: str, default: int = 0) -> int:
+        """Get an integer config value.
+
+        Args:
+            key: Configuration key to retrieve
+            default: Default value if key not found
+
+        Returns:
+            Integer value from configuration
+        """
+        val = ConfigService.get(key, default)
+        if isinstance(val, bool):
+            return default
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return default
+
 
 def is_federation_head_mode() -> bool:
     """Check whether this instance operates in read-only Federation Head mode.

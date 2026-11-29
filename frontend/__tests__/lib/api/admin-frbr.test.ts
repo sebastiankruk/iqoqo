@@ -96,7 +96,12 @@ describe("Admin API - FRBR endpoints", () => {
     });
 
     it("should send a PUT request to update a manifestation", async () => {
-      const mockPayload = { publisher: "New Publisher", isbn13: "9781234567890" };
+      const mockPayload = {
+        format: "bluray",
+        format_type: "bluray",
+        publisher: "New Publisher",
+        isbn13: "9781234567890",
+      };
       vi.mocked(apiClient.put).mockResolvedValueOnce({
         data: { success: true, data: { id: 3 } },
         status: 200,

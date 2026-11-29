@@ -79,8 +79,8 @@ describe("ExpressionEditor", () => {
 
   it("pre-selects the current content type", () => {
     render(<ExpressionEditor {...defaultProps} />);
-    const contentSelect = screen.getByDisplayValue("Text (Book/Comic/Manga/Magazine)");
-    expect(contentSelect).toBeInTheDocument();
+    const contentSelect = screen.getByLabelText("Content Type");
+    expect(contentSelect).toHaveValue("text");
   });
 
   it("pre-selects the current kind", () => {
@@ -88,15 +88,22 @@ describe("ExpressionEditor", () => {
     expect(screen.getByDisplayValue("Live Performance")).toBeInTheDocument();
   });
 
-  it("renders all content type options", () => {
+  it("renders canonical and legacy content type options", () => {
     render(<ExpressionEditor {...defaultProps} />);
-    expect(screen.getByRole("option", { name: "Text (Book/Comic/Manga/Magazine)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Image (Artwork)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Audio (Music/Audiobook/Podcast)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Video (Movie/TV Show/Anime)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Software (Video Game)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Object (Board Game/Model/Merch)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Other" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Text" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Audiobook" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Music" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Movie" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Board Game" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Puzzle" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "LEGO & Construction Sets" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Image (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Audio (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Video (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Sound (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Software (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Object (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Other (Legacy)" })).toBeInTheDocument();
   });
 
   it("renders Studio / Default kind option", () => {
@@ -148,7 +155,7 @@ describe("ExpressionEditor", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<ExpressionEditor {...defaultProps} onSubmit={onSubmit} />);
 
-    const contentSelect = screen.getByDisplayValue("Text (Book/Comic/Manga/Magazine)");
+    const contentSelect = screen.getByLabelText("Content Type");
     fireEvent.change(contentSelect, { target: { value: "audio" } });
 
     const saveButton = screen.getByRole("button", { name: /Save Expression/i });
@@ -243,7 +250,7 @@ describe("ExpressionEditor", () => {
   it("defaults content_type to text when expression is null", () => {
     const treeNoExpression: FrbrTree = { ...mockTree, expression: null };
     render(<ExpressionEditor {...defaultProps} tree={treeNoExpression} />);
-    expect(screen.getByDisplayValue("Text (Book/Comic/Manga/Magazine)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Content Type")).toHaveValue("text");
   });
 
   it("defaults language to empty when expression is null", () => {
@@ -276,5 +283,58 @@ describe("ExpressionEditor", () => {
     render(<ExpressionEditor {...defaultProps} tree={treeNoLang} />);
     const langInput = screen.getByPlaceholderText("e.g., en, pl");
     expect(langInput).toHaveValue("");
+  });
+
+  it.each(["music", "movie", "audio"] as const)(
+    "preserves non-text or legacy content_type '%s' instead of defaulting to text",
+    async contentType => {
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      const customTree: FrbrTree = {
+        ...mockTree,
+        expression: { ...mockTree.expression!, content_type: contentType },
+      };
+
+      render(<ExpressionEditor {...defaultProps} tree={customTree} onSubmit={onSubmit} />);
+
+      expect(screen.getByLabelText("Content Type")).toHaveValue(contentType);
+      fireEvent.click(screen.getByRole("button", { name: /Save Expression/i }));
+
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ content_type: contentType }));
+      });
+    }
+  );
+
+  it("renders a dynamic compatibility option when expression has an unknown content_type", () => {
+    const customTree: FrbrTree = {
+      ...mockTree,
+      expression: { ...mockTree.expression!, content_type: "microfiche" },
+    };
+    render(<ExpressionEditor {...defaultProps} tree={customTree} />);
+    expect(screen.getByRole("option", { name: "microfiche (Legacy)" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Content Type")).toHaveValue("microfiche");
+  });
+
+  it("resynchronizes fields when the tree.expression prop updates", () => {
+    const { rerender } = render(<ExpressionEditor {...defaultProps} />);
+    expect(screen.getByLabelText("Content Type")).toHaveValue("text");
+    expect(screen.getByLabelText("Language")).toHaveValue("en");
+
+    const updatedTree: FrbrTree = {
+      ...mockTree,
+      expression: {
+        id: 2,
+        work_id: 1,
+        content_type: "movie",
+        language: "ja",
+        kind: "",
+        meta: { edition: "Director's Cut" },
+      },
+    };
+    rerender(<ExpressionEditor {...defaultProps} tree={updatedTree} />);
+
+    expect(screen.getByLabelText("Content Type")).toHaveValue("movie");
+    expect(screen.getByLabelText("Language")).toHaveValue("ja");
+    expect(screen.getByDisplayValue("Director's Cut")).toBeInTheDocument();
   });
 });

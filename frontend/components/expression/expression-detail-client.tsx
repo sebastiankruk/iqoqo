@@ -26,7 +26,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { resolveSchemaType } from "@/lib/schema-org";
 import { getCoverTimestamp, getCoverUrl } from "@/lib/utils";
-import { useExpression } from "@/lib/api/hooks";
+import { useExpression, useProfile } from "@/lib/api/hooks";
+import { SemanticLinks } from "@/components/manifestation/semantic-links";
+import { PermissionName } from "@/lib/permissions";
 import { useResolvedRouteParam } from "@/lib/capacitor/route-params";
 import type { ExpressionDetail } from "@/types/frbr";
 
@@ -94,6 +96,7 @@ export function ExpressionDetailClient({ expressionId, initialExpression }: Expr
     expressionId && !isNaN(expressionId) && expressionId > 0 ? expressionId : routeId ? parseInt(routeId, 10) : 0;
   const { data: clientExpr, isLoading } = useExpression(effectiveId, initialExpression);
   const expr = clientExpr ?? initialExpression;
+  const { data: profile } = useProfile();
 
   if (isLoading || !expr || !expr.id) {
     return (
@@ -329,6 +332,15 @@ export function ExpressionDetailClient({ expressionId, initialExpression }: Expr
               </p>
             )}
           </div>
+        </div>
+
+        {/* Expression Linked Open Data & Reference Links */}
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <SemanticLinks
+            entityType="expression"
+            entityId={expr.id}
+            canEdit={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+          />
         </div>
       </main>
 

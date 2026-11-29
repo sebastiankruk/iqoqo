@@ -83,7 +83,9 @@
     "titleReading": "Obecnie czytane",
     "active": "aktywne",
     "ariaLabelWishList": "Egzemplarze na liście życzeń",
-    "titleWishList": "Lista życzeń"
+    "titleWishList": "Lista życzeń",
+    "viewAll": "Zobacz wszystkie",
+    "untitled": "Bez tytułu"
   },
   "FreshArrivals": {
     "ariaLabel": "Ostatnio dodane pozycje",
@@ -706,10 +708,33 @@
     "deleteLink": "Usuń powiązanie",
     "linkDeleted": "Usunięto powiązanie semantyczne.",
     "deleteFailed": "Nie udało się usunąć powiązania semantycznego.",
+    "addButton": "Dodaj link",
+    "addFormTitle": "Dodaj link zewnętrzny",
+    "authorityLabel": "Typ linku / autorytet",
+    "formalLodGroup": "Formalne źródła LOD",
+    "webReferenceGroup": "Odnośniki WWW",
+    "targetLevelLabel": "Poziom FRBR",
+    "urlLabel": "Zewnętrzny adres URL",
+    "urlPlaceholder": "https://www.wikidata.org/wiki/Q42 lub https://example.com",
+    "labelLabel": "Etykieta wyświetlana (opcjonalnie)",
+    "labelPlaceholder": "np. Oficjalna strona lub wpis Wikidata",
+    "saveLink": "Zapisz link",
+    "saving": "Zapisywanie...",
+    "cancel": "Anuluj",
+    "invalidUrl": "Adres URL musi zaczynać się od http:// lub https://",
+    "linkAdded": "Dodano link zewnętrzny.",
+    "addFailed": "Nie udało się dodać linku zewnętrznego.",
+    "manual": "Ręczny",
     "authorities": {
       "dbpedia": "DBpedia",
+      "wikidata": "Wikidata",
+      "viaf": "VIAF",
+      "musicbrainz": "MusicBrainz",
+      "discogs": "Discogs",
       "geonames": "GeoNames",
       "wordnet": "WordNet",
+      "opencollections": "OpenCollections",
+      "custom_url": "Prosty URL",
       "other": "Zewnętrzny autorytet"
     },
     "levels": {
@@ -748,10 +773,14 @@
       "throttleNormal": "Standardowe (0.5s)",
       "throttleGentle": "Łagodne (1.0s)",
       "cancelScan": "Anuluj skanowanie",
+      "resetState": "Resetuj / anuluj",
       "statusPending": "W kolejce",
       "statusProcessing": "Uzgadnianie katalogu...",
       "statusCompleted": "Uzgadnianie zakończone",
       "statusFailed": "Błąd uzgadniania",
+      "statusCancelled": "Anulowano",
+      "statusStaleExpired": "Wygasło / nieaktualne",
+      "staleExpiredHint": "Poprzednie uzgadnianie wygasło przed zakończeniem. Możesz uruchomić nowe skanowanie lub wyczyścić ten komunikat.",
       "progressLabel": "{processed} z {total} wydań ({percent}%)"
     },
     "auditLog": {
@@ -1306,6 +1335,8 @@
     "hop2": "2 skoki",
     "hop3": "3 skoki",
     "hop4": "4 skoki",
+    "hop5": "5 skoków",
+    "hop6": "6 skoków",
     "libraryMode": "Cała biblioteka",
     "moreTypes": "Więcej typów",
     "filtersLabel": "Filtry",
@@ -1384,5 +1415,17 @@
     "createLink": "Utwórz powiązanie",
     "cancel": "Anuluj",
     "swapDirection": "Zamień kierunek"
+  },
+  "AdminFrbr": {
+    "mediaCategoriesGroup": "Kategorie mediów",
+    "legacyTypesGroup": "Starsze typy",
+    "legacyOption": "{value} (starszy)",
+    "legacyAudio": "Audio (starszy)",
+    "legacyVideo": "Wideo (starszy)",
+    "legacySound": "Dźwięk (starszy)",
+    "legacyImage": "Obraz (starszy)",
+    "legacySoftware": "Oprogramowanie (starszy)",
+    "legacyObject": "Obiekt (starszy)",
+    "legacyOther": "Inny (starszy)"
   }
 }

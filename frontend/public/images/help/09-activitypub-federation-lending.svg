@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp9" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp9-title bp9-desc">
             <title id="bp9-title">Blueprint 9: ActivityPub S2S Federation, 3-Tier Trust &amp; Cross-Instance Lending</title>
-            <desc id="bp9-desc">Modern Athenaeum architecture diagram for iqoqo v1.2.0 showing Node Alpha discovery, RSA-2048 Fernet key hygiene, FederationConsent and FEDERATION_HEAD_MODE, outbound Valkey federation pipeline, Node Beta Crimson inbound security perimeter, dedicated federation schema, 3-tier trust matrix, and 4-step cross-instance lending sequence.</desc>
+            <desc id="bp9-desc">Modern Athenaeum architecture diagram for iqoqo v1.3.0 showing Node Alpha discovery, RSA-2048 Fernet key hygiene, FederationConsent and FEDERATION_HEAD_MODE, outbound Valkey federation pipeline, Node Beta Crimson inbound security perimeter, dedicated federation schema, 3-tier trust matrix, and 4-step cross-instance lending sequence.</desc>
             <defs>
               <style>
                 .b9-bg { fill: #FDFBF7; }
@@ -101,7 +101,7 @@
             <text x="36" y="57" class="b9-sub">Server-to-Server ActivityStreams 2.0 • RSA-2048 HTTP Signatures • Dedicated federation Schema • CIDOC CRM Custody</text>
             <rect x="1152" y="17" width="252" height="30" rx="15" class="b9-pill-ver"/>
             <circle cx="1170" cy="32" r="4" fill="#D15400"/>
-            <text x="1284" y="36" text-anchor="middle" class="b9-pill-ver-t">iqoqo v1.2.0 • Modern Athenaeum</text>
+            <text x="1284" y="36" text-anchor="middle" class="b9-pill-ver-t">iqoqo v1.3.0 • Modern Athenaeum</text>
             <line x1="36" y1="71" x2="1404" y2="71" stroke="#E5DFD3" stroke-width="1.2"/>
 
             <!-- ==================== LEFT ZONE: NODE ALPHA ==================== -->
