@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Frontend Dependency Audit Hygiene, Vitest Alignment & Alert Fetcher Pagination (`C181`)**:
+  - Updated `@capacitor/cli` (`^7.6.11`), aligned `vitest` / `@vitest/coverage-v8` / `@vitest/browser` to `4.1.12`, and enforced `glob >= 14.0.2` and `rimraf >= 6.1.4` overrides in `frontend/package.json` and `frontend/package-lock.json` (`0` `npm audit` vulnerabilities, zero mixed-version warnings).
+  - Hardened `.github/tools/get_alerts.sh` to filter `?state=open&per_page=100` with `--paginate` by default (plus optional `--all`), covered by mocked BATS tests in [`tests/bash/get_alerts.bats`](../tests/bash/get_alerts.bats).
 - **FRBR Editor Type Sync, Stale Format Cleanup & Mobile Selector Fix (`C179`)**:
   - Serialized `Manifestation.format` and `Manifestation.format_type` in `GET /api/v1/admin/frbr/tree/manifestation/<id>` (`app/api/admin.py`) and updated `update_manifestation()` / `update_frbr_entity_type()` (`app/core/frbr_service.py`) to keep structural `format_type`/`format` synchronized while stripping stale `format`/`Format` keys from `Manifestation.meta`.
   - Updated `ExpressionEditor` to use canonical `MEDIA_CATEGORIES` / `MEDIA_HIERARCHY` labels with legacy compatibility options, upgraded `ManifestationEditor` to read `format_type`, filter carrier keys out of Dynamic Metadata, resync local state on server tree refreshes, and use a scroll-safe grouped native `<select>` (`<optgroup>`), and replaced the duplicate header level `<Select>` in `FrbrEditor` with a synchronized FRBR level tablist + highlighted `FRBRTreeView` selection (`AdminFrbr` EN/PL i18n keys).
