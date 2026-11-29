@@ -83,7 +83,9 @@
     "titleReading": "Obecnie czytane",
     "active": "aktywne",
     "ariaLabelWishList": "Egzemplarze na liście życzeń",
-    "titleWishList": "Lista życzeń"
+    "titleWishList": "Lista życzeń",
+    "viewAll": "Zobacz wszystkie",
+    "untitled": "Bez tytułu"
   },
   "FreshArrivals": {
     "ariaLabel": "Ostatnio dodane pozycje",

@@ -330,4 +330,137 @@ describe("CurrentContext", () => {
       expect(screen.queryByText(item.title as string)).not.toBeInTheDocument();
     }
   });
+
+  // ── C180 Compact Shelf Tile Semantics ────────────────────────────────────
+
+  it("renders w-16 sm:w-20 covers with aspect-[2/3] vs aspect-square, creator captions, view-all links, and zero inline buttons (C180)", () => {
+    const serialReading: Item = {
+      id: 14,
+      manifestation_id: 114,
+      owner_id: "u1",
+      status: "reading",
+      collection_status: "available",
+      meta: {},
+      title: "Fantasy & Science Fiction",
+      authors: ["Unknown"],
+      issue_number: "3",
+      cumulative_issue_number: 24,
+      publication_month: 6,
+      publication_year: 2025,
+      content_type: "text",
+      format: "magazine",
+    };
+
+    const musicReading: Item = {
+      id: 15,
+      manifestation_id: 115,
+      owner_id: "u1",
+      status: "reading",
+      collection_status: "available",
+      meta: {},
+      title: "Kind of Blue",
+      authors: ["Miles Davis"],
+      content_type: "music",
+      format: "vinyl",
+    };
+
+    const wishManifestation = {
+      id: 21,
+      work_id: 201,
+      expression_id: 202,
+      manifestation_id: 203,
+      owner_id: "u1",
+      status: "want_to_read",
+      collection_status: "wish_list",
+      is_hidden: false,
+      title: "Azul",
+      authors: ["Michael Kiesling"],
+      publisher: "Next Move Games",
+      cover_url: null,
+      cover_status: null,
+      content_type: "game",
+      work_type: "GameWork",
+      medium_type: "board_game",
+      manifestation_meta: { format: "board_game" },
+      is_owner: true,
+      tags: [],
+      added_at: "",
+      updated_at: "",
+    };
+
+    const wishWorkFallback = {
+      ...wishManifestation,
+      id: 22,
+      work_id: 301,
+      manifestation_id: null,
+      title: "Work Only Wish",
+      authors: ["Unknown"],
+      publisher: "Clean Publisher Press",
+      content_type: "text",
+      work_type: null,
+      medium_type: "hardcover",
+      manifestation_meta: { format: "hardcover" },
+    };
+
+    const wishRootFallback = {
+      ...wishWorkFallback,
+      id: 23,
+      work_id: 0,
+      manifestation_id: null,
+      title: "Orphan Wish",
+      authors: [],
+      publisher: null,
+    };
+
+    mockUseItems.mockReturnValue(makeApiResponse([serialReading, musicReading]));
+    mockUseWishlist.mockReturnValue({
+      data: { data: [wishManifestation, wishWorkFallback, wishRootFallback], total: 3 },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useWishlist>);
+
+    renderWithProviders(<CurrentContext />);
+
+    const readingStrip = screen.getByTestId("dashboard-reading-strip");
+    const wishlistStrip = screen.getByTestId("dashboard-wishlist-strip");
+
+    // Zero inline action buttons/badge triggers inside compact dashboard strips
+    expect(readingStrip.querySelectorAll("button")).toHaveLength(0);
+    expect(wishlistStrip.querySelectorAll("button")).toHaveLength(0);
+
+    // Covers stay compact w-16 sm:w-20 (never w-36/w-40) with format-aware aspect classes
+    const serialTile = screen.getByTestId("reading-tile-14");
+    const serialCover = serialTile.querySelector('[data-testid="compact-media-tile-cover"]');
+    expect(serialCover?.className).toContain("w-16");
+    expect(serialCover?.className).toContain("sm:w-20");
+    expect(serialCover?.className).toContain("aspect-[2/3]");
+    expect(serialCover?.className).not.toContain("w-36");
+    expect(serialTile).toHaveAttribute("href", "/item/14");
+
+    const musicCover = screen.getByTestId("reading-tile-15").querySelector('[data-testid="compact-media-tile-cover"]');
+    expect(musicCover?.className).toContain("aspect-square");
+
+    const boardGameTile = screen.getByTestId("wishlist-tile-21");
+    const boardGameCover = boardGameTile.querySelector('[data-testid="compact-media-tile-cover"]');
+    expect(boardGameCover?.className).toContain("w-16");
+    expect(boardGameCover?.className).toContain("sm:w-20");
+    expect(boardGameCover?.className).toContain("aspect-square");
+    expect(boardGameTile).toHaveAttribute("href", "/manifestation/203");
+
+    // Work fallback and wishlist fallback hrefs
+    expect(screen.getByTestId("wishlist-tile-22")).toHaveAttribute("href", "/work/301");
+    expect(screen.getByTestId("wishlist-tile-23")).toHaveAttribute("href", "/wishlist");
+
+    // Creator caption formatting & Unknown sanitization
+    expect(screen.getByText("#3 (24) · 06/2025")).toBeInTheDocument();
+    expect(screen.getByText("Miles Davis")).toBeInTheDocument();
+    expect(screen.getByText("Michael Kiesling")).toBeInTheDocument();
+    expect(screen.getByText("Clean Publisher Press")).toBeInTheDocument();
+    expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
+
+    // Section view-all links
+    const viewAllLinks = screen.getAllByRole("link", { name: /view all/i });
+    expect(viewAllLinks[0]).toHaveAttribute("href", "/collection?status=reading");
+    expect(viewAllLinks[1]).toHaveAttribute("href", "/wishlist");
+  });
 });

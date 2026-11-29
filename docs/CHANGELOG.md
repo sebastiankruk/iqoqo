@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Compact Dashboard Currently Reading & Wishlist Cover Tiles (`C180`)**:
+  - Added shared minimalist shelf tile component [`CompactMediaTile`](../frontend/components/dashboard/compact-media-tile.tsx) alongside reusable creator/serial caption helper `formatDashboardCreatorCaption()` (also shared with [`FreshArrivals`](../frontend/components/dashboard/fresh-arrivals.tsx)) rendering strictly `w-16 sm:w-20` covers (`aspect-square` vs `aspect-[2/3]`), `line-clamp-2` titles, and truncated creator captions beneath without inline buttons or metadata badges.
+  - Refactored [`CurrentContext`](../frontend/components/dashboard/current-context.tsx) to render Currently Reading (`/item/<id>`) and Wish List (`/manifestation/<id>` with `/work/<id>` fallback) as horizontal cover-tile strips with view-all links (`/collection?status=reading`, `/wishlist`), keeping full interactive `ItemCard` and `WishlistCard` controls intact on library and wishlist pages.
 - **Deep FRBR Relation Graph Traversal (`C173`)**:
   - Raised `MAX_GRAPH_DEPTH` from `4` to `6` in `app/core/graph_service.py` and `GET /api/catalog/graph` (`app/api/works.py`, OpenAPI `app/api/docs.py`), adding adaptive deep ceilings for depth `5..6` (`MAX_GRAPH_NODES_DEEP = 220`, `MAX_GRAPH_EDGES_CEILING = 800`, `MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP = 15` at `hop >= 4`) while enforcing 3-tier `Item` visibility and `FederationConsent` across `_expand_manifestation` and `ContainerAggregation` items.
   - Extended `/graph` (`frontend/app/graph/page.tsx`) depth controls to `1..6` with `?depth=5`/`?depth=6` URL sync, updated `computeRadialLayout()` and `fitToView()` zoom bounds (`MIN_GRAPH_ZOOM = 0.22`) in `frontend/components/graph/frbr-relation-graph.tsx` for concentric rings 5 and 6, and added `hop5`/`hop6` EN/PL translations.

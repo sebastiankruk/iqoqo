@@ -83,7 +83,9 @@
     "titleReading": "Currently Reading",
     "active": "active",
     "ariaLabelWishList": "Wish list items",
-    "titleWishList": "Wish List"
+    "titleWishList": "Wish List",
+    "viewAll": "View all",
+    "untitled": "Untitled"
   },
   "FreshArrivals": {
     "ariaLabel": "Recently added items",
