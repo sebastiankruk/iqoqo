@@ -24,7 +24,6 @@ import Link from "next/link";
 import { useProfile, useFrbrTree, useUpdateFrbrEntity, useDeleteFrbrEntity, useAddFrbrChild } from "@/lib/api/hooks";
 import { PermissionName } from "@/lib/permissions";
 import { useCreateEscalation } from "@/lib/api/escalations";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -181,6 +180,7 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
   const hasEscalateRequest = Boolean(profile?.permissions?.includes(PermissionName.ESCALATE_REQUEST));
 
   const [activeTab, setActiveTab] = useState<"work" | "expression" | "manifestation" | "items">("manifestation");
+  const [selectedItemId, setSelectedItemId] = useState<number | undefined>(undefined);
 
   // Add Child dialog state
   const [addChildDialog, setAddChildDialog] = useState<{
@@ -268,8 +268,15 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
     async (data: ManifestationFormData) => {
       if (!tree?.manifestation) return;
       try {
-        const originalType = tree.manifestation.meta?.type as string;
-        const typeChanged = data.type && data.type !== originalType;
+        const currentMeta = tree.manifestation.meta ?? {};
+        const originalType =
+          tree.manifestation.format_type ||
+          tree.manifestation.format ||
+          (typeof currentMeta.format === "string" ? currentMeta.format : undefined) ||
+          (typeof currentMeta.Format === "string" ? currentMeta.Format : undefined) ||
+          (typeof currentMeta.type === "string" ? currentMeta.type : undefined) ||
+          "";
+        const typeChanged = Boolean(data.type && data.type !== originalType);
 
         if (!hasWriteMetadata) {
           if (typeChanged && hasEscalateRequest) {
@@ -292,6 +299,12 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
         }
 
         const meta = transformFieldsToMeta(data.metaFields);
+        for (const key of Object.keys(meta)) {
+          const lower = key.toLowerCase();
+          if (lower === "format" || lower === "format_type") {
+            delete meta[key];
+          }
+        }
         if (data.type) {
           meta.type = data.type;
         }
@@ -301,6 +314,8 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
           type: "manifestation",
           id: tree.manifestation.id,
           data: {
+            format_type: data.type,
+            format: data.type,
             isbn13: data.isbn13,
             upc: data.upc,
             ean: data.ean,
@@ -474,11 +489,14 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
    * Handles tree node selection.
    *
    * @param level - The selected entity level
+   * @param id - The selected entity ID
    */
-  const handleTreeSelect = useCallback((level: FrbrLevel) => {
+  const handleTreeSelect = useCallback((level: FrbrLevel, id: number) => {
     if (level === "item") {
+      setSelectedItemId(id);
       setActiveTab("items");
     } else {
+      setSelectedItemId(undefined);
       setActiveTab(level);
     }
   }, []);
@@ -503,25 +521,42 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
     );
   }
 
+  const selectedTreeId =
+    activeTab === "work"
+      ? tree.work?.id
+      : activeTab === "expression"
+        ? tree.expression?.id
+        : activeTab === "manifestation"
+          ? tree.manifestation.id
+          : (selectedItemId ?? tree.items[0]?.id);
+
   return (
     <div className="space-y-4">
-      <div className="flex w-full items-center justify-between border-b border-border bg-card pb-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-muted-foreground">Entity Level:</span>
-          <Select
-            value={activeTab}
-            onValueChange={(value: "work" | "expression" | "manifestation" | "items") => setActiveTab(value)}
-          >
-            <SelectTrigger className="w-[200px] bg-background">
-              <SelectValue placeholder="Select level" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="work">Work (F1)</SelectItem>
-              <SelectItem value="expression">Expression (F2)</SelectItem>
-              <SelectItem value="manifestation">Manifestation (F3)</SelectItem>
-              <SelectItem value="items">Items (F5)</SelectItem>
-            </SelectContent>
-          </Select>
+      <div className="flex flex-wrap w-full items-center justify-between gap-2 border-b border-border bg-card pb-3">
+        <div role="tablist" aria-label="Entity Level" className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "work", label: "Work (F1)" },
+              { id: "expression", label: "Expression (F2)" },
+              { id: "manifestation", label: "Manifestation (F3)" },
+              { id: "items", label: "Items (F5)" },
+            ] as const
+          ).map(tab => (
+            <Button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              variant={activeTab === tab.id ? "default" : "outline"}
+              size="sm"
+              onClick={() => {
+                if (tab.id !== "items") setSelectedItemId(undefined);
+                setActiveTab(tab.id);
+              }}
+            >
+              {tab.label}
+            </Button>
+          ))}
         </div>
         {onClose && (
           <Button type="button" variant="ghost" size="icon" onClick={onClose}>
@@ -533,7 +568,8 @@ export function FrbrEditor({ manifestationId, onClose }: FrbrEditorProps) {
       <FRBRTreeView
         tree={tree}
         selectedLevel={activeTab === "items" ? "item" : activeTab}
-        onSelect={level => handleTreeSelect(level)}
+        selectedId={selectedTreeId}
+        onSelect={handleTreeSelect}
         onAddChild={handleAddChild}
         onEscalate={handleEscalate}
         onDelete={handleDelete}

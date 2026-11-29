@@ -672,6 +672,8 @@ def get_frbr_tree(manif_id):
                     "ean": manif.ean,
                     "publisher": manif.publisher,
                     "publication_date": str(manif.publication_date) if manif.publication_date else None,
+                    "format": manif.format,
+                    "format_type": manif.format_type,
                     "meta": sanitize_meta(manif.meta),
                     "contributions": manif_contributions,
                 },

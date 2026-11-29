@@ -1388,5 +1388,17 @@
     "createLink": "Utwórz powiązanie",
     "cancel": "Anuluj",
     "swapDirection": "Zamień kierunek"
+  },
+  "AdminFrbr": {
+    "mediaCategoriesGroup": "Kategorie mediów",
+    "legacyTypesGroup": "Starsze typy",
+    "legacyOption": "{value} (starszy)",
+    "legacyAudio": "Audio (starszy)",
+    "legacyVideo": "Wideo (starszy)",
+    "legacySound": "Dźwięk (starszy)",
+    "legacyImage": "Obraz (starszy)",
+    "legacySoftware": "Oprogramowanie (starszy)",
+    "legacyObject": "Obiekt (starszy)",
+    "legacyOther": "Inny (starszy)"
   }
 }

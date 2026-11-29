@@ -1400,11 +1400,7 @@ def update_expression(
         expr.content_type = content_type
         child_manifs = db.session.execute(select(Manifestation).where(Manifestation.expression_id == expr.id)).scalars().all()
         for m in child_manifs:
-            m_meta = dict(m.meta or {})
-            carrier = _sync_type_meta(m_meta, m.format, content_type)
-            m.meta = m_meta
-            if hasattr(m, "format"):
-                m.format = carrier
+            _sync_manifestation_carrier_type(m, content_type)
     if language is not None:
         expr.language = language
     if kind is not None:
@@ -1644,20 +1640,18 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         manif.publisher = publisher.strip()[:255] if publisher else None
     if publication_date is not None:
         manif.publication_date = publication_date
+    normalized_format_type = format_type.strip().lower()[:50] if format_type else None
+    normalized_format = format.strip().lower()[:50] if format else None
+    effective_format = normalized_format_type or normalized_format
+
     if format_type is not None:
-        manif.format_type = format_type.strip().lower()[:50] if format_type else None
+        manif.format_type = normalized_format_type
+        if normalized_format_type and format is None:
+            manif.format = normalized_format_type
     if format is not None:
         manif.format = format
-        if manif.format_type is None and format:
-            manif.format_type = format.strip().lower()[:50]
-        current_meta = dict(manif.meta or {})
-        current_meta["format"] = format
-        current_meta["Format"] = format
-        current_meta["type"] = format
-        manif.meta = current_meta
-        if manif.expression:
-            category = FORMAT_TO_CATEGORY.get(format) or FORMAT_ALIAS_TO_CATEGORY.get(format) or format
-            manif.expression.content_type = category
+        if format_type is None and format:
+            manif.format_type = normalized_format
     if label is not None:
         manif.label = label
     if barcode is not None:
@@ -1670,16 +1664,16 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         sanitize_metadata_description(meta)
         current_meta = dict(manif.meta or {})
         current_meta.update(meta)
-        new_type = meta.get("type") or meta.get("format") or meta.get("Format")
-        if new_type:
-            current_meta["type"] = new_type
-            current_meta["format"] = new_type
-            current_meta["Format"] = new_type
-            manif.format = new_type
-            if manif.format_type is None:
-                manif.format_type = new_type.strip().lower()[:50]
+        if effective_format is None:
+            meta_carrier = meta.get("format_type") or meta.get("type") or meta.get("format") or meta.get("Format")
+            if meta_carrier:
+                effective_format = str(meta_carrier).strip().lower()[:50]
+                manif.format = str(meta_carrier)
+                manif.format_type = effective_format
+        if effective_format:
+            current_meta["type"] = effective_format
             if manif.expression:
-                category = FORMAT_TO_CATEGORY.get(new_type) or FORMAT_ALIAS_TO_CATEGORY.get(new_type) or new_type
+                category = FORMAT_TO_CATEGORY.get(effective_format) or FORMAT_ALIAS_TO_CATEGORY.get(effective_format) or effective_format
                 manif.expression.content_type = category
 
         if "format_type" in meta and format_type is None and meta["format_type"]:
@@ -1695,15 +1689,29 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
 
         for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"):
             current_meta.pop(k, None)
+        for k in [key for key in current_meta if str(key).lower() == "format"]:
+            current_meta.pop(k, None)
 
         manif.meta = current_meta
     else:
-        if manif.meta:
-            current_meta = dict(manif.meta)
-            has_promoted = any(k in current_meta for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"))
-            if has_promoted:
-                for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"):
+        if effective_format and manif.expression:
+            category = FORMAT_TO_CATEGORY.get(effective_format) or FORMAT_ALIAS_TO_CATEGORY.get(effective_format) or effective_format
+            manif.expression.content_type = category
+        if manif.meta or effective_format:
+            current_meta = dict(manif.meta or {})
+            modified = False
+            for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"):
+                if k in current_meta:
                     current_meta.pop(k, None)
+                    modified = True
+            if format_type is not None or format is not None:
+                for k in [key for key in current_meta if str(key).lower() == "format"]:
+                    current_meta.pop(k, None)
+                    modified = True
+                if effective_format and current_meta.get("type") != effective_format:
+                    current_meta["type"] = effective_format
+                    modified = True
+            if modified:
                 manif.meta = current_meta
 
     db.session.commit()
@@ -2316,12 +2324,14 @@ def _sync_type_meta(meta: dict[str, Any], current_format: Any, new_type: str) ->
     """
     Sync a type change into an entity meta dict, preserving the carrier format.
 
-    Sets ``type`` to the resolved carrier and resolves ``format``/``Format``
-    via :func:`_resolve_carrier_format`.
+    Sets ``type`` to the new type, resolves the canonical carrier via
+    :func:`_resolve_carrier_format`, and strips redundant ``format``/``Format``
+    keys from ``meta`` so structural ``Manifestation.format_type`` / ``format``
+    columns remain the single source of truth.
 
     Args:
         meta: The entity meta dict to mutate.
-        current_format: The authoritative current carrier (e.g. the format column).
+        current_format: The authoritative current carrier (e.g. ``format_type`` or ``format`` column).
         new_type: The new content type.
 
     Returns:
@@ -2329,8 +2339,22 @@ def _sync_type_meta(meta: dict[str, Any], current_format: Any, new_type: str) ->
     """
     carrier = _resolve_carrier_format(current_format or meta.get("format") or meta.get("Format"), new_type)
     meta["type"] = new_type
-    meta["format"] = carrier
-    meta["Format"] = carrier
+    for key in [k for k in meta if str(k).lower() == "format"]:
+        meta.pop(key, None)
+    return carrier
+
+
+def _sync_manifestation_carrier_type(manif: Manifestation, new_type: str, *, clean_items: bool = False) -> str:
+    """Resolve and sync carrier format onto Manifestation columns while stripping stale meta format keys."""
+    m_meta = dict(manif.meta or {})
+    carrier = _sync_type_meta(m_meta, manif.format_type or manif.format, new_type)
+    manif.meta = m_meta
+    if hasattr(manif, "format"):
+        manif.format = carrier
+    if hasattr(manif, "format_type"):
+        manif.format_type = carrier.strip().lower()[:50] if carrier else None
+    if clean_items:
+        _sync_manifestation_items_type(manif.id)
     return carrier
 
 
@@ -2374,11 +2398,7 @@ def update_frbr_entity_type(
         raise ValueError(f"{entity_class.__name__} with id {entity_id} not found")
 
     if entity_class == Manifestation:
-        current_meta = dict(entity.meta or {})
-        carrier = _sync_type_meta(current_meta, entity.format, new_type)
-        entity.meta = current_meta
-        entity.format = carrier
-        _sync_manifestation_items_type(entity.id)
+        _sync_manifestation_carrier_type(entity, new_type, clean_items=True)
         if entity.expression:
             entity.expression.content_type = new_type
             _prune_carrier_type_keys(entity.expression)
@@ -2391,12 +2411,7 @@ def update_frbr_entity_type(
             _prune_carrier_type_keys(entity.work)
         child_manifs = db.session.execute(select(Manifestation).where(Manifestation.expression_id == entity.id)).scalars().all()
         for m in child_manifs:
-            m_meta = dict(m.meta or {})
-            carrier = _sync_type_meta(m_meta, m.format, new_type)
-            m.meta = m_meta
-            if hasattr(m, "format"):
-                m.format = carrier
-            _sync_manifestation_items_type(m.id)
+            _sync_manifestation_carrier_type(m, new_type, clean_items=True)
     elif entity_class == Work:
         _prune_carrier_type_keys(entity)
         child_exprs = db.session.execute(select(Expression).where(Expression.work_id == entity.id)).scalars().all()
@@ -2405,12 +2420,7 @@ def update_frbr_entity_type(
             _prune_carrier_type_keys(sub_expr)
             sub_manifs = db.session.execute(select(Manifestation).where(Manifestation.expression_id == sub_expr.id)).scalars().all()
             for m in sub_manifs:
-                m_meta = dict(m.meta or {})
-                carrier = _sync_type_meta(m_meta, m.format, new_type)
-                m.meta = m_meta
-                if hasattr(m, "format"):
-                    m.format = carrier
-                _sync_manifestation_items_type(m.id)
+                _sync_manifestation_carrier_type(m, new_type, clean_items=True)
 
     db.session.commit()
     return entity

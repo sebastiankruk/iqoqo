@@ -171,15 +171,15 @@ describe("FrbrEditor Component", () => {
     } as any);
   });
 
-  it("renders the FRBR tree view and level selector", async () => {
+  it("renders the FRBR tree view and level navigation", async () => {
     render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument();
-      expect(screen.getByText("Work (F1)")).toBeInTheDocument();
-      expect(screen.getByText("Expression (F2)")).toBeInTheDocument();
-      expect(screen.getByText("Manifestation (F3)")).toBeInTheDocument();
-      expect(screen.getByText(/Items \(F5\)/)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Work (F1)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Expression (F2)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Manifestation (F3)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Items (F5)" })).toBeInTheDocument();
     });
   });
 
@@ -193,12 +193,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("allows switching to the Work tab and displays correct data", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
 
     await waitFor(() => {
       expect(screen.getByDisplayValue("Dune")).toBeInTheDocument();
@@ -206,26 +205,24 @@ describe("FrbrEditor Component", () => {
   });
 
   it("allows switching to the Expression tab", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => {
-      expect(screen.getByDisplayValue("Text (Book/Comic/Manga/Magazine)")).toBeInTheDocument();
+      expect(screen.getByLabelText("Content Type")).toHaveValue("text");
       expect(screen.getByDisplayValue("en")).toBeInTheDocument();
     });
   });
 
   it("allows switching to the Items tab and expanding an item", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "items" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Items (F5)" }));
 
     await waitFor(() => {
       expect(screen.getByText(/Item #10/)).toBeInTheDocument();
@@ -271,12 +268,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("renders kind dropdown on the Expression tab and submits kind", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
-    await waitFor(() => expect(container.querySelector("select")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Expression (F2)" })).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => {
       expect(screen.getByRole("option", { name: "Studio / Default" })).toBeInTheDocument();

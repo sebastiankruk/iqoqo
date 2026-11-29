@@ -125,12 +125,21 @@ export function useUpdateFrbrEntity() {
           } as typeof updated.expression;
         } else if (type === "manifestation" && updated.manifestation.id === id) {
           const { meta, ...rest } = data;
+          const mergedMeta = meta
+            ? { ...updated.manifestation.meta, ...(meta as Record<string, unknown>) }
+            : { ...updated.manifestation.meta };
+          if (rest.format_type !== undefined || rest.format !== undefined || meta !== undefined) {
+            for (const key of Object.keys(mergedMeta)) {
+              const lower = key.toLowerCase();
+              if (lower === "format" || lower === "format_type") {
+                delete mergedMeta[key];
+              }
+            }
+          }
           updated.manifestation = {
             ...updated.manifestation,
             ...rest,
-            meta: meta
-              ? { ...updated.manifestation.meta, ...(meta as Record<string, unknown>) }
-              : updated.manifestation.meta,
+            meta: mergedMeta,
           } as typeof updated.manifestation;
         } else if (type === "item") {
           updated.items = updated.items.map(item => {

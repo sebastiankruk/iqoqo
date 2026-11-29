@@ -271,6 +271,8 @@ export interface FrbrManifestation {
   ean: string | null;
   publisher: string | null;
   publication_date: string | null;
+  format?: string | null;
+  format_type?: string | null;
   meta: Record<string, unknown>;
   contributions?: FrbrContribution[];
 }
@@ -376,6 +378,8 @@ export async function updateFrbrExpression(
  * @param manifestationId - The manifestation ID
  * @param data - The update data
  * @param data.expression_id - Optional new expression ID association
+ * @param data.format - Optional canonical carrier format
+ * @param data.format_type - Optional canonical physical format type
  * @param data.isbn13 - Optional new ISBN-13
  * @param data.upc - Optional new UPC
  * @param data.ean - Optional new EAN
@@ -389,6 +393,8 @@ export async function updateFrbrManifestation(
   manifestationId: number,
   data: {
     expression_id?: number;
+    format?: string;
+    format_type?: string;
     isbn13?: string;
     upc?: string;
     ean?: string;
