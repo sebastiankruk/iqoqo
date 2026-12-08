@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Unified codebase review skill combining Security, SRE/DevOps, QA, Architecture, and Readability lenses. Designed for v0.9.x release reviews, including the C90 final 0.9.x review sweep before v1.0.0."
+description: "Unified codebase review skill combining Security, SRE/DevOps, QA, Architecture, and Readability lenses for iqoqo v1.3.x release reviews."
 license: AGPL
 compatibility:
   - opencode
@@ -8,7 +8,7 @@ compatibility:
   - gemini-app
 metadata:
   audience: engineering
-  version: "0.7.18"
+  version: "1.3.0"
 ---
 
 # Skill: Code Review Partner
@@ -21,9 +21,9 @@ Your job is to review files one chunk at a time, producing **short, scannable** 
 
 ## Project Context
 
-* **Stack:** Python 3.14+ / Flask (API), Next.js 16+ / React (Web UI), PostgreSQL 18, Redis 8 / Celery (Background Tasks), Docker Compose orchestration.
+* **Stack:** Python 3.14+ / Flask (API), Next.js 16+ / React (Web UI), PostgreSQL 18, Valkey 8 (Redis-compatible) / Celery (Background Tasks), Docker Compose orchestration.
 * **Model:** Strict FRBR/FRBRoo ontology — Work → Expression → Manifestation → Item hierarchy.
-* **Current Version:** v1.0.2 shipped (`C95`–`C114d`: Native Mobile Ecosystem, LEGO & Maps Format Expansion, Federation Hub Mode, Offline Cache & CLI Installer); active **v1.0.3** on `release/1.0.3` (`C115`–`C125`: Reading Duration, OpenCollections.org, AI-Fetchable Shares, Prebuilt Env Fix & Deferrals).
+* **Current Version:** v1.3.0 on `release/1.3.0`, building on shipped **v1.0.0–v1.2.0** (`C95`–`C171`, Capacitor 7 multi-server mobile, LEGO/Maps/Serials `F18`, Valkey 8, 8-layer OpenObserve, Visual Graph, `WorkRelation`, `Item.physical_location`) and delivering **v1.3.0** (`C166` Manual LOD/Simple URLs, `C170` F2/F3 RDF separation, `C172` Context LOD Disambiguation & Stale Task Recovery, `C173` 5–6 Hop Deep Graph, `C179` FRBR Editor Type Sync, `C180` Compact Dashboard Shelves); upcoming **v1.3.1–v1.4.0** (`C160`–`C162`, `C165`, `C174`–`C178`).
 * **Risk History:** The project has previously suffered from AI-generated spaghetti code and technical debt accumulation.
 
 ## Review Methodology
@@ -46,8 +46,8 @@ For **every file** under review, assess through these five lenses (skip any that
 |---|---|---|---|
 | **CLEAN** | ✅ | No issues found — file looks good | — |
 | **LOW** | 🟢 | Minor nit / nice-to-have, no real risk | Backlog |
-| **MODERATE** | 🟡 | Should fix, schedule in next 0.9.x | Near-term |
-| **CRITICAL** | 🔴 | Must fix before next 0.9.x release (and before 1.0.0) | Immediate |
+| **MODERATE** | 🟡 | Should fix, schedule in next release | Near-term |
+| **CRITICAL** | 🔴 | Must fix before release merge | Immediate |
 
 > The **VERDICT** on each file header always reflects the **worst** finding in that file. A file with zero findings gets `✅ CLEAN`. A file with only backlog nits gets `🟢 LOW`.
 
@@ -80,7 +80,7 @@ For each file reviewed, produce a block like:
 
 ### Output Format Per Chunk
 
-Each chunk review is saved as a markdown file in `.context/notes/review/<version>/` (e.g., `.context/notes/review/0.7.18/`) with this structure:
+Each chunk review is saved as a markdown file in `.context/notes/review/<version>/` (e.g., `.context/notes/review/1.3.0/`) with this structure:
 
 ```markdown
 # Chunk NN: <Layer Name>
@@ -155,7 +155,7 @@ When the human asks questions about code (via agy, opencode, or Gemini App):
 4. **Collect, don't act:** All findings are collected into the review markdown. A consolidated fix-plan openspec change will be created after all chunks are complete.
 5. **Knowledge tools first:** Before tracing symbol dependencies or architectural relationships, use the knowledge indexing tools (see below).
 6. **Gemini Gem Review Ingestion:** Before reviewing a chunk, check for prior Gemini review notes:
-   - **Version & Path Resolution:** Determine `$current-version` from `package.json` (e.g., `0.7.18`). Normalize chunk index `$X` to 2 digits (e.g., `8` -> `08`). Locate `.context/notes/review/$current-version/chunk-$X-gem-review.md` (e.g., `.context/notes/review/0.7.18/chunk-08-gem-review.md`), with fallback to unpadded `chunk-$X-gem-review.md`.
+   - **Version & Path Resolution:** Determine `$current-version` from `package.json` (e.g., `1.3.0`). Normalize chunk index `$X` to 2 digits (e.g., `8` -> `08`). Locate `.context/notes/review/$current-version/chunk-$X-gem-review.md` (e.g., `.context/notes/review/1.3.0/chunk-08-gem-review.md`), with fallback to unpadded `chunk-$X-gem-review.md`.
    - **Ingest Before Review:** When informed that a Gemini review exists or the file is present, read and parse the Gemini findings first.
    - **Verify, Do Not Trust Blindly:** Gemini can hallucinate syntax subtleties (e.g. operator precedence bugs), make invalid library assumptions, or miss repo conventions. Always verify every Gemini claim against actual code using CodeGraph, Graphify, and AST inspection.
    - **Synthesize & Reconcile:** Identify shared findings, unique catches from each reviewer, and reconcile verdicts to the worst finding across both. Include the comparative section in the final chunk report.

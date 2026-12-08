@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **AI Persona & Meta-Skill Harmonization (`C182`)**:
+  - Synchronized all 22 developer AI personas (10 `.gemini/gems/*.md` Gemini Gems and 12 `.agent/skills/*/SKILL.md` Skills) from `v1.0.2` / `v0.9.x` to `v1.3.0` shipped capabilities, `Valkey 8 (Redis-compatible)` stack context, and `v1.3.1`–`v1.4.0` roadmap milestones.
+  - Updated `.agent/skills/ai-tools-harmonizer/SKILL.md` to discover active `.context/notes/plan/<major>.<minor>.x-release-plan.md` files dynamically and added drift-guard test [`tests/test_ai_personas_sync.py`](../tests/test_ai_personas_sync.py).
 - **Compact Dashboard Currently Reading & Wishlist Cover Tiles (`C180`)**:
   - Added shared minimalist shelf tile component [`CompactMediaTile`](../frontend/components/dashboard/compact-media-tile.tsx) alongside reusable creator/serial caption helper `formatDashboardCreatorCaption()` (also shared with [`FreshArrivals`](../frontend/components/dashboard/fresh-arrivals.tsx)) rendering strictly `w-16 sm:w-20` covers (`aspect-square` vs `aspect-[2/3]`), `line-clamp-2` titles, and truncated creator captions beneath without inline buttons or metadata badges.
   - Refactored [`CurrentContext`](../frontend/components/dashboard/current-context.tsx) to render Currently Reading (`/item/<id>`) and Wish List (`/manifestation/<id>` with `/work/<id>` fallback) as horizontal cover-tile strips with view-all links (`/collection?status=reading`, `/wishlist`), keeping full interactive `ItemCard` and `WishlistCard` controls intact on library and wishlist pages.
