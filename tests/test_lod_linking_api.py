@@ -636,3 +636,55 @@ def test_manual_semantic_link_security_rbac_ssrf_and_head_mode(client, normal_us
     )
     assert client.get("/api/semantic-links?entity_type=bogus&entity_id=1").status_code == 400
     assert client.get("/api/semantic-links?entity_type=work&entity_id=9999999").status_code == 404
+
+
+def test_manual_semantic_link_head_mode_and_ssrf_across_all_tiers(client, admin_headers, app):
+    """POST /api/semantic-links enforces FEDERATION_HEAD_MODE and rejects private-IP SSRF across all 4 FRBR tiers."""
+    from app.db.contributions import Contributor
+
+    with app.app_context():
+        work = Work(title="SSRF All Tiers Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={})
+        db.session.add(manif)
+        db.session.flush()
+        contrib = Contributor(name="SSRF Contributor", type="person")
+        db.session.add(contrib)
+        db.session.commit()
+        tier_ids = {
+            "work": work.id,
+            "expression": expr.id,
+            "manifestation": manif.id,
+            "contributor": contrib.id,
+        }
+
+    for entity_type, entity_id in tier_ids.items():
+        with patch("app.api.federation_guard.is_federation_head_mode", return_value=True):
+            head_resp = client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "authority": "custom_url",
+                    "external_uri": "https://example.org/resource",
+                },
+                headers=admin_headers,
+            )
+            assert head_resp.status_code == 403
+
+        for ssrf_uri in ("http://127.0.0.1/secret", "http://169.254.169.254/latest/meta-data", "http://10.0.0.1/internal"):
+            ssrf_resp = client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "authority": "custom_url",
+                    "external_uri": ssrf_uri,
+                },
+                headers=admin_headers,
+            )
+            assert ssrf_resp.status_code == 400, f"Expected 400 for {entity_type} SSRF {ssrf_uri}, got {ssrf_resp.status_code}"

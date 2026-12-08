@@ -376,4 +376,64 @@ describe("SemanticLinks Component", () => {
     expect(mockDeleteByIdMutate).toHaveBeenCalledWith(502, expect.any(Object));
     expect(mockDeleteMutate).not.toHaveBeenCalled();
   });
+
+  it("surfaces API error messages on duplicate/failed add, relink failure, and delete failure", async () => {
+    vi.mocked(hooks.useSemanticLinks).mockReturnValue({
+      data: {
+        manifestation_id: 15,
+        total: 1,
+        links: [
+          {
+            id: 701,
+            entity_type: "manifestation",
+            entity_id: 15,
+            authority: "wikidata",
+            external_uri: "https://www.wikidata.org/wiki/Q1",
+            pref_label: "Universe",
+            confidence: 0.99,
+            verified: true,
+          },
+        ],
+        grouped: {},
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useSemanticLinks>);
+
+    mockCreateMutateAsync.mockRejectedValueOnce({
+      response: { data: { error: "Semantic link already exists for this entity" } },
+    });
+
+    render(<SemanticLinks manifestationId={15} canEdit={true} />);
+
+    // Relink error callback executes cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Scan External LOD/i }));
+    const relinkOpts = mockRelinkMutate.mock.calls[0][1];
+    relinkOpts.onError();
+
+    // Delete error & success callbacks execute cleanly
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    const deleteOpts = mockDeleteMutate.mock.calls[0][1];
+    deleteOpts.onError();
+    deleteOpts.onSuccess();
+
+    // Duplicate / API error on add renders form error
+    fireEvent.click(screen.getByTestId("semantic-links-add-button"));
+    fireEvent.change(screen.getByLabelText("External URL"), {
+      target: { value: "https://www.wikidata.org/wiki/Q1" },
+    });
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("semantic-link-form-error")).toHaveTextContent(
+        "Semantic link already exists for this entity"
+      );
+    });
+
+    // Generic non-Axios Error fallback
+    mockCreateMutateAsync.mockRejectedValueOnce(new Error("Gateway timeout"));
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("semantic-link-form-error")).toHaveTextContent("Gateway timeout");
+    });
+  });
 });

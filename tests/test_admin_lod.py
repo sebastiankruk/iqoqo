@@ -559,3 +559,49 @@ def test_lod_task_status_polling_dead_id_and_cancel_clear(app, client):
                 assert resp_active_after.get_json()["data"] == {"active_task_id": None, "task": None}
         finally:
             clear_lod_active_task(clear_stale_summary=True)
+
+
+def test_lod_stale_detection_handles_malformed_heartbeat_timestamps(app, client):
+    """Malformed/non-ISO timestamps in lod:active_task_meta do not raise ValueError during stale checks."""
+    from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, LOD_LAST_STALE_SUMMARY_KEY, clear_lod_active_task
+    from app.db.models import InstanceSettings
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_bad_ts@iqoqo.org", "admin")
+        bad_id = "bad-ts-task-001"
+        cache.set(LOD_ACTIVE_TASK_CACHE_KEY, bad_id, timeout=3600)
+        cache.set(
+            f"lod:active_task_meta:{bad_id}",
+            {
+                "task_id": bad_id,
+                "dispatched_at": "not-an-iso-timestamp",
+                "last_heartbeat": "12/31/2026-invalid",
+                "last_processed": 3,
+                "total": 10,
+                "total_resolved": 1,
+                "counts": {"dbpedia": 1, "geonames": 0, "wordnet": 0},
+                "recent_logs": [],
+            },
+            timeout=3600,
+        )
+        cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", bad_id)
+
+        mock_progress = MagicMock()
+        mock_progress.state = "PROGRESS"
+        mock_progress.info = {"total": 10, "processed": 3, "percentage": 30.0}
+
+        try:
+            with (
+                patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_bad_ts", "exp": 9999999999}),
+                patch("app.api.decorators._is_token_revoked", return_value=False),
+                patch("celery.result.AsyncResult", return_value=mock_progress),
+            ):
+                resp = client.get("/api/v1/admin/lod/tasks/active", headers={"Authorization": "Bearer mock-token"})
+                assert resp.status_code == 200
+                data = resp.get_json()["data"]
+                assert data["active_task_id"] == bad_id
+                assert data["task"]["status"] == "processing"
+        finally:
+            clear_lod_active_task(clear_stale_summary=True)

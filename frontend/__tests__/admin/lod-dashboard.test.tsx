@@ -513,5 +513,30 @@ describe("LOD Reconciliation Dashboard Component Suite", () => {
       const controlButtons = screen.getByTestId("lod-batch-control-card").querySelectorAll("button");
       expect(controlButtons.length).toBeLessThanOrEqual(4);
     });
+
+    it("triggers reset/cancel handler from stale recovery button and triggers BatchControl options with custom throttle", () => {
+      const onTrigger = vi.fn();
+      const onCancel = vi.fn();
+      const staleTask: LODReconciliationTaskStatus = {
+        task_id: "stale-task-99",
+        status: "stale_expired",
+        state: "PENDING",
+        percentage: 0,
+        total: 0,
+        processed: 0,
+        total_resolved: 0,
+        counts: { dbpedia: 0, geonames: 0, wordnet: 0 },
+        recent_logs: [],
+        error: "Expired",
+      };
+
+      render(<BatchControl status={staleTask} onTrigger={onTrigger} onCancel={onCancel} />);
+
+      fireEvent.click(screen.getByTestId("lod-reset-stale-button"));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId("lod-start-scan-button"));
+      expect(onTrigger).toHaveBeenCalledWith({ unlinked_only: true, throttle_delay: 0.5 });
+    });
   });
 });

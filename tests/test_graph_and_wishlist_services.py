@@ -318,3 +318,61 @@ def test_build_neighborhood_ultra_deep_hop4_fanout_cap_and_container_consent(app
         container_graph = GraphService.build_neighborhood("work", container_work.id, depth=1, viewer_user_id=stranger.id)
         assert container_graph is not None
         assert f"item:{optout_item.id}" not in {n["id"] for n in container_graph["nodes"]}
+
+
+def test_build_neighborhood_depth6_container_consent_and_edge_truncation(app) -> None:
+    """Depth-6 neighborhood respects FederationConsent pruning on ContainerAggregation and reports edge_cap truncation."""
+    from app.db.federation import FederationConsent
+    from app.db.games import ContainerAggregation
+
+    with app.app_context():
+        viewer = User(email="d6_viewer@iqoqo.local", public_username="d6_viewer", visibility="public")
+        opted_out = User(email="d6_optout@iqoqo.local", public_username="d6_optout", visibility="public")
+        db.session.add_all([viewer, opted_out])
+        db.session.flush()
+        db.session.add(FederationConsent(user_id=opted_out.id, federated_collection=False))
+
+        container_work = Work(title="Depth 6 Container", meta={})
+        optout_work = Work(title="Opted Out Child", meta={})
+        db.session.add_all([container_work, optout_work])
+        db.session.flush()
+
+        optout_expr = Expression(work_id=optout_work.id, content_type="text")
+        db.session.add(optout_expr)
+        db.session.flush()
+        optout_manif = Manifestation(expression_id=optout_expr.id, format="box", meta={"title": "Optout Box"})
+        db.session.add(optout_manif)
+        db.session.flush()
+        optout_item = Item(manifestation_id=optout_manif.id, owner_id=opted_out.id, visibility="public", is_hidden=False)
+        db.session.add(optout_item)
+        db.session.flush()
+
+        db.session.add(
+            ContainerAggregation(
+                container_work_id=container_work.id,
+                aggregated_type="item",
+                aggregated_item_id=optout_item.id,
+                component_name="Secret Insert",
+                quantity=1,
+            )
+        )
+
+        # Attach multiple expressions/manifestations to trigger edge ceiling when max_edges=3
+        for idx in range(5):
+            e = Expression(work_id=container_work.id, content_type="text", language=f"l{idx}")
+            db.session.add(e)
+        db.session.commit()
+
+        graph = GraphService.build_neighborhood(
+            "work",
+            container_work.id,
+            depth=6,
+            max_nodes=220,
+            max_edges=3,
+            viewer_user_id=viewer.id,
+        )
+        assert graph is not None
+        assert f"item:{optout_item.id}" not in {n["id"] for n in graph["nodes"]}
+        assert len(graph["edges"]) <= 3
+        assert graph["meta"]["truncated"] is True
+        assert graph["meta"]["truncated_reason"] == "edge_cap"

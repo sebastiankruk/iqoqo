@@ -151,3 +151,50 @@ def test_ingest_and_book_helper_do_not_leak_cross_tier_meta_keys(app) -> None:
         assert book_m is not None
         assert "Authors" not in (book_m.meta or {})
         assert "Isaac Asimov" in (book_m.expression.work.meta or {}).get("authors", [])
+
+
+def test_clean_frbr_meta_drift_multi_batch_keyset_pagination(app) -> None:
+    """Keyset pagination cleans all drifted rows across multiple batches when row count > batch_size."""
+    with app.app_context():
+        work_ids = []
+        manif_ids = []
+        for idx in range(5):
+            work = Work(
+                title=f"MultiBatch Work {idx}",
+                meta={"authors": [f"Author {idx}"], "publisher": f"Leaked Pub {idx}"},
+            )
+            db.session.add(work)
+            db.session.flush()
+            work_ids.append(work.id)
+
+            expr = Expression(work_id=work.id, content_type="text", language="en")
+            db.session.add(expr)
+            db.session.flush()
+
+            manif = Manifestation(
+                expression_id=expr.id,
+                format="hardcover",
+                meta={"Authors": [f"Leaked Author {idx}"], "title": f"Manif {idx}"},
+            )
+            db.session.add(manif)
+            db.session.flush()
+            manif_ids.append(manif.id)
+        db.session.commit()
+
+        stats = clean_frbr_meta_drift(db.session, dry_run=False, batch_size=2)
+        assert stats["works_inspected"] >= 5
+        assert stats["works_cleaned"] >= 5
+        assert stats["manifestations_inspected"] >= 5
+        assert stats["manifestations_cleaned"] >= 5
+
+        db.session.expire_all()
+        for wid in work_ids:
+            w = db.session.get(Work, wid)
+            assert w is not None
+            assert "publisher" not in (w.meta or {})
+            assert "authors" in (w.meta or {})
+        for mid in manif_ids:
+            m = db.session.get(Manifestation, mid)
+            assert m is not None
+            assert "Authors" not in (m.meta or {})
+            assert "title" in (m.meta or {})

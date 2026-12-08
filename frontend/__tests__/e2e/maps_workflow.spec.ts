@@ -203,7 +203,10 @@ test.describe("Cartographic Maps & Attachments Workflow", () => {
       });
     });
 
+    const facetsPromise = page.waitForResponse(res => res.url().includes("/api/stats/facets") && res.status() === 200);
+    const itemsPromise = page.waitForResponse(res => res.url().includes("/api/items") && res.status() === 200);
     await page.goto("/collection");
+    await Promise.all([facetsPromise, itemsPromise]);
 
     // 1. Wait for sidebar accordion to render, then expand Maps & Supplements if collapsed
     const mapsSection = page.getByRole("button", { name: /Maps & Supplements/i });
@@ -214,6 +217,7 @@ test.describe("Cartographic Maps & Attachments Workflow", () => {
       await mapsSection.scrollIntoViewIfNeeded();
       await mapsSection.click();
     }
+    await expect(hasMapCheckbox).toBeAttached({ timeout: 5000 });
     await expect(hasMapCheckbox).toBeVisible({ timeout: 5000 });
 
     // 2. Check "Includes Map" checkbox

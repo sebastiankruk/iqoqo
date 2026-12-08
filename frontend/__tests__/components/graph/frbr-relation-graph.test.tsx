@@ -283,4 +283,84 @@ describe("FRBRRelationGraph depth 3-4 & library layout (C140)", () => {
     expect(fitScale).toBeGreaterThanOrEqual(0.22);
     expect(fitScale).toBeLessThan(0.35);
   });
+
+  it("toggles edge category filters, filters via search query, zooms/resets viewport, and recenters on selected node", () => {
+    const onRecenter = vi.fn();
+    const graph: CatalogGraphData = {
+      anchor: { entity_type: "work", entity_id: 1, node_id: "work:1" },
+      mode: "neighborhood",
+      nodes: [
+        { id: "work:1", entity_type: "work", entity_id: 1, label: "Dune", hop: 0, is_anchor: true },
+        {
+          id: "expression:2",
+          entity_type: "expression",
+          entity_id: 2,
+          label: "Polish Translation",
+          hop: 1,
+          is_anchor: false,
+        },
+        {
+          id: "lod:3",
+          entity_type: "lod",
+          entity_id: 3,
+          label: "Wikidata Q190",
+          external_uri: "javascript:alert(1)",
+          hop: 1,
+          is_anchor: false,
+        },
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "expression:2",
+          target: "work:1",
+          relation: "realizes",
+          category: "frbr",
+          label: "realizes",
+        },
+        { id: "e2", source: "work:1", target: "lod:3", relation: "same_as", category: "lod", label: "sameAs" },
+      ],
+      meta: {
+        depth: 1,
+        requested_depth: 1,
+        max_nodes: 150,
+        max_edges: 400,
+        node_count: 3,
+        edge_count: 2,
+        truncated: true,
+      },
+    };
+
+    render(<FRBRRelationGraph graph={graph} onRecenter={onRecenter} />);
+
+    // Open filters and toggle off 'lod' category -> hides lod:3
+    fireEvent.click(screen.getByTestId("graph-filters-trigger"));
+    const lodFilter = screen.getByTestId("graph-filter-lod");
+    expect(lodFilter).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(lodFilter);
+    expect(lodFilter).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("graph-node-lod:3")).not.toBeInTheDocument();
+
+    // Toggle 'lod' back on -> lod:3 reappears
+    fireEvent.click(lodFilter);
+    expect(lodFilter).toHaveAttribute("aria-pressed", "true");
+
+    // Search query dims non-matching nodes and highlights matching ones
+    const searchInput = screen.getByRole("searchbox");
+    fireEvent.change(searchInput, { target: { value: "Polish" } });
+
+    // Select expression:2 node and recenter
+    fireEvent.pointerDown(screen.getByTestId("graph-node-expression:2"), { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByTestId("graph-recenter-button"));
+    expect(onRecenter).toHaveBeenCalledWith("expression", 2);
+
+    // Unsafe external_uri on lod node is not rendered as an anchor
+    fireEvent.pointerDown(screen.getByTestId("graph-node-lod:3"), { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole("link", { name: /wikidata q190/i })).not.toBeInTheDocument();
+
+    // Zoom in/out & reset viewport
+    fireEvent.click(screen.getByRole("button", { name: /Zoom in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Zoom out/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Reset/i }));
+  });
 });

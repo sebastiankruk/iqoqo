@@ -55,7 +55,7 @@ export default defineConfig({
   resolve: {
     alias: {
       // Resolve the "@/" root alias used throughout the codebase.
-      "@": path.resolve(__dirname, "."),
+      "@": path.resolve(import.meta.dirname, "."),
     },
   },
 });

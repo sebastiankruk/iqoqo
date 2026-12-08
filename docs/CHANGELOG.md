@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **SSR Hydration Parity, E2E Flakes, Vitest Coverage & Operational Script Tests (`C183`)**:
+  - Guarded the mobile bottom-bar auth link in `frontend/components/dashboard/navbar.tsx` and `<JsonLdScript data={collectionJsonLd} />` in `frontend/app/collection/page.tsx` behind `mounted` state with SSR parity assertions (`renderToStaticMarkup`), and migrated `frontend/vitest.config.ts` from `__dirname` to `import.meta.dirname`.
+  - Added [`frontend/__tests__/components/dashboard/compact-media-tile.test.tsx`](../frontend/__tests__/components/dashboard/compact-media-tile.test.tsx) and expanded Vitest branch coverage for `WorkEditor`, `FRBRRelationGraph`, `SemanticLinks`, and `BatchControl`.
+  - Stabilized `ux_audit.spec.ts` and `maps_workflow.spec.ts` Playwright selectors/hydration waits, and added `C172` stale-task recovery E2E coverage in `admin-lod.spec.ts` and real-backend `C170` `frbrer:embodimentOf` SPARQL verification in `sparql_explorer.spec.ts`.
+  - Added backend edge-case pytest coverage (`test_clean_frbr_meta_drift.py`, `test_admin_lod.py`, `test_lod_linking_api.py`, `test_graph_and_wishlist_services.py`) and isolated Tier 4 operational script tests ([`tests/test_validate_nginx_example.py`](../tests/test_validate_nginx_example.py), [`tests/test_verify_ai_cover_bindings_cli.py`](../tests/test_verify_ai_cover_bindings_cli.py), [`tests/bash/install_sh.bats`](../tests/bash/install_sh.bats)).
 - **Frontend Dependency Audit Hygiene, Vitest Alignment & Alert Fetcher Pagination (`C181`)**:
   - Updated `@capacitor/cli` (`^7.6.11`), aligned `vitest` / `@vitest/coverage-v8` / `@vitest/browser` to `4.1.12`, and enforced `glob >= 14.0.2` and `rimraf >= 6.1.4` overrides in `frontend/package.json` and `frontend/package-lock.json` (`0` `npm audit` vulnerabilities, zero mixed-version warnings).
   - Hardened `.github/tools/get_alerts.sh` to filter `?state=open&per_page=100` with `--paginate` by default (plus optional `--all`), covered by mocked BATS tests in [`tests/bash/get_alerts.bats`](../tests/bash/get_alerts.bats).

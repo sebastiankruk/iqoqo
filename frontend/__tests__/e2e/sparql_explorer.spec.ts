@@ -419,3 +419,66 @@ test.describe("SPARQL Explorer — Access Control", () => {
     await expect(page.getByText(/custodian permissions/i)).toBeVisible();
   });
 });
+
+test.describe("SPARQL Explorer — Real Backend FRBR EmbodimentOf & Expression Language (C170)", () => {
+  test("executes real SPARQL query joining frbrer:embodimentOf and confirms schema:inLanguage attaches to Expression", async ({
+    request,
+  }) => {
+    const flaskApiUrl = process.env.FLASK_API_URL || "http://127.0.0.1:5000/api";
+    const loginRes = await request.post(`${flaskApiUrl}/auth/login`, {
+      data: { email: "e2e-admin@iqoqo.local", password: "E2ETestPassword123!" },
+    });
+    expect(loginRes.ok()).toBeTruthy();
+    const { token } = (await loginRes.json()) as { token: string };
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    const uniqueTitle = `C170 SPARQL Solaris ${Date.now()}`;
+    const createRes = await request.post(`${flaskApiUrl}/items/manual`, {
+      headers: authHeaders,
+      data: {
+        Title: uniqueTitle,
+        Authors: ["Stanislaw Lem"],
+        Format: "book",
+        language: "pl",
+        Language: "pl",
+      },
+    });
+    expect(createRes.ok()).toBeTruthy();
+    const created = (await createRes.json()) as { data: { item_id: number } };
+    const detailRes = await request.get(`${flaskApiUrl}/items/${created.data.item_id}`, { headers: authHeaders });
+    expect(detailRes.ok()).toBeTruthy();
+    const detailJson = (await detailRes.json()) as {
+      data: { expression?: { id: number }; manifestation_id: number };
+    };
+    const expressionId = detailJson.data.expression!.id;
+    const manifestationId = detailJson.data.manifestation_id;
+
+    const query = `
+      PREFIX frbrer: <http://iflastandards.info/ns/frbr/frbrer/>
+      PREFIX schema: <https://schema.org/>
+      PREFIX iqoqo: <https://iqoqo.org/ontology#>
+      SELECT ?manif ?expr ?lang ?manifLang WHERE {
+        ?manif a iqoqo:Manifestation ;
+               frbrer:embodimentOf ?expr .
+        ?expr schema:inLanguage ?lang .
+        OPTIONAL { ?manif schema:inLanguage ?manifLang }
+        FILTER(STRENDS(STR(?manif), "/${manifestationId}"))
+      }
+    `;
+
+    const sparqlRes = await request.post(`${flaskApiUrl}/sparql`, {
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      data: { query },
+    });
+    expect(sparqlRes.ok()).toBeTruthy();
+    const sparqlJson = (await sparqlRes.json()) as {
+      results: { bindings: Array<Record<string, { type: string; value: string }>> };
+    };
+
+    expect(sparqlJson.results.bindings.length).toBeGreaterThanOrEqual(1);
+    const row = sparqlJson.results.bindings[0];
+    expect(row.expr.value.endsWith(`/${expressionId}`)).toBe(true);
+    expect(row.lang.value).toBe("en");
+    expect(row.manifLang).toBeUndefined();
+  });
+});
