@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Documentation, Bilingual Help & Architecture Blueprints Sync (`C184`)**:
+  - Updated [`README.md`](../README.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/API.md`](API.md), [`docs/SEMANTIC_WEB.md`](SEMANTIC_WEB.md), [`docs/SPARQL_EXECUTION_SERVICE.md`](SPARQL_EXECUTION_SERVICE.md), and [`docs/OPERATIONS.md`](OPERATIONS.md) for `v1.3.0` (`1–6` hop graph bounds, `CompactMediaTile`, `GET`/`POST`/`DELETE /api/semantic-links`, `C166` `custom_url` `rdfs:seeAlso` vs `owl:sameAs`, `C170` `frbrer:embodimentOf` cross-link & `scripts/clean_frbr_meta_drift.py`, `C172` `stale_expired` recovery, and `C179` FRBR tree `format_type`/`format`).
+  - Updated bilingual EN/PL in-product `/help` guides ([`frontend/lib/help-articles.ts`](../frontend/lib/help-articles.ts)), `.context/notes/docs/docs-iqoqo-*.md`, and `.context/notes/docs/docs-iqoqo-architecture-blueprints.md` (Blueprints `01`, `02`, `07`, `08`; `.svg` vector regeneration `Task 3.1` left pending human drop).
 - **AI Persona & Meta-Skill Harmonization (`C182`)**:
   - Synchronized all 22 developer AI personas (10 `.gemini/gems/*.md` Gemini Gems and 12 `.agent/skills/*/SKILL.md` Skills) from `v1.0.2` / `v0.9.x` to `v1.3.0` shipped capabilities, `Valkey 8 (Redis-compatible)` stack context, and `v1.3.1`–`v1.4.0` roadmap milestones.
   - Updated `.agent/skills/ai-tools-harmonizer/SKILL.md` to discover active `.context/notes/plan/<major>.<minor>.x-release-plan.md` files dynamically and added drift-guard test [`tests/test_ai_personas_sync.py`](../tests/test_ai_personas_sync.py).
