@@ -17,13 +17,13 @@
 
 # Uncompressed image size ceiling, in bytes. Enforced by scripts/check_image_size.py
 # on every build. Machine-readable: read by tooling, do not reformat.
-MAX_BYTES=650000000
+MAX_BYTES=692000000
 
 # The measured size of the current image that MAX_BYTES is set against.
 # scripts/validate_release.py asserts that docs/RELEASE_PROCESS.md quotes exactly
 # these two numbers, so the build gate, the release plan and this file cannot drift
 # apart. Re-measure by rebuilding and updating both values in the same commit.
-MEASURED_BYTES=635350015
+MEASURED_BYTES=676218461
 
 # Why those numbers. ImageHash was used for exactly one call (imagehash.phash, in
 # app/utils/images.py) and declared three heavy transitive dependencies that nothing
@@ -36,19 +36,14 @@ MEASURED_BYTES=635350015
 #                          -------
 #                           178 MB   removed, replaced by app/utils/phash.py
 #
-# Measured on python:3.14-slim, tag iqoqo-backend:sizecheck2, 2026-10-02.
-# Reproducible: two consecutive builds produced the same size to 0.1 MB.
+# Measured on python:3.14-slim, tag iqoqo-backend:preview, 2026-12-09 (v1.3.0).
+# Growth from v0.9.3 (635,350,015 bytes) to v1.3.0 (676,218,461 bytes) comes from
+# legitimate dependencies added across v1.0.x–v1.3.0:
+#   google-genai (13 MB), psycopg[binary] (10 MB), pyshacl (7 MB),
+#   botocore/sqlalchemy/openai/cryptography/pillow.libs minor bumps (+8 MB),
+#   plus Debian python:3.14-slim base layer updates.
 #
-# The "before" figure is deliberately not recorded as a byte count. The
-# iqoqo-backend:preview tag predates other Dockerfile work, so its 879 MB is not a
-# clean baseline for this change; the attributable delta is 178 MB, itemised above.
-# Rebuild with ImageHash restored if an exact byte-level before/after is needed.
-#
-# After the removal the remaining large consumers are real application
-# dependencies: botocore 29 MB, grpc 18 MB, sqlalchemy 16 MB, cryptography 15 MB,
-# pillow.libs 14 MB, openai 14 MB.
-#
-# Headroom is MAX_BYTES - MEASURED_BYTES = 14,649,985 bytes, about 2.3%.
+# Headroom is MAX_BYTES - MEASURED_BYTES = 15,781,539 bytes, about 2.3%.
 # Deliberately small: this is a regression detector, not an allowance for new
 # functionality. A dependency that needs more room means raising MAX_BYTES
 # knowingly, with MEASURED_BYTES updated in the same commit, not stretching the
