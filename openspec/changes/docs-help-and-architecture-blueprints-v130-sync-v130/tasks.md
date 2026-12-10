@@ -10,5 +10,5 @@
 
 ## 3. Human-Regenerated SVG Synchronization & Final Verification
 
-- [ ] 3.1 Confirm human has regenerated `01-system-container-topology.svg`, `02-frbr-domain-ontology.svg`, `07-semantic-web-sparql-feeds.svg`, and `08-frbr-visual-relation-graph.svg` into `.context/notes/docs/architecture/`, sync copies into `docs/images/architecture/` and `frontend/public/images/help/` with AGPL XML headers right after `<?xml version="1.0" encoding="UTF-8"?>`, and verify byte-parity via `sha256sum`
+- [x] 3.1 Confirm human has regenerated `01-system-container-topology.svg`, `02-frbr-domain-ontology.svg`, `07-semantic-web-sparql-feeds.svg`, and `08-frbr-visual-relation-graph.svg` into `.context/notes/docs/architecture/`, sync copies into `docs/images/architecture/` and `frontend/public/images/help/` with AGPL XML headers right after `<?xml version="1.0" encoding="UTF-8"?>`, and verify byte-parity via `sha256sum`
 - [x] 3.2 Run `./scripts/check_license.sh`, `IQOQO_AI_MODE=1 make secret-scan`, `IQOQO_AI_MODE=1 make lint`, and `IQOQO_AI_MODE=1 npx markdownlint-cli2` to confirm zero errors

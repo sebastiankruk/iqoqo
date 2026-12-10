@@ -15,339 +15,281 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<svg id="svg-bp7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp7-title bp7-desc">
-            <title id="bp7-title">07 · Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds</title>
-            <desc id="bp7-desc">iqoqo v1.3.0 three-column diagram showing 5 semantic web consumers, Cloudflare WAF Skip, Schema.org/FRBRoo WorkRelation and owner-only physicalLocation serialization, query-free AI share pages, streaming exports, and the hardened HMAC-signed sparql-runner:5050 perimeter.</desc>
-            <style>
-              .bg { fill: #FDFBF7; }
-              .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
-              .hdr-sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12.2px; font-weight: 500; fill: #526375; }
-              .ver-pill { fill: #2B3D4F; }
-              .ver-txt { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 11px; font-weight: 700; fill: #FDFBF7; }
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1050" width="1600" height="1050" role="img" aria-labelledby="bp7-title bp7-desc">
+  <title id="bp7-title">Blueprint 7 — Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds (iqoqo v1.3.0)</title>
+  <desc id="bp7-desc">Security boundary and protocol flow diagram showing Semantic Web consumers, RDF serialization and content negotiation with strict C170 F2/F3 separation and C166 owl:sameAs vs rdfs:seeAlso, and the sandboxed SPARQL 1.1 runner.</desc>
+  <defs>
+    <pattern id="dots7" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#dcd4c6"/>
+    </pattern>
+    <filter id="shadow7" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1e293b" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr7-navy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1e293b"/>
+    </marker>
+    <marker id="arr7-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr7-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+    <marker id="arr7-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b91c1c"/>
+    </marker>
+  </defs>
+  <style>
+    .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .title-main { font-size: 20px; font-weight: 700; fill: #1e293b; }
+    .subtitle { font-size: 12.5px; fill: #64748b; }
+    .zone-title { font-size: 13.5px; font-weight: 700; fill: #1e293b; }
+    .card-title { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+    .card-tech { font-size: 10.5px; font-weight: 600; fill: #475569; }
+    .card-body { font-size: 10.5px; fill: #334155; }
+    .badge-text { font-size: 10px; font-weight: 700; fill: #ffffff; letter-spacing: 0.4px; }
+    .pill-text { font-size: 9.5px; font-weight: 600; fill: #334155; }
+    .edge-label { font-size: 9.5px; font-weight: 600; fill: #334155; }
+  </style>
 
-              .z-sand { fill: #F5F2EB; stroke: #CEC5B4; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-indigo { fill: #EEF2F6; stroke: #94A8BC; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-clay { fill: #FEF3EB; stroke: #E5A073; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-perim { fill: #FEF2F2; stroke: #B91C1C; stroke-width: 2; stroke-dasharray: 7 4; }
-              .z-title { font-family: Georgia, 'Times New Roman', serif; font-size: 12.6px; font-weight: 700; fill: #2B3D4F; }
-              .z-title-r { font-family: Georgia, 'Times New Roman', serif; font-size: 12px; font-weight: 700; fill: #B91C1C; }
+  <!-- Canvas Background -->
+  <rect width="1600" height="1050" fill="#fbf9f5"/>
+  <rect width="1600" height="1050" fill="url(#dots7)"/>
 
-              .card { fill: #FFFFFF; stroke: #D6CFC2; stroke-width: 1.25; }
-              .card-indigo { fill: #FFFFFF; stroke: #2B3D4F; stroke-width: 1.6; }
-              .card-clay { fill: #FFFFFF; stroke: #D15400; stroke-width: 1.7; }
-              .card-teal { fill: #FFFFFF; stroke: #0F766E; stroke-width: 1.6; }
-              .card-crimson { fill: #FFFFFF; stroke: #B91C1C; stroke-width: 1.8; }
-              .card-sub { fill: #F5F2EB; stroke: #D6CFC2; stroke-width: 1; }
+  <!-- Header -->
+  <text x="36" y="42" class="font-sans title-main">Blueprint 7 — Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds</text>
+  <text x="36" y="62" class="font-sans subtitle">HTTP Content Negotiation • Strict F2/F3 Separation (C170) • owl:sameAs vs rdfs:seeAlso (C166) • Query-Free AI Share Pages • Sandboxed SPARQL 1.1</text>
+  <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
+  <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
+  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.0</text>
 
-              .b-indigo { fill: #2B3D4F; }
-              .b-clay { fill: #D15400; }
-              .b-teal { fill: #0F766E; }
-              .b-crimson { fill: #B91C1C; }
-              .b-txt { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.4px; font-weight: 700; fill: #FFFFFF; }
+  <!-- LEFT ZONE: CONSUMERS & ENTRY SURFACES -->
+  <rect x="36" y="84" width="380" height="886" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="52" y="96" width="84" height="18" rx="4" fill="#1e293b"/>
+  <text x="94" y="109" text-anchor="middle" class="font-sans badge-text">CONSUMERS</text>
+  <text x="144" y="109" class="font-sans zone-title">External &amp; Authenticated Clients</text>
 
-              .c-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12.2px; font-weight: 700; fill: #2B3D4F; }
-              .c-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.1px; font-weight: 400; fill: #475569; }
-              .c-mono { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 500; fill: #2B3D4F; }
-              .c-clay { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #D15400; }
-              .c-teal { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #0F766E; }
-              .c-crimson { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #B91C1C; }
+  <!-- Consumer 1 -->
+  <rect x="52" y="128" width="348" height="152" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow7)"/>
+  <rect x="66" y="139" width="30" height="18" rx="4" fill="#1e293b"/>
+  <text x="81" y="152" text-anchor="middle" class="font-sans badge-text">C1</text>
+  <text x="104" y="152" class="font-sans card-title">Search Engines &amp; Web Crawlers</text>
+  <text x="66" y="173" class="font-sans card-tech">GET /api/public/sitemap.xml &amp; /feed.xml</text>
+  <text x="66" y="191" class="font-sans card-body">• Embedded &lt;script type="application/ld+json"&gt;</text>
+  <text x="74" y="207" class="font-sans card-body">on /work/* &amp; /share/&lt;token&gt; SSR pages</text>
+  <text x="66" y="225" class="font-sans card-body">• robots.txt disallows /api/; WAF Skip rule</text>
+  <text x="74" y="241" class="font-sans card-body">bypasses Bot Fight / AI Crawl Control</text>
+  <text x="66" y="259" class="font-sans card-body">• Never exposes redacted physical_location</text>
 
-              .pill-i { fill: #EEF2F6; stroke: #CBD5E1; stroke-width: 1; }
-              .pill-i-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 600; fill: #2B3D4F; }
-              .pill-c { fill: #FEF3EB; stroke: #E5A073; stroke-width: 1; }
-              .pill-c-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #B84700; }
-              .pill-t { fill: #EDF7F5; stroke: #6BB4AA; stroke-width: 1; }
-              .pill-t-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #0F766E; }
-              .pill-r { fill: #FEF2F2; stroke: #FCA5A5; stroke-width: 1; }
-              .pill-r-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #B91C1C; }
+  <!-- Consumer 2 -->
+  <rect x="52" y="294" width="348" height="154" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow7)"/>
+  <rect x="66" y="305" width="30" height="18" rx="4" fill="#0f766e"/>
+  <text x="81" y="318" text-anchor="middle" class="font-sans badge-text">C2</text>
+  <text x="104" y="318" class="font-sans card-title">Linked Data Clients (RDFlib / MCP)</text>
+  <text x="66" y="339" class="font-sans card-tech">Accept: application/ld+json | text/turtle</text>
+  <text x="66" y="357" class="font-sans card-body">• /api/public/{works,expressions,manifestations,</text>
+  <text x="74" y="373" class="font-sans card-body">items,contributors}/&lt;id&gt;</text>
+  <text x="66" y="391" class="font-sans card-body">• /share/&lt;token&gt;/catalog.jsonld &amp; stream export</text>
+  <text x="74" y="407" class="font-sans card-body">/api/public/rdf/share/&lt;token&gt;?format=jsonld</text>
+  <text x="66" y="425" class="font-sans card-body">• 303 redirect to Next.js UI for text/html</text>
 
-              .e-i { fill: none; stroke: #2B3D4F; stroke-width: 1.85; stroke-linejoin: round; }
-              .e-t { fill: none; stroke: #0F766E; stroke-width: 1.85; stroke-linejoin: round; }
-              .e-c { fill: none; stroke: #D15400; stroke-width: 1.95; stroke-linejoin: round; }
-              .e-r { fill: none; stroke: #B91C1C; stroke-width: 2.1; stroke-linejoin: round; }
-              .mk-i { fill: #2B3D4F; }
-              .mk-t { fill: #0F766E; }
-              .mk-c { fill: #D15400; }
-              .mk-r { fill: #B91C1C; }
+  <!-- Consumer 3 -->
+  <rect x="52" y="462" width="348" height="154" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow7)"/>
+  <rect x="66" y="473" width="30" height="18" rx="4" fill="#c2410c"/>
+  <text x="81" y="486" text-anchor="middle" class="font-sans badge-text">C3</text>
+  <text x="104" y="486" class="font-sans card-title">Headerless Consumer AI Browsers</text>
+  <text x="66" y="507" class="font-sans card-tech">Gemini • ChatGPT • Claude Web Fetchers</text>
+  <text x="66" y="525" class="font-sans card-body">• Discovers &lt;nav aria-label="AI JSON-LD pages"&gt;</text>
+  <text x="66" y="543" class="font-sans card-body">• Fetches query-free GET /share/&lt;token&gt;/jsonld/1..N</text>
+  <text x="66" y="561" class="font-sans card-body">• 60 items/page in &lt;pre id="jsonld-payload"&gt;</text>
+  <text x="66" y="579" class="font-sans card-body">• Short context aliases (t, a, f, l, c, y, g); zero</text>
+  <text x="74" y="595" class="font-sans card-body">custom Accept headers or ? query strings</text>
 
-              .legend-bg { fill: #F5F2EB; stroke: #D6CFC2; stroke-width: 1.25; }
-              .legend-h { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; fill: #2B3D4F; }
-              .legend-t { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.8px; font-weight: 500; fill: #2B3D4F; }
-            </style>
-            <defs>
-              <pattern id="b7-dots" width="20" height="20" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1" fill="#E6E0D4"/>
-              </pattern>
-              <filter id="b7-sh" x="-6%" y="-6%" width="112%" height="118%">
-                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#2B3D4F" flood-opacity="0.08"/>
-              </filter>
-              <marker id="b7-mk-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-i"/></marker>
-              <marker id="b7-mk-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-t"/></marker>
-              <marker id="b7-mk-c" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-c"/></marker>
-              <marker id="b7-mk-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-r"/></marker>
-            </defs>
+  <!-- Consumer 4 -->
+  <rect x="52" y="630" width="348" height="136" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow7)"/>
+  <rect x="66" y="641" width="30" height="18" rx="4" fill="#1e293b"/>
+  <text x="81" y="654" text-anchor="middle" class="font-sans badge-text">C4</text>
+  <text x="104" y="654" class="font-sans card-title">User Sovereignty Export</text>
+  <text x="66" y="675" class="font-sans card-tech">GET /api/items/export?format=json-ld|turtle|nt</text>
+  <text x="66" y="693" class="font-sans card-body">• Chunked streaming (stream_with_context)</text>
+  <text x="66" y="711" class="font-sans card-body">• X-Accel-Buffering: no for Nginx pass-through</text>
+  <text x="66" y="729" class="font-sans card-body">• Exports complete personal WEMI catalog</text>
 
-            <!-- Background -->
-            <rect x="0" y="0" width="1440" height="940" class="bg"/>
-            <rect x="0" y="0" width="1440" height="940" fill="url(#b7-dots)"/>
+  <!-- Consumer 5 -->
+  <rect x="52" y="780" width="348" height="172" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow7)"/>
+  <rect x="66" y="791" width="30" height="18" rx="4" fill="#1e293b"/>
+  <text x="81" y="804" text-anchor="middle" class="font-sans badge-text">C5</text>
+  <text x="104" y="804" class="font-sans card-title">Authenticated SPARQL 1.1 Client</text>
+  <text x="66" y="825" class="font-sans card-tech">GET / POST /api/sparql (JWT or PAT iqo_*)</text>
+  <text x="66" y="843" class="font-sans card-body">• Interactive Web Console &amp; CLI scripts</text>
+  <text x="66" y="861" class="font-sans card-body">• Scoped to caller's private/friends/public graph</text>
+  <text x="66" y="879" class="font-sans card-body">• Uses frbrer:embodimentOf join between</text>
+  <text x="74" y="895" class="font-sans card-body">F2 Expression &amp; F3 Manifestation (C170)</text>
 
-            <!-- Header -->
-            <text x="36" y="36" class="hdr-title">07 · Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.3.0 — Content Negotiation, Schema.org/FRBRoo Triples, Query-Free AI Share Pages &amp; Hardened sparql-runner:5050</text>
-            <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
-            <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.3.0</text>
+  <!-- CENTER ZONE: RDF SERIALIZATION & PRIVACY GATE -->
+  <rect x="448" y="84" width="600" height="886" rx="14" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="464" y="96" width="88" height="18" rx="4" fill="#1e293b"/>
+  <text x="508" y="109" text-anchor="middle" class="font-sans badge-text">SERIALIZER</text>
+  <text x="560" y="109" class="font-sans zone-title">Flask RDF Serialization &amp; Privacy Pipeline</text>
 
-            <!-- ==================== COLUMN 1: Z1 CONSUMERS ==================== -->
-            <rect x="36" y="84" width="320" height="792" rx="14" class="z-sand"/>
-            <rect x="50" y="95" width="76" height="19" rx="5" class="b-indigo"/>
-            <text x="88" y="108" text-anchor="middle" class="b-txt">CONSUMERS</text>
-            <text x="134" y="109" class="z-title">Z1 Semantic Clients</text>
+  <!-- Layer 1: Canonical IRI Minting -->
+  <rect x="464" y="128" width="568" height="92" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="478" y="149" class="font-sans card-title">1. Canonical Dereferenceable IRI Minting</text>
+  <rect x="892" y="135" width="126" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="955" y="147" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">CORS: * • 303 HTML</text>
+  <text x="478" y="169" class="font-sans card-tech">{BASE_URL}/{works|expressions|manifestations|items|contributors}/{id}</text>
+  <text x="478" y="188" class="font-sans card-body">• Contributor IRIs prevent author BNode duplication &amp; cross-work collapse</text>
 
-            <!-- C1 -->
-            <g filter="url(#b7-sh)">
-              <rect x="50" y="124" width="292" height="132" rx="9" class="card"/>
-              <rect x="60" y="134" width="22" height="17" rx="4" class="b-indigo"/>
-              <text x="71" y="146" text-anchor="middle" class="b-txt">1</text>
-              <text x="90" y="147" class="c-title">Search Engines &amp; Crawlers</text>
-              <text x="60" y="169" class="c-mono">GET /api/public/sitemap.xml</text>
-              <text x="60" y="186" class="c-mono">GET /api/public/feed.xml</text>
-              <text x="60" y="203" class="c-mono">GET /work/*  •  /share/&lt;token&gt;</text>
-              <text x="60" y="226" class="c-body">Embedded JSON-LD &amp; RSS 2.0 discovery</text>
-              <text x="60" y="243" class="c-teal">Zero private physical_location exposure</text>
-            </g>
+  <!-- Layer 2: C170 Strict F2 vs F3 Separation -->
+  <rect x="464" y="232" width="568" height="146" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="478" y="253" class="font-sans card-title">2. Strict F2 Expression vs F3 Manifestation Separation</text>
+  <rect x="944" y="239" width="74" height="18" rx="4" fill="#c2410c"/>
+  <text x="981" y="251" text-anchor="middle" class="font-sans badge-text">C170 RDF</text>
+  <text x="478" y="273" class="font-sans card-tech">frbroo:F2_Expression &lt;- frbrer:embodimentOf -&gt; F3_Manifestation_Product_Type</text>
+  <rect x="478" y="285" width="540" height="78" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="490" y="303" class="font-sans card-body" font-weight="600" fill="#0f766e">• Strictly on F2 Expression: schema:inLanguage, sioc:topic, schema:MusicEvent</text>
+  <text x="490" y="321" class="font-sans card-body">• Strictly on F3 Manifestation: carrier format (vcd, cd_dvd_combo), ISBN/EAN, publisher</text>
+  <text x="490" y="339" class="font-sans card-body">• SPARQL queries join Expression &amp; Manifestation via frbrer:embodimentOf</text>
 
-            <!-- C2 -->
-            <g filter="url(#b7-sh)">
-              <rect x="50" y="270" width="292" height="136" rx="9" class="card-teal"/>
-              <rect x="60" y="280" width="22" height="17" rx="4" class="b-teal"/>
-              <text x="71" y="292" text-anchor="middle" class="b-txt">2</text>
-              <text x="90" y="293" class="c-title">Linked Data (CLI/RDFlib/MCP)</text>
-              <text x="60" y="315" class="c-teal">Accept: application/ld+json</text>
-              <text x="60" y="331" class="c-teal">        text/turtle | nt | rdf+xml</text>
-              <text x="60" y="352" class="c-mono">/api/public/{works,items,...}/&lt;id&gt;</text>
-              <text x="60" y="369" class="c-mono">/share/&lt;token&gt;/catalog.jsonld</text>
-              <text x="60" y="391" class="c-body">Dereferences canonical FRBR IRIs</text>
-            </g>
+  <!-- Layer 3: Schema.org & Domain Vocabularies -->
+  <rect x="464" y="390" width="568" height="122" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="478" y="411" class="font-sans card-title">3. Multi-Domain Vocabulary &amp; Derivative Mapping</text>
+  <rect x="916" y="397" width="102" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="967" y="409" text-anchor="middle" class="font-sans pill-text" fill="#0f766e">OWL + SHACL</text>
+  <text x="478" y="431" class="font-sans card-tech">Schema.org • FRBRoo • CIDOC-CRM • SIOC • Dublin Core</text>
+  <text x="478" y="449" class="font-sans card-body">• Book, Audiobook, MusicAlbum, MusicRelease, Movie (vcd, cd_dvd_combo), Game</text>
+  <text x="478" y="467" class="font-sans card-body">• Periodical / PublicationIssue, WorkRelation (frbroo:R2_is_derivative_of /</text>
+  <text x="486" y="483" class="font-sans card-body">schema:isBasedOn), reified iqoqo:ContainerAggregation &amp; iqoqo:ImageScan</text>
 
-            <!-- C3 -->
-            <g filter="url(#b7-sh)">
-              <rect x="50" y="420" width="292" height="136" rx="9" class="card-clay"/>
-              <rect x="60" y="430" width="22" height="17" rx="4" class="b-clay"/>
-              <text x="71" y="442" text-anchor="middle" class="b-txt">3</text>
-              <text x="90" y="443" class="c-title">Headerless AI Browsers</text>
-              <text x="60" y="465" class="c-body">Gemini App, ChatGPT Web, Claude Web</text>
-              <text x="60" y="485" class="c-clay">Uses docs/gems/* skill templates</text>
-              <text x="60" y="505" class="c-mono">Zero custom Accept headers</text>
-              <text x="60" y="523" class="c-mono">Zero ? query parameters needed</text>
-              <text x="60" y="543" class="c-body">Reads paginated JSON-LD mini-pages</text>
-            </g>
+  <!-- Layer 4: C166 LOD Triple Split -->
+  <rect x="464" y="524" width="568" height="118" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="478" y="545" class="font-sans card-title">4. C166 4-Tier SemanticLink Triple Split</text>
+  <rect x="910" y="531" width="108" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="964" y="543" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">C166 Triple Split</text>
+  <text x="478" y="565" class="font-sans card-tech">Applies to Work, Expression, Manifestation &amp; Contributor (status=accepted)</text>
+  <text x="478" y="585" class="font-sans card-body">• Formal Authorities (Wikidata, VIAF, DBpedia, etc.) -&gt; owl:sameAs + schema:sameAs</text>
+  <text x="478" y="605" class="font-sans card-body">• Simple URL (custom_url) -&gt; rdfs:seeAlso + schema:sameAs (NEVER owl:sameAs)</text>
 
-            <!-- C4 -->
-            <g filter="url(#b7-sh)">
-              <rect x="50" y="570" width="292" height="132" rx="9" class="card"/>
-              <rect x="60" y="580" width="22" height="17" rx="4" class="b-indigo"/>
-              <text x="71" y="592" text-anchor="middle" class="b-txt">4</text>
-              <text x="90" y="593" class="c-title">Authenticated Owner</text>
-              <text x="60" y="616" class="c-mono">GET /api/items/export</text>
-              <text x="60" y="633" class="c-mono">  ?format=json-ld|turtle|nt|json</text>
-              <text x="60" y="658" class="c-body">Data Sovereignty — full personal</text>
-              <text x="60" y="674" class="c-body">WEMI library streaming export</text>
-            </g>
+  <!-- Layer 5: Visibility & Location Privacy Gate -->
+  <rect x="464" y="654" width="568" height="112" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="478" y="675" class="font-sans card-title">5. Visibility Scope &amp; Owner-Gated Location Redaction</text>
+  <text x="478" y="695" class="font-sans card-tech">SharedCollection.visibility_scope &amp; FederationConsent Gate</text>
+  <text x="478" y="715" class="font-sans card-body">• iqoqo:physicalLocation / schema:location emitted ONLY to authorized owner</text>
+  <text x="486" y="731" class="font-sans card-body">under enrichment_profile="full" (never exposed to public crawlers or shares)</text>
 
-            <!-- C5 -->
-            <g filter="url(#b7-sh)">
-              <rect x="50" y="716" width="292" height="146" rx="9" class="card-indigo"/>
-              <rect x="60" y="726" width="22" height="17" rx="4" class="b-indigo"/>
-              <text x="71" y="738" text-anchor="middle" class="b-txt">5</text>
-              <text x="90" y="739" class="c-title">Authenticated SPARQL 1.1</text>
-              <text x="60" y="762" class="c-mono">GET / POST /api/sparql</text>
-              <text x="60" y="782" class="c-clay">JWT / PAT + read:metadata</text>
-              <text x="60" y="802" class="c-mono">Rate Limit: 10 req/min</text>
-              <text x="60" y="822" class="c-body">SELECT/ASK → JSON/XML/CSV</text>
-              <text x="60" y="839" class="c-body">CONSTRUCT/DESCRIBE → Turtle</text>
-            </g>
+  <!-- Layer 6: Bounded Snapshot Builder -->
+  <rect x="464" y="778" width="568" height="174" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow7)"/>
+  <rect x="478" y="789" width="68" height="18" rx="4" fill="#1e293b"/>
+  <text x="512" y="802" text-anchor="middle" class="font-sans badge-text">SNAPSHOT</text>
+  <text x="554" y="802" class="font-sans card-title">6. Caller-Scoped RDF Snapshot &amp; HMAC Signer</text>
+  <text x="478" y="823" class="font-sans card-tech">App Core (web) -&gt; Isolated Runner Boundary</text>
+  <text x="478" y="841" class="font-sans card-body">• Materializes caller-visible graph (&lt;= 5,000 items / 100,000 triples ceiling)</text>
+  <text x="478" y="859" class="font-sans card-body">• Signs JSON envelope with HMAC-SHA256 (SPARQL_SERVICE_SECRET)</text>
+  <rect x="478" y="876" width="540" height="58" rx="6" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="490" y="895" class="font-sans card-body" font-weight="600" fill="#991b1b">• Attaches monotonic timestamp, one-time replay nonce, and deadline</text>
+  <text x="490" y="913" class="font-sans card-body" fill="#7f1d1d">• Zero direct PostgreSQL or Valkey credentials passed to sparql-runner</text>
 
-            <!-- ==================== COLUMN 2: NEGOTIATION & RDF PIPELINE ==================== -->
-            <rect x="384" y="84" width="572" height="792" rx="14" class="z-indigo"/>
-            <rect x="398" y="95" width="76" height="19" rx="5" class="b-indigo"/>
-            <text x="436" y="108" text-anchor="middle" class="b-txt">PIPELINE</text>
-            <text x="482" y="109" class="z-title">Edge, Content Negotiation &amp; RDF Serialization</text>
+  <!-- RIGHT ZONE: ISOLATED SPARQL EXECUTION BOUNDARY -->
+  <rect x="1096" y="84" width="468" height="886" rx="14" fill="#fcf3ec" stroke="#e5a97e" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="1112" y="96" width="84" height="18" rx="4" fill="#b91c1c"/>
+  <text x="1154" y="109" text-anchor="middle" class="font-sans badge-text">ISOLATED</text>
+  <text x="1204" y="109" class="font-sans zone-title">Sandboxed SPARQL Execution</text>
 
-            <!-- Top Edge Guard -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="122" width="544" height="74" rx="8" class="card-clay"/>
-              <text x="410" y="141" class="c-title">Cloudflare WAF Skip + robots.txt</text>
-              <rect x="810" y="129" width="122" height="17" rx="4" class="pill-c"/>
-              <text x="871" y="141" text-anchor="middle" class="pill-c-t">Bot Fight Skipped</text>
-              <text x="410" y="161" class="c-mono">robots.txt: /api/ disallowed • WAF Skip on public semantic routes</text>
-              <text x="410" y="179" class="c-crimson">Public crawlers never see redacted physical_location</text>
-            </g>
+  <!-- Top Card: Zero-Secret Guarantee -->
+  <rect x="1112" y="128" width="436" height="114" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow7)"/>
+  <text x="1126" y="149" class="font-sans card-title">Air-Gapped Container Contract</text>
+  <text x="1126" y="167" class="font-sans card-body">• Internal network only: http://sparql-runner:5050/execute</text>
+  <text x="1126" y="185" class="font-sans card-body">• No DATABASE_URL, no REDIS_URL, no SECRET_KEY</text>
+  <rect x="1126" y="200" width="408" height="30" rx="5" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="1136" y="219" class="font-sans card-tech">Even a 0-day RDFLib parser exploit cannot read other tenants</text>
 
-            <!-- Card 1: Schema.org & FRBRoo Serialization (v1.2.0) -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="208" width="544" height="128" rx="9" class="card-teal"/>
-              <text x="410" y="228" class="c-title">Schema.org &amp; FRBRoo Serialization</text>
-              <rect x="870" y="216" width="62" height="17" rx="4" class="b-clay"/>
-              <text x="901" y="228" text-anchor="middle" class="b-txt">v1.2.0</text>
-              <text x="410" y="249" class="c-body">Book, Audiobook, MusicAlbum/Release, Movie (vcd), hybrid cd_dvd_combo,</text>
-              <text x="410" y="264" class="c-body">Game, Product, MusicEvent, Periodical, PublicationIssue</text>
-              <rect x="410" y="274" width="520" height="50" rx="6" class="pill-t"/>
-              <text x="420" y="291" class="c-teal">+ frbroo:R2_is_derivative_of / schema:isBasedOn (WorkRelation)</text>
-              <text x="420" y="309" class="c-crimson">iqoqo:physicalLocation / schema:location ONLY to owner (enrichment_profile="full")</text>
-            </g>
+  <!-- Red Dashed Security Sandbox Box -->
+  <rect x="1112" y="256" width="436" height="696" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.6" stroke-dasharray="5 3"/>
+  <rect x="1126" y="268" width="166" height="18" rx="4" fill="#b91c1c"/>
+  <text x="1209" y="281" text-anchor="middle" class="font-sans badge-text">SECURITY BOUNDARY</text>
 
-            <!-- Card 2: Public Linked Data & Content Negotiation -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="348" width="544" height="118" rx="9" class="card-indigo"/>
-              <text x="410" y="368" class="c-title">Public Linked Data &amp; Content Negotiation</text>
-              <rect x="858" y="356" width="74" height="17" rx="4" class="pill-t"/>
-              <text x="895" y="368" text-anchor="middle" class="pill-t-t">CORS: *</text>
-              <text x="410" y="389" class="c-mono">/api/public/{works,expressions,manifestations,items}/&lt;id&gt;</text>
-              <text x="410" y="405" class="c-mono">/share/&lt;token&gt; • /catalog.jsonld • /api/public/rdf/share/&lt;token&gt;?limit=2000</text>
-              <text x="410" y="425" class="c-body">• HTTP 303 redirect to Next.js UI on Accept: text/html</text>
-              <text x="410" y="443" class="c-teal">• Enforces item visibility &amp; SharedCollection.visibility_scope</text>
-            </g>
+  <!-- Sandbox Inner Card 1: sparql-runner -->
+  <rect x="1126" y="298" width="408" height="314" rx="8" fill="#ffffff" stroke="#b91c1c" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="1140" y="319" class="font-sans card-title">sparql-runner (:5050/execute)</text>
+  <rect x="1420" y="305" width="102" height="18" rx="4" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1471" y="317" text-anchor="middle" class="font-sans pill-text" fill="#991b1b">UID 10002</text>
 
-            <!-- Card 3: Query-Free AI Share Mini-Pages -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="478" width="544" height="106" rx="9" class="card-clay"/>
-              <text x="410" y="498" class="c-title">Query-Free AI Share Mini-Pages</text>
-              <rect x="832" y="486" width="100" height="17" rx="4" class="pill-c"/>
-              <text x="882" y="498" text-anchor="middle" class="pill-c-t">60 items / page</text>
-              <text x="410" y="519" class="c-mono">/share/&lt;token&gt; → &lt;nav aria-label="AI JSON-LD pages"&gt;</text>
-              <text x="410" y="536" class="c-clay">→ GET /share/&lt;token&gt;/jsonld/1..N</text>
-              <text x="410" y="555" class="c-body">Embeds compact JSON-LD in &lt;pre id="jsonld-payload"&gt;</text>
-              <text x="410" y="571" class="c-mono">Short context aliases: t, a, f, l, c, y, g</text>
-            </g>
+  <!-- 6 Hardening Badges -->
+  <rect x="1140" y="336" width="122" height="20" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="1201" y="349" text-anchor="middle" class="font-sans pill-text">read_only rootfs</text>
 
-            <!-- Card 4: Streaming Export -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="596" width="544" height="92" rx="9" class="card-teal"/>
-              <text x="410" y="616" class="c-title">Data Sovereignty Streaming Export</text>
-              <text x="410" y="637" class="c-mono">ExportService.stream_user_collection()  •  stream_with_context</text>
-              <text x="410" y="655" class="c-teal">Header: X-Accel-Buffering: no (unbuffered chunked Nginx stream)</text>
-              <text x="410" y="673" class="c-body">Exports 10,000+ item collections without worker memory pressure</text>
-            </g>
+  <rect x="1268" y="336" width="122" height="20" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="1329" y="349" text-anchor="middle" class="font-sans pill-text">cap_drop: ALL</text>
 
-            <!-- Card 5: Web API SPARQL PEP -->
-            <g filter="url(#b7-sh)">
-              <rect x="398" y="700" width="544" height="162" rx="9" class="card-indigo"/>
-              <rect x="410" y="710" width="38" height="17" rx="4" class="b-indigo"/>
-              <text x="429" y="722" text-anchor="middle" class="b-txt">PEP</text>
-              <text x="456" y="723" class="c-title">Web API SPARQL Policy Enforcement Point</text>
-              <text x="410" y="745" class="c-body">1. Validates JWT/PAT &amp; read:metadata permission</text>
-              <text x="410" y="763" class="c-mono">2. Builds caller-scoped RDF snapshot (&lt;= 5,000 items / 100k triples)</text>
-              <text x="410" y="781" class="c-crimson">3. ZERO credentials, JWTs, or DB URLs forwarded downstream</text>
-              <rect x="410" y="794" width="520" height="54" rx="7" class="pill-r"/>
-              <text x="420" y="812" class="c-crimson">Signs HMAC-SHA256 Scope Envelope (SPARQL_SERVICE_SECRET)</text>
-              <text x="420" y="830" class="c-mono">Includes: tenant_id, query_digest, snapshot_digest, nonce, deadline</text>
-            </g>
+  <rect x="1396" y="336" width="126" height="20" rx="4" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1459" y="349" text-anchor="middle" class="font-sans pill-text" fill="#991b1b">/tmp 64M noexec</text>
 
-            <!-- ==================== COLUMN 3: ISOLATED SECURITY PERIMETER ==================== -->
-            <rect x="984" y="84" width="420" height="792" rx="14" class="z-clay"/>
-            <rect x="998" y="95" width="74" height="19" rx="5" class="b-crimson"/>
-            <text x="1035" y="108" text-anchor="middle" class="b-txt">ISOLATED</text>
-            <text x="1080" y="109" class="z-title">IRI Minting &amp; SPARQL</text>
+  <rect x="1140" y="362" width="122" height="20" rx="4" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1201" y="375" text-anchor="middle" class="font-sans pill-text" fill="#991b1b">no-new-privileges</text>
 
-            <!-- Top Info Box: IRI Minting & Namespaces -->
-            <g filter="url(#b7-sh)">
-              <rect x="998" y="122" width="392" height="114" rx="9" class="card"/>
-              <text x="1010" y="142" class="c-title">IRI Minting &amp; Namespaces</text>
-              <text x="1010" y="164" class="c-mono">{BASE_URL}/{works,expressions,</text>
-              <text x="1010" y="179" class="c-mono">            manifestations,items}/{id}</text>
-              <rect x="1010" y="192" width="368" height="32" rx="6" class="pill-i"/>
-              <text x="1194" y="212" text-anchor="middle" class="pill-i-t">frbr • frbroo • schema • dc • iqoqo</text>
-            </g>
+  <rect x="1268" y="362" width="122" height="20" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="1329" y="375" text-anchor="middle" class="font-sans pill-text">1.0 CPU / 512m</text>
 
-            <!-- Crimson Dashed Security Perimeter -->
-            <rect x="998" y="250" width="392" height="612" rx="12" class="z-perim"/>
-            <rect x="1012" y="262" width="154" height="19" rx="5" class="b-crimson"/>
-            <text x="1089" y="275" text-anchor="middle" class="b-txt">SECURITY PERIMETER</text>
-            <text x="1174" y="276" class="z-title-r">Internal Network Only</text>
+  <rect x="1396" y="362" width="126" height="20" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="1459" y="375" text-anchor="middle" class="font-sans pill-text">pids_limit: 64</text>
 
-            <!-- Node 1: sparql-runner:5050 -->
-            <g filter="url(#b7-sh)">
-              <rect x="1012" y="294" width="364" height="278" rx="9" class="card-crimson"/>
-              <text x="1024" y="315" class="c-title">sparql-runner:5050</text>
-              <rect x="1258" y="302" width="106" height="17" rx="4" class="pill-r"/>
-              <text x="1311" y="314" text-anchor="middle" class="pill-r-t">POST /execute</text>
-              <text x="1024" y="334" class="c-mono">Probes: /healthz • /readyz • /metrics</text>
+  <rect x="1140" y="394" width="382" height="202" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="1152" y="414" class="font-sans card-title" font-size="11">Admission &amp; Static AST Guard</text>
+  <text x="1152" y="434" class="font-sans card-body" font-size="10">1. Verifies HMAC-SHA256 signature &amp; deadline</text>
+  <text x="1152" y="452" class="font-sans card-body" font-size="10">2. Checks bounded TTL replay nonce cache</text>
+  <text x="1152" y="470" class="font-sans card-body" font-size="10">3. Enforces max concurrency (4) &amp; queue depth (16)</text>
+  <text x="1152" y="488" class="font-sans card-body" font-size="10">4. Rejects SPARQL Update keywords (INSERT, DELETE,</text>
+  <text x="1162" y="504" class="font-sans card-body" font-size="10">UPDATE, LOAD, CLEAR, DROP, CREATE, COPY, MOVE)</text>
+  <text x="1152" y="522" class="font-sans card-body" font-size="10">5. Parses caller RDF snapshot into ephemeral memory</text>
+  <text x="1152" y="540" class="font-sans card-body" font-size="10">6. Supports SELECT, ASK, CONSTRUCT, DESCRIBE</text>
 
-              <!-- 6 Hardening Badges (2x3 Grid) -->
-              <rect x="1024" y="346" width="110" height="20" rx="4" class="pill-i"/>
-              <text x="1079" y="359" text-anchor="middle" class="pill-i-t">UID 10002</text>
-              <rect x="1140" y="346" width="110" height="20" rx="4" class="pill-i"/>
-              <text x="1195" y="359" text-anchor="middle" class="pill-i-t">read_only rootfs</text>
-              <rect x="1256" y="346" width="108" height="20" rx="4" class="pill-r"/>
-              <text x="1310" y="359" text-anchor="middle" class="pill-r-t">cap_drop: ALL</text>
+  <!-- Sandbox Inner Card 2: Killable Forked Child -->
+  <rect x="1126" y="652" width="408" height="284" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow7)"/>
+  <text x="1140" y="673" class="font-sans card-title">Killable Forked Worker Child Process</text>
+  <rect x="1420" y="659" width="102" height="18" rx="4" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1471" y="671" text-anchor="middle" class="font-sans pill-text" fill="#991b1b">OS rlimit</text>
+  <text x="1140" y="693" class="font-sans card-tech">Hard Kernel Enforcement Against ReDoS / Cartesian Joins</text>
+  <text x="1140" y="713" class="font-sans card-body">• RLIMIT_CPU &amp; wall-clock timeout: 15 seconds</text>
+  <text x="1140" y="731" class="font-sans card-body">• RLIMIT_AS virtual memory ceiling: 512 MB</text>
+  <text x="1140" y="749" class="font-sans card-body">• Parent sends SIGKILL immediately on timeout</text>
+  <text x="1140" y="767" class="font-sans card-body">• Result rows &amp; payload capped before JSON return</text>
 
-              <rect x="1024" y="372" width="110" height="20" rx="4" class="pill-r"/>
-              <text x="1079" y="385" text-anchor="middle" class="pill-r-t">no-new-privs</text>
-              <rect x="1140" y="372" width="110" height="20" rx="4" class="pill-i"/>
-              <text x="1195" y="385" text-anchor="middle" class="pill-i-t">1CPU/512M/64P</text>
-              <rect x="1256" y="372" width="108" height="20" rx="4" class="pill-i"/>
-              <text x="1310" y="385" text-anchor="middle" class="pill-i-t">tmpfs 64M noexec</text>
+  <rect x="1140" y="790" width="382" height="128" rx="6" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="1152" y="810" class="font-sans card-title" font-size="11" fill="#0f766e">Deterministic Result Serialization</text>
+  <text x="1152" y="830" class="font-sans card-body" font-size="10">• Returns SPARQL 1.1 JSON Results (head/results/boolean)</text>
+  <text x="1152" y="848" class="font-sans card-body" font-size="10">  or Turtle/JSON-LD graph for CONSTRUCT / DESCRIBE</text>
+  <text x="1152" y="866" class="font-sans card-body" font-size="10">• Ephemeral child exits cleanly; zero state persists</text>
+  <text x="1152" y="884" class="font-sans card-body" font-size="10">• Emits OTLP span to iqoqo-sparql-service</text>
 
-              <!-- Validation Gate Box -->
-              <rect x="1024" y="404" width="340" height="154" rx="7" class="card-sub"/>
-              <text x="1034" y="423" class="c-crimson">Fail-Closed Validation Gate:</text>
-              <text x="1034" y="443" class="c-body">• Verifies HMAC-SHA256 signature &amp; expiry</text>
-              <text x="1034" y="462" class="c-body">• In-memory TTL nonce replay cache (403)</text>
-              <text x="1034" y="481" class="c-crimson">• Rejects INSERT / DELETE / UPDATE → 400</text>
-              <text x="1034" y="500" class="c-mono">• Concurrency: 4  |  Max Queue: 16 (503)</text>
-              <text x="1034" y="519" class="c-body">• Caps: 10KB query • 10MB snapshot</text>
-              <text x="1034" y="542" class="c-teal">Zero DB access; scoped RDF in memory only</text>
-            </g>
+  <!-- DIRECTED EDGES -->
+  <path d="M 400 186 L 462 186" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr7-navy)"/>
+  <path d="M 400 370 L 462 370" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr7-teal)"/>
+  <path d="M 400 538 L 462 538" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr7-orange)"/>
+  <path d="M 400 698 L 462 698" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr7-teal)"/>
+  <path d="M 400 866 L 462 866" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr7-navy)"/>
 
-            <!-- Node 2: Killable Child Process -->
-            <g filter="url(#b7-sh)">
-              <rect x="1012" y="628" width="364" height="218" rx="9" class="card-clay"/>
-              <text x="1024" y="650" class="c-title">Killable Child Process</text>
-              <rect x="1276" y="637" width="88" height="17" rx="4" class="pill-r"/>
-              <text x="1320" y="649" text-anchor="middle" class="pill-r-t">Linux rlimit</text>
-              <text x="1024" y="674" class="c-body">• Dedicated forked RDFLib worker per query</text>
-              <text x="1024" y="694" class="c-crimson">• 15s hard timeout → HTTP 504 Gateway Timeout</text>
-              <text x="1024" y="714" class="c-mono">• 512MB address space ceiling (RLIMIT_AS)</text>
-              <text x="1024" y="734" class="c-crimson">• SIGTERM / SIGKILL orphan-free cleanup</text>
-              <text x="1024" y="754" class="c-mono">• Result caps: 1,000 rows | 50k triples | 10MB</text>
+  <!-- Snapshot -> Isolated Runner -->
+  <path d="M 1032 866 L 1072 866 L 1072 456 L 1124 456" fill="none" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#arr7-red)"/>
+  <rect x="1038" y="644" width="68" height="24" rx="4" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="1072" y="659" text-anchor="middle" class="font-sans edge-label" fill="#991b1b">HMAC IPC</text>
 
-              <rect x="1024" y="772" width="340" height="58" rx="7" class="pill-t"/>
-              <text x="1034" y="790" class="c-teal">ADR: Custom Runner vs Apache Fuseki</text>
-              <text x="1034" y="807" class="c-body">Lean ~60MB idle RAM + dynamic per-caller</text>
-              <text x="1034" y="821" class="c-body">privacy scoping without JVM overhead</text>
-            </g>
+  <!-- Runner -> Child Process -->
+  <path d="M 1330 612 L 1330 650" fill="none" stroke="#b91c1c" stroke-width="1.6" marker-end="url(#arr7-red)"/>
+  <rect x="1256" y="622" width="148" height="18" rx="4" fill="#fef2f2" stroke="#fca5a5"/>
+  <text x="1330" y="634" text-anchor="middle" class="font-sans edge-label" fill="#991b1b">fork() + setrlimit()</text>
 
-            <!-- ==================== DIRECTED EDGES ==================== -->
-            <path d="M 342 162 L 396 162" class="e-i" marker-end="url(#b7-mk-i)"/>
-            <path d="M 342 384 L 396 384" class="e-t" marker-end="url(#b7-mk-t)"/>
-            <path d="M 342 522 L 396 522" class="e-c" marker-end="url(#b7-mk-c)"/>
-            <path d="M 342 642 L 396 642" class="e-t" marker-end="url(#b7-mk-t)"/>
-            <path d="M 342 786 L 396 786" class="e-i" marker-end="url(#b7-mk-i)"/>
+  <!-- LEGEND FOOTER -->
+  <rect x="36" y="990" width="1528" height="44" rx="10" fill="#f3efe6" stroke="#d6cfc2"/>
+  <line x1="120" y1="1012" x2="166" y2="1012" stroke="#1e293b" stroke-width="2" marker-end="url(#arr7-navy)"/>
+  <text x="178" y="1016" class="font-sans edge-label">HTML SSR JSON-LD &amp; Authenticated SPARQL Request</text>
 
-            <!-- PEP -> sparql-runner (HMAC-SHA256) -->
-            <path d="M 942 780 L 970 780 L 970 434 L 1010 434" class="e-r" marker-end="url(#b7-mk-r)"/>
-            <rect x="944" y="576" width="52" height="30" rx="4" class="pill-r"/>
-            <text x="970" y="589" text-anchor="middle" class="pill-r-t">HMAC</text>
-            <text x="970" y="601" text-anchor="middle" class="pill-r-t">SHA256</text>
+  <line x1="500" y1="1012" x2="546" y2="1012" stroke="#0f766e" stroke-width="2" marker-end="url(#arr7-teal)"/>
+  <text x="558" y="1016" class="font-sans edge-label">Content-Negotiated RDF &amp; Streaming Export</text>
 
-            <!-- sparql-runner -> Killable Child (One-way IPC Pipe) -->
-            <path d="M 1194 572 L 1194 626" class="e-r" marker-end="url(#b7-mk-r)"/>
-            <rect x="1126" y="588" width="136" height="20" rx="5" class="pill-r"/>
-            <text x="1194" y="601" text-anchor="middle" class="pill-r-t">One-way IPC Pipe</text>
+  <line x1="860" y1="1012" x2="906" y2="1012" stroke="#c2410c" stroke-width="2" marker-end="url(#arr7-orange)"/>
+  <text x="918" y="1016" class="font-sans edge-label">Query-Free AI Share Feed (/share/&lt;token&gt;/jsonld/N)</text>
 
-            <!-- Legend Bar -->
-            <rect x="36" y="890" width="1368" height="36" rx="9" class="legend-bg"/>
-            <text x="52" y="912" class="legend-h">LEGEND:</text>
-            <line x1="126" y1="908" x2="168" y2="908" class="e-i" marker-end="url(#b7-mk-i)"/>
-            <text x="178" y="912" class="legend-t">Crawler / Auth SPARQL</text>
-            <line x1="354" y1="908" x2="396" y2="908" class="e-t" marker-end="url(#b7-mk-t)"/>
-            <text x="406" y="912" class="legend-t">RDF Negotiation / Export</text>
-            <line x1="596" y1="908" x2="638" y2="908" class="e-c" marker-end="url(#b7-mk-c)"/>
-            <text x="648" y="912" class="legend-t">Query-Free AI Share Pages</text>
-            <line x1="850" y1="908" x2="892" y2="908" class="e-r" marker-end="url(#b7-mk-r)"/>
-            <text x="902" y="912" class="legend-t">HMAC Envelope / Killable IPC</text>
-            <rect x="1116" y="899" width="16" height="16" rx="4" class="b-crimson"/>
-            <text x="1140" y="912" class="legend-t">Hardened Perimeter</text>
-          </svg>
+  <line x1="1240" y1="1012" x2="1286" y2="1012" stroke="#b91c1c" stroke-width="2" marker-end="url(#arr7-red)"/>
+  <text x="1298" y="1016" class="font-sans edge-label">HMAC-Signed Sandboxed IPC &amp; Process Fork</text>
+</svg>
