@@ -601,7 +601,12 @@
       "wrongItemEnterManually": "Wrong item? Enter Manually",
       "addedToShelf": "\"{title}\" added to your library!",
       "addedToWishlist": "\"{title}\" added to your Wishlist!",
-      "addedToCatalog": "\"{title}\" added to Catalog!"
+      "addedToCatalog": "\"{title}\" added to Catalog!",
+      "duplicateManifestationWarning": "You already own this exact edition.",
+      "duplicateWorkWarning": "You already own another edition of this work.",
+      "openExistingItem": "Open existing item",
+      "addAnotherCopy": "Add another copy",
+      "skipDuplicate": "Skip"
     },
     "cameraCapture": {
       "snapCover": "Snap Cover",
@@ -682,7 +687,10 @@
       "recentScans": "Recent scans ({count})",
       "clearQueue": "Clear queue",
       "itemAddedToast": "Added \"{title}\" to collection",
-      "duplicateCooldown": "Barcode scanned recently, cooldown active"
+      "duplicateCooldown": "Barcode scanned recently, cooldown active",
+      "duplicateFoundTitle": "Duplicate copy detected",
+      "openExisting": "Open existing",
+      "addCopyAnyway": "Add copy anyway"
     },
     "unifiedLookup": {
       "placeholder": "Quick search title, code or barcode...",

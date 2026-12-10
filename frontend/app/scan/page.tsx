@@ -36,7 +36,7 @@ import { useAddManualItem, queryKeys, useAppConfig } from "@/lib/api/hooks";
 import { COVER_JPEG_QUALITY, COVER_MAX_DIMENSION, resizeImageFile } from "@/lib/image-resize";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Search, Loader2, Radio, Library, BookmarkCheck } from "lucide-react";
+import { Search, Loader2, Radio, Library, BookmarkCheck, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useBatchMode, BatchScanToggle } from "@/components/scanner/batch-scan-toggle";
@@ -111,6 +111,19 @@ export default function ScanPage() {
   const [snappedCover, setSnappedCover] = useState<File | null>(null);
   const [hasTorch, setHasTorch] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [pendingBatchDuplicate, setPendingBatchDuplicate] = useState<{
+    canonicalId: string;
+    meta: IsbnMeta;
+    matchLevel: "manifestation" | "work";
+    existingItems: Array<{
+      id: number;
+      manifestation_id: number;
+      title?: string | null;
+      format?: string | null;
+      physical_location?: string | null;
+    }>;
+  } | null>(null);
+  const [confirmingBatchDuplicate, setConfirmingBatchDuplicate] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [autoStart, setAutoStart] = useState(false);
 
@@ -215,7 +228,11 @@ export default function ScanPage() {
 
       // Continuous batch mode handling: auto-adds item, toasts, and keeps scanner active
       if (isBatchMode) {
-        if (inFlightBarcodesRef.current.has(canonicalId) || isCooldownActive(canonicalId)) {
+        if (
+          inFlightBarcodesRef.current.has(canonicalId) ||
+          isCooldownActive(canonicalId) ||
+          pendingBatchDuplicate?.canonicalId === canonicalId
+        ) {
           return;
         }
         inFlightBarcodesRef.current.add(canonicalId);
@@ -272,6 +289,30 @@ export default function ScanPage() {
           return;
         } catch (err) {
           await triggerErrorHaptic();
+          if (axios.isAxiosError(err) && err.response?.status === 409) {
+            const errPayload = err.response.data?.data as
+              | {
+                  status?: string;
+                  match_level?: "manifestation" | "work";
+                  existing_items?: Array<{
+                    id: number;
+                    manifestation_id: number;
+                    title?: string | null;
+                    format?: string | null;
+                    physical_location?: string | null;
+                  }>;
+                }
+              | undefined;
+            if (errPayload?.status === "duplicate_item_confirmation_required") {
+              setPendingBatchDuplicate({
+                canonicalId,
+                meta,
+                matchLevel: errPayload.match_level === "work" ? "work" : "manifestation",
+                existingItems: errPayload.existing_items ?? [],
+              });
+              return;
+            }
+          }
           toast.error((err as Error).message || "Failed to add item in batch mode");
           return;
         } finally {
@@ -287,8 +328,46 @@ export default function ScanPage() {
         setResult({ isbn: canonicalId, meta });
       }
     },
-    [isBatchMode, isCooldownActive, policy, activeFormat, recordScan, queryClient, t]
+    [isBatchMode, isCooldownActive, pendingBatchDuplicate, policy, activeFormat, recordScan, queryClient, t]
   );
+
+  const handleConfirmBatchDuplicate = useCallback(async () => {
+    if (!pendingBatchDuplicate || confirmingBatchDuplicate) return;
+    setConfirmingBatchDuplicate(true);
+    try {
+      const { canonicalId, meta } = pendingBatchDuplicate;
+      const payloadCollectionStatus = policy === "wishlist" ? "wish_list" : "available";
+      const res = await apiClient.post<
+        ApiResponse<{ item_id?: number | null; intent_id?: number; manifestation_id: number; action?: string }>
+      >("/scan", {
+        barcode: canonicalId,
+        manifestation_id: meta.manifestation_id,
+        format: mapFormatToApi(activeFormat),
+        collection_status: payloadCollectionStatus,
+        policy,
+        meta: meta.data_source ? meta : undefined,
+        confirm_duplicate: true,
+      });
+      if (!res.data?.success) {
+        throw new Error((res.data as unknown as { error?: string })?.error || "Failed to add duplicate copy");
+      }
+      const itemTitle = meta.title || meta.Title || "Scanned item";
+      recordScan(canonicalId, {
+        id: res.data?.data?.item_id || undefined,
+        title: itemTitle,
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.items() });
+      queryClient.invalidateQueries({ queryKey: ["manifestations"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats() });
+      toast.success(t("batchMode.itemAddedToast", { title: itemTitle }));
+      setPendingBatchDuplicate(null);
+    } catch (err) {
+      await triggerErrorHaptic();
+      toast.error((err as Error).message || "Failed to add duplicate copy");
+    } finally {
+      setConfirmingBatchDuplicate(false);
+    }
+  }, [activeFormat, confirmingBatchDuplicate, pendingBatchDuplicate, policy, queryClient, recordScan, t]);
 
   const handleQuickLookup = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -629,6 +708,66 @@ export default function ScanPage() {
 
         {!result && !showManual && scannerTab === "barcode" && (
           <Viewfinder isScanning={scannerActive} format={activeFormat} />
+        )}
+
+        {pendingBatchDuplicate && !result && !showManual && (
+          <div
+            data-testid="batch-duplicate-prompt"
+            className="absolute inset-x-4 top-20 z-30 mx-auto max-w-md rounded-2xl border border-amber-500/40 bg-card/95 p-4 shadow-2xl backdrop-blur-md space-y-3"
+          >
+            <div className="flex items-start gap-2.5 text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
+              <div className="text-xs space-y-1">
+                <p className="font-semibold">{t("batchMode.duplicateFoundTitle")}</p>
+                <p>
+                  {pendingBatchDuplicate.matchLevel === "work"
+                    ? t("successCard.duplicateWorkWarning")
+                    : t("successCard.duplicateManifestationWarning")}
+                </p>
+                {pendingBatchDuplicate.existingItems[0] && (
+                  <p className="text-muted-foreground">
+                    {pendingBatchDuplicate.existingItems[0].title ||
+                      pendingBatchDuplicate.meta.title ||
+                      pendingBatchDuplicate.canonicalId}
+                    {pendingBatchDuplicate.existingItems[0].physical_location
+                      ? ` · ${pendingBatchDuplicate.existingItems[0].physical_location}`
+                      : ""}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {pendingBatchDuplicate.existingItems[0] && (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="batch-duplicate-open-existing"
+                  onClick={() => router.push(`/item/${pendingBatchDuplicate.existingItems[0].id}`)}
+                >
+                  {t("batchMode.openExisting")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={confirmingBatchDuplicate}
+                data-testid="batch-duplicate-confirm-add"
+                onClick={() => void handleConfirmBatchDuplicate()}
+              >
+                {confirmingBatchDuplicate ? t("successCard.adding") : t("batchMode.addCopyAnyway")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="batch-duplicate-skip"
+                onClick={() => setPendingBatchDuplicate(null)}
+              >
+                {t("successCard.skipDuplicate")}
+              </Button>
+            </div>
+          </div>
         )}
 
         {!result && !showManual && (

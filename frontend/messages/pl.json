@@ -601,7 +601,12 @@
       "wrongItemEnterManually": "Niewłaściwa pozycja? Wprowadź ręcznie",
       "addedToShelf": "„{title}” dodano do Twojej biblioteki!",
       "addedToWishlist": "„{title}” dodano do listy życzeń!",
-      "addedToCatalog": "„{title}” dodano do katalogu!"
+      "addedToCatalog": "„{title}” dodano do katalogu!",
+      "duplicateManifestationWarning": "Posiadasz już dokładnie to wydanie.",
+      "duplicateWorkWarning": "Posiadasz już inne wydanie tego dzieła.",
+      "openExistingItem": "Otwórz istniejący egzemplarz",
+      "addAnotherCopy": "Dodaj kolejny egzemplarz",
+      "skipDuplicate": "Pomiń"
     },
     "cameraCapture": {
       "snapCover": "Zrób zdjęcie okładki",
@@ -682,7 +687,10 @@
       "recentScans": "Ostatnie skany ({count})",
       "clearQueue": "Wyczyść kolejkę",
       "itemAddedToast": "Dodano „{title}” do kolekcji",
-      "duplicateCooldown": "Kod kreskowy niedawno zeskanowany, trwa odliczanie"
+      "duplicateCooldown": "Kod kreskowy niedawno zeskanowany, trwa odliczanie",
+      "duplicateFoundTitle": "Wykryto duplikat egzemplarza",
+      "openExisting": "Otwórz istniejący",
+      "addCopyAnyway": "Dodaj mimo to"
     },
     "unifiedLookup": {
       "placeholder": "Szybkie szukanie po tytule lub kodzie...",

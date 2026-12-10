@@ -944,6 +944,11 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Invalid barcode.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
+                elif openapi_path in ("/api/scan", "/api/v1/scan") and method == "post":
+                    operation.setdefault("responses", {})["409"] = {
+                        "description": "Caller already owns a matching Item; resend with confirm_duplicate=true to add another copy.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                 elif openapi_path == "/api/items/{item_id}/reading-sessions" and method == "post":
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {
