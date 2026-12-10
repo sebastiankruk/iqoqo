@@ -18,6 +18,7 @@
 import Link from "next/link";
 import {
   Search,
+  ScanBarcode,
   ScanLine,
   Library,
   GitBranch,
@@ -63,6 +64,7 @@ import {
 import { useProfile, useAppConfig } from "@/lib/api/hooks";
 import { useMyEscalations } from "@/lib/api/escalations";
 import { ManageCollectionsModal } from "@/components/collection/manage-collections-modal";
+import { ThumbBarcodeJumpModal } from "@/components/dashboard/thumb-barcode-jump-modal";
 import { FeedbackModal } from "@/components/feedback/feedback-modal";
 import { NotificationCenter } from "@/components/dashboard/notification-center";
 import { setLocaleCookie } from "@/lib/locale-cookie";
@@ -85,6 +87,7 @@ export function Navbar() {
   const [manageCollOpen, setManageCollOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchPopupOpen, setSearchPopupOpen] = useState(false);
+  const [barcodeModalOpen, setBarcodeModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const { setTheme, theme } = useTheme();
@@ -551,6 +554,19 @@ export function Navbar() {
                 )}
               </div>
               <button
+                type="button"
+                onClick={() => {
+                  setSearchPopupOpen(false);
+                  setBarcodeModalOpen(true);
+                }}
+                data-testid="thumb-barcode-scan-button"
+                aria-label={t("barcodeScan")}
+                title={t("barcodeScan")}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-input text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95"
+              >
+                <ScanBarcode className="h-4 w-4" />
+              </button>
+              <button
                 type="submit"
                 className="flex h-10 items-center justify-center rounded-xl bg-accent px-3.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 active:scale-95"
               >
@@ -567,6 +583,15 @@ export function Navbar() {
             </form>
           </div>
         </>
+      )}
+
+      {barcodeModalOpen && (
+        <ThumbBarcodeJumpModal
+          open={barcodeModalOpen}
+          isFederationHead={isFederationHead}
+          onClose={() => setBarcodeModalOpen(false)}
+          onNavigate={url => router.push(url)}
+        />
       )}
     </>
   );

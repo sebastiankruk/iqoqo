@@ -900,6 +900,50 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 }
                             },
                         }
+                elif openapi_path in ("/api/items/by-barcode/{barcode}", "/api/v1/items/by-barcode/{barcode}") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Resolved barcode match for caller-owned Item(s) or catalog Manifestation.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {"type": "boolean"},
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "found": {"type": "boolean"},
+                                                "barcode": {"type": "string"},
+                                                "item_id": {"type": ["integer", "null"]},
+                                                "manifestation_id": {"type": ["integer", "null"]},
+                                                "route": {"type": ["string", "null"]},
+                                                "owned_count": {"type": "integer"},
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {"type": "integer"},
+                                                            "manifestation_id": {"type": "integer"},
+                                                            "title": {"type": ["string", "null"]},
+                                                            "physical_location": {"type": ["string", "null"]},
+                                                            "status": {"type": ["string", "null"]},
+                                                            "local_barcode": {"type": ["string", "null"]},
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                        "error": {"type": ["string", "null"]},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid barcode.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                 elif openapi_path == "/api/items/{item_id}/reading-sessions" and method == "post":
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {

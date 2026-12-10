@@ -24,7 +24,14 @@
     "themeSubmenu": "Motyw",
     "themeLight": "Jasny",
     "themeDark": "Ciemny",
-    "themeSystem": "System"
+    "themeSystem": "System",
+    "barcodeScan": "Skanuj kod kreskowy",
+    "barcodeManualPlaceholder": "Lub wpisz ISBN / kod kreskowy...",
+    "barcodeCameraUnavailable": "Kamera niedostępna — wpisz kod kreskowy poniżej.",
+    "barcodeMultipleCopies": "Znaleziono wiele egzemplarzy w Twojej bibliotece:",
+    "barcodeViewAllCopies": "Zobacz wszystkie pasujące egzemplarze",
+    "barcodeNotFound": "Nie znaleziono pasującego egzemplarza w Twojej bibliotece.",
+    "barcodeAddOnScan": "Zeskanuj i dodaj do biblioteki"
   },
   "Dashboard": {
     "welcomeBack": "Witaj ponownie, {name}",

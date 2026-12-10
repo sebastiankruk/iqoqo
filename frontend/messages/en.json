@@ -24,7 +24,14 @@
     "themeSubmenu": "Theme",
     "themeLight": "Light",
     "themeDark": "Dark",
-    "themeSystem": "System"
+    "themeSystem": "System",
+    "barcodeScan": "Barcode scan",
+    "barcodeManualPlaceholder": "Or type ISBN / barcode...",
+    "barcodeCameraUnavailable": "Camera unavailable — enter barcode below.",
+    "barcodeMultipleCopies": "Multiple copies found in your library:",
+    "barcodeViewAllCopies": "View all matching copies",
+    "barcodeNotFound": "No matching item found in your library.",
+    "barcodeAddOnScan": "Scan & add to library"
   },
   "Dashboard": {
     "welcomeBack": "Welcome back, {name}",
