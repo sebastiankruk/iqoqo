@@ -175,7 +175,7 @@ export function Navbar() {
             {t("maintenanceMode")}
           </div>
         )}
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 sm:gap-4 px-6">
           {/* Brand */}
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center">
@@ -200,8 +200,11 @@ export function Navbar() {
             )}
           </Link>
 
-          {/* Search – visible on all screens with max-width on mobile */}
-          <form onSubmit={handleSearch} className="relative mx-auto flex w-full max-w-[140px] sm:max-w-md flex-1">
+          {/* Search – visible on all screens with responsive width */}
+          <form
+            onSubmit={handleSearch}
+            className="relative mx-auto flex min-w-0 w-full max-w-[200px] sm:max-w-xl lg:max-w-2xl flex-1"
+          >
             <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
               <Search className="h-4 w-4 text-primary-foreground/50 dark:text-white/50" />
             </div>
@@ -230,15 +233,6 @@ export function Navbar() {
               <GitBranch className="h-3.5 w-3.5" />
               {t("graph")}
             </Link>
-            {mounted && profile && (
-              <Link
-                href="/profile"
-                className="hidden items-center gap-1.5 rounded-full border border-primary-foreground/20 px-3.5 py-1.5 text-xs font-medium text-primary-foreground/80 transition-colors hover:border-primary-foreground/40 hover:text-primary-foreground sm:flex dark:border-white/20 dark:text-white/90 dark:hover:text-white dark:hover:bg-transparent"
-              >
-                <User className="h-3.5 w-3.5" />
-                {t("profile")}
-              </Link>
-            )}
             {mounted && profile && !isFederationHead && (
               <div className="hidden sm:flex items-center gap-2">
                 <Link
