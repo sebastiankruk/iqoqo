@@ -15,9 +15,9 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.1 Architecture Blueprint -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1050" width="1600" height="1050" role="img" aria-labelledby="bp7-title bp7-desc">
-  <title id="bp7-title">Blueprint 7 — Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds (iqoqo v1.3.0)</title>
+  <title id="bp7-title">Blueprint 7 — Semantic Web, Isolated SPARQL Runner &amp; AI-Fetchable Share Feeds (iqoqo v1.3.1)</title>
   <desc id="bp7-desc">Security boundary and protocol flow diagram showing Semantic Web consumers, RDF serialization and content negotiation with strict C170 F2/F3 separation and C166 owl:sameAs vs rdfs:seeAlso, and the sandboxed SPARQL 1.1 runner.</desc>
   <defs>
     <pattern id="dots7" width="18" height="18" patternUnits="userSpaceOnUse">
@@ -62,7 +62,7 @@
   <text x="36" y="62" class="font-sans subtitle">HTTP Content Negotiation • Strict F2/F3 Separation (C170) • owl:sameAs vs rdfs:seeAlso (C166) • Query-Free AI Share Pages • Sandboxed SPARQL 1.1</text>
   <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
   <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
-  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.0</text>
+  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.1</text>
 
   <!-- LEFT ZONE: CONSUMERS & ENTRY SURFACES -->
   <rect x="36" y="84" width="380" height="886" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
