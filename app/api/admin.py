@@ -2726,3 +2726,78 @@ def delete_work_link_endpoint(relation_id: int) -> tuple[Response, int] | Respon
         return jsonify({"success": False, "error": str(exc), "code": 404}), 404
 
     return jsonify({"success": True})
+
+
+@admin_bp.route("/metadata-lake", methods=["GET"])
+@api_bp.route("/admin/metadata-lake", methods=["GET"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def list_metadata_lake_snapshots() -> tuple[Response, int]:
+    """List staged Metadata Lake snapshots using SQL-level LIMIT/OFFSET pagination (C160)."""
+    from sqlalchemy import func, select
+
+    from app.core.metadata_lake_service import normalize_identifier
+    from app.db.core import RawMetadataSnapshot
+
+    source = (request.args.get("source") or "").strip().lower()
+    identifier = normalize_identifier(request.args.get("identifier"))
+    include_payload = (request.args.get("include_payload") or "false").strip().lower() in {"1", "true", "yes"}
+
+    try:
+        limit = max(1, min(int(request.args.get("limit", 20)), 100))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        offset = max(0, int(request.args.get("offset", 0)))
+    except (TypeError, ValueError):
+        offset = 0
+
+    filters = []
+    if source:
+        filters.append(RawMetadataSnapshot.source == source)
+    if identifier:
+        filters.append(RawMetadataSnapshot.identifier_norm == identifier)
+
+    count_stmt = select(func.count(RawMetadataSnapshot.id))  # pylint: disable=not-callable
+    list_stmt = select(RawMetadataSnapshot)
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+        list_stmt = list_stmt.where(*filters)
+
+    total = int(db.session.execute(count_stmt).scalar() or 0)
+    rows = db.session.execute(list_stmt.order_by(RawMetadataSnapshot.id.desc()).limit(limit).offset(offset)).scalars().all()
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "snapshots": [row.to_dict(include_payload=include_payload) for row in rows],
+                    "total": total,
+                    "limit": limit,
+                    "offset": offset,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )
+
+
+@admin_bp.route("/metadata-lake/<int:snapshot_id>/replay", methods=["POST"])
+@api_bp.route("/admin/metadata-lake/<int:snapshot_id>/replay", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
+    """Re-normalize a staged Metadata Lake snapshot offline without outbound HTTP requests (C160)."""
+    from app.core.metadata_lake_service import MetadataLakeService
+
+    body = request.get_json(silent=True) or {}
+    dry_run = bool(body.get("dry_run", False))
+
+    try:
+        summary = MetadataLakeService.replay_snapshot(snapshot_id, dry_run=dry_run)
+    except LookupError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": 404}), 404
+
+    return jsonify({"success": True, "data": summary, "error": None}), 200

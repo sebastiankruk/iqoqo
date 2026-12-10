@@ -944,6 +944,27 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Invalid barcode.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
+                elif openapi_path in ("/api/admin/metadata-lake", "/api/v1/admin/metadata-lake") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "SQL-paginated list of Metadata Lake snapshots.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["403"] = {
+                        "description": "Missing write:metadata permission.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif (
+                    openapi_path in ("/api/admin/metadata-lake/{snapshot_id}/replay", "/api/v1/admin/metadata-lake/{snapshot_id}/replay")
+                    and method == "post"
+                ):
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Zero-egress snapshot normalization replay summary.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["404"] = {
+                        "description": "Snapshot not found.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                 elif openapi_path in ("/api/scan", "/api/v1/scan") and method == "post":
                     operation.setdefault("responses", {})["409"] = {
                         "description": "Caller already owns a matching Item; resend with confirm_duplicate=true to add another copy.",
