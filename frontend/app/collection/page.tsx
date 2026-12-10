@@ -834,7 +834,7 @@ function CollectionContent() {
 
   return (
     <div className="min-h-screen bg-background">
-      {collectionJsonLd && <JsonLdScript data={collectionJsonLd} />}
+      {mounted && collectionJsonLd && <JsonLdScript data={collectionJsonLd} />}
       <div aria-live="polite" className="sr-only">
         {ariaLiveText}
       </div>

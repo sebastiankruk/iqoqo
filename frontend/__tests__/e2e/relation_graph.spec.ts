@@ -166,4 +166,115 @@ test.describe("FRBR Relation Graph Explorer E2E (C133)", () => {
     const searchJson = (await searchRes.json()) as { data: Array<{ label: string }> };
     expect(searchJson.data).toEqual([]);
   });
+
+  test("traverses 5-hop and 6-hop Person -> Work -> WorkRelation -> Expression -> Manifestation -> Item chains in /graph (C173)", async ({
+    page,
+    request,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
+    });
+
+    const flaskApiUrl = process.env.FLASK_API_URL || "http://127.0.0.1:5000/api";
+    const loginRes = await request.post(`${flaskApiUrl}/auth/login`, {
+      data: { email: "e2e-admin@iqoqo.local", password: "E2ETestPassword123!" },
+    });
+    expect(loginRes.ok()).toBeTruthy();
+    const { token } = (await loginRes.json()) as { token: string };
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const uniqueAuthor = `DeepHopAuthor ${uniqueSuffix}`;
+
+    const createManualItem = async (title: string, author: string, format: string) => {
+      const createRes = await request.post(`${flaskApiUrl}/items/manual`, {
+        headers: authHeaders,
+        data: { Title: title, Authors: [author], Format: format },
+      });
+      expect(createRes.ok()).toBeTruthy();
+      const created = (await createRes.json()) as { data: { item_id: number } };
+
+      const itemRes = await request.get(`${flaskApiUrl}/items/${created.data.item_id}`, { headers: authHeaders });
+      expect(itemRes.ok()).toBeTruthy();
+      const itemJson = (await itemRes.json()) as {
+        data: { work?: { id: number } };
+      };
+      return { itemId: created.data.item_id, workId: itemJson.data.work!.id };
+    };
+
+    const workA = await createManualItem(`Deep Anchor Book ${uniqueSuffix}`, uniqueAuthor, "text");
+    const workB = await createManualItem(`Deep Hop5 Film ${uniqueSuffix}`, `Other Director B ${uniqueSuffix}`, "movie");
+    const workC = await createManualItem(
+      `Deep Hop6 Sequel ${uniqueSuffix}`,
+      `Other Director C ${uniqueSuffix}`,
+      "movie"
+    );
+
+    // Seed structured Person contributor on Work A
+    const contribRes = await request.put(`${flaskApiUrl}/v1/admin/frbr/work/${workA.workId}`, {
+      headers: authHeaders,
+      data: {
+        meta: { authors: [uniqueAuthor] },
+        contributions: [{ name: uniqueAuthor, role: "author", sequence: 0 }],
+      },
+    });
+    expect(contribRes.ok(), `contrib failed: ${contribRes.status()} ${await contribRes.text()}`).toBeTruthy();
+
+    // Chain Work C -> Work B -> Work A so Person (0) -> Work A (1) -> Work B (2) -> ... -> Item B (5) & Item C (6)
+    const linkBRes = await request.post(`${flaskApiUrl}/v1/admin/work-links`, {
+      headers: authHeaders,
+      data: {
+        source_work_id: workB.workId,
+        target_work_id: workA.workId,
+        relation_type: "is_adaptation_of",
+      },
+    });
+    expect(linkBRes.status()).toBe(201);
+
+    const linkCRes = await request.post(`${flaskApiUrl}/v1/admin/work-links`, {
+      headers: authHeaders,
+      data: {
+        source_work_id: workC.workId,
+        target_work_id: workB.workId,
+        relation_type: "is_adaptation_of",
+      },
+    });
+    expect(linkCRes.status()).toBe(201);
+
+    // Resolve Person contributor ID
+    const personSearchRes = await request.get(
+      `${flaskApiUrl}/catalog/graph/search?q=${encodeURIComponent(uniqueAuthor)}&types=person`,
+      { headers: authHeaders }
+    );
+    expect(personSearchRes.ok()).toBeTruthy();
+    const personSearchJson = (await personSearchRes.json()) as { data: Array<{ entity_id: number }> };
+    expect(personSearchJson.data.length).toBeGreaterThan(0);
+    const personId = personSearchJson.data[0].entity_id;
+
+    const exchangeRes = await page.request.post("/api/auth-exchange", { data: { token } });
+    expect(exchangeRes.ok()).toBeTruthy();
+
+    // Depth 4 from Person hides hop 5 Item B
+    await page.goto(`/graph?type=person&id=${personId}&depth=4`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("frbr-relation-graph-svg")).toBeVisible();
+    await expect(page.getByTestId("graph-depth-5")).toBeVisible();
+    await expect(page.getByTestId("graph-depth-6")).toBeVisible();
+    await expect(page.getByTestId(`graph-node-item:${workB.itemId}`)).toHaveCount(0);
+
+    // Switch to Depth 5 -> Item B (hop 5) appears, Item C (hop 6) stays absent
+    await page.getByTestId("graph-depth-5").click();
+    await page.waitForURL(`**/graph?type=person&id=${personId}&depth=5`);
+    await expect(page.getByTestId(`graph-node-item:${workB.itemId}`)).toBeVisible();
+    await expect(page.getByTestId(`graph-node-item:${workC.itemId}`)).toHaveCount(0);
+
+    // Switch to Depth 6 -> both Item B (hop 5) and Item C (hop 6) are rendered
+    await page.getByTestId("graph-depth-6").click();
+    await page.waitForURL(`**/graph?type=person&id=${personId}&depth=6`);
+    await expect(page.getByTestId(`graph-node-item:${workB.itemId}`)).toBeVisible();
+    await expect(page.getByTestId(`graph-node-item:${workC.itemId}`)).toBeVisible();
+
+    await page.getByTestId("graph-fit-view").click();
+    await expect(page.getByTestId("frbr-relation-graph-svg")).toBeVisible();
+  });
 });

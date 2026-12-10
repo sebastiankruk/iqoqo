@@ -269,15 +269,17 @@ describe("FrbrEditor Component", () => {
     });
   });
 
-  it("renders the FRBR tree view and level selector", async () => {
+  it("renders the FRBR tree view and accessible level tabs", async () => {
     render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => {
       expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument();
-      expect(screen.getByText("Work (F1)")).toBeInTheDocument();
-      expect(screen.getByText("Expression (F2)")).toBeInTheDocument();
-      expect(screen.getByText("Manifestation (F3)")).toBeInTheDocument();
-      expect(screen.getByText(/Items \(F5\)/)).toBeInTheDocument();
+      expect(screen.getByRole("tablist", { name: "Entity Level" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Work (F1)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Expression (F2)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Manifestation (F3)" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Items (F5)" })).toBeInTheDocument();
+      expect(screen.getByTestId("tree-node-manifestation")).toHaveAttribute("aria-current", "true");
     });
   });
 
@@ -291,12 +293,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("allows switching to the Work tab and displays correct data", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
 
     await waitFor(() => {
       expect(screen.getByDisplayValue("Dune")).toBeInTheDocument();
@@ -304,26 +305,24 @@ describe("FrbrEditor Component", () => {
   });
 
   it("allows switching to the Expression tab", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => {
-      expect(screen.getByDisplayValue("Text (Book/Comic/Manga/Magazine)")).toBeInTheDocument();
+      expect(screen.getByLabelText("Content Type")).toHaveValue("text");
       expect(screen.getByDisplayValue("en")).toBeInTheDocument();
     });
   });
 
   it("allows switching to the Items tab", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "items" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Items (F5)" }));
 
     await waitFor(() => {
       expect(screen.getByText(/Item #10/)).toBeInTheDocument();
@@ -360,6 +359,8 @@ describe("FrbrEditor Component", () => {
           type: "manifestation",
           id: 3,
           data: expect.objectContaining({
+            format: "Book",
+            format_type: "Book",
             publisher: "Penguin",
             isbn13: "9780441172719",
           }),
@@ -369,12 +370,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("renders kind dropdown on the Expression tab, pre-selects current value, and submits kind", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
-    await waitFor(() => expect(container.querySelector("select")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Expression (F2)" })).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => {
       expect(screen.getByRole("option", { name: "Studio / Default" })).toBeInTheDocument();
@@ -528,12 +528,11 @@ describe("FrbrEditor Component", () => {
       refetch: vi.fn(),
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
 
     await waitFor(() => {
       expect(screen.getByText("No Work associated with this manifestation.")).toBeInTheDocument();
@@ -560,12 +559,11 @@ describe("FrbrEditor Component", () => {
       refetch: vi.fn(),
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => {
       expect(screen.getByText("No Expression associated with this manifestation.")).toBeInTheDocument();
@@ -582,12 +580,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("submits work data via the mutation hook", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
 
     await waitFor(() => expect(screen.getByDisplayValue("Dune")).toBeInTheDocument());
 
@@ -612,12 +609,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("submits expression data via the mutation hook", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
 
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => expect(screen.getByDisplayValue("en")).toBeInTheDocument());
 
@@ -642,11 +638,10 @@ describe("FrbrEditor Component", () => {
   it("handles work submission error", async () => {
     mockUpdateMutation.mutateAsync.mockRejectedValueOnce(new Error("Update failed"));
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
 
     await waitFor(() => expect(screen.getByDisplayValue("Dune")).toBeInTheDocument());
 
@@ -661,11 +656,10 @@ describe("FrbrEditor Component", () => {
   it("handles expression submission error", async () => {
     mockUpdateMutation.mutateAsync.mockRejectedValueOnce(new Error("Update failed"));
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
 
     await waitFor(() => expect(screen.getByDisplayValue("en")).toBeInTheDocument());
 
@@ -694,11 +688,10 @@ describe("FrbrEditor Component", () => {
   it("handles item submission error", async () => {
     mockUpdateMutation.mutateAsync.mockRejectedValueOnce(new Error("Update failed"));
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByDisplayValue("Ace Books")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "items" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Items (F5)" }));
 
     await waitFor(() => expect(screen.getByText(/Item #10/)).toBeInTheDocument());
 
@@ -869,11 +862,10 @@ describe("FrbrEditor Component", () => {
   });
 
   it("completes full Delete dialog flow and resets active tab", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
     await waitFor(() => expect(screen.getByText("Edit Work")).toBeInTheDocument());
 
     const deleteButtons = screen.getAllByRole("button", { name: /^Delete$/i });
@@ -897,13 +889,11 @@ describe("FrbrEditor Component", () => {
   });
 
   it("renders cascade warning text for Work, Expression, and Manifestation deletion", async () => {
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-
     // 1. Work cascade warning
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
     await waitFor(() => expect(screen.getByText("Edit Work")).toBeInTheDocument());
 
     const workDeleteButtons = screen.getAllByRole("button", { name: /^Delete$/i });
@@ -914,7 +904,7 @@ describe("FrbrEditor Component", () => {
     await waitFor(() => expect(screen.queryByTestId("alert-dialog")).not.toBeInTheDocument());
 
     // 2. Expression cascade warning
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
     await waitFor(() => expect(screen.getByText("Edit Expression")).toBeInTheDocument());
 
     const exprDeleteButtons = screen.getAllByRole("button", { name: /^Delete$/i });
@@ -925,7 +915,7 @@ describe("FrbrEditor Component", () => {
     await waitFor(() => expect(screen.queryByTestId("alert-dialog")).not.toBeInTheDocument());
 
     // 3. Manifestation cascade warning
-    fireEvent.change(levelSelect, { target: { value: "manifestation" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Manifestation (F3)" }));
     await waitFor(() => expect(screen.getByText("Edit Manifestation")).toBeInTheDocument());
 
     const manDeleteButtons = screen.getAllByRole("button", { name: /^Delete$/i });
@@ -937,11 +927,10 @@ describe("FrbrEditor Component", () => {
   it("handles Delete dialog error: shows error toast and keeps dialog open", async () => {
     mockDeleteMutation.mutateAsync.mockRejectedValueOnce(new Error("Cannot delete entity"));
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "work" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Work (F1)" }));
     await waitFor(() => expect(screen.getByText("Edit Work")).toBeInTheDocument());
 
     const deleteButtons = screen.getAllByRole("button", { name: /^Delete$/i });
@@ -1040,11 +1029,10 @@ describe("FrbrEditor Component", () => {
       data: { success: true, data: { id: 201 } },
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "expression" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Expression (F2)" }));
     await waitFor(() => expect(screen.getByText("Edit Expression")).toBeInTheDocument());
 
     const addChildButtons = screen.getAllByRole("button", { name: /Add Child/i });
@@ -1072,11 +1060,10 @@ describe("FrbrEditor Component", () => {
       data: { success: true, data: { id: 301 } },
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
 
-    const levelSelect = container.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(levelSelect, { target: { value: "manifestation" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Manifestation (F3)" }));
     await waitFor(() => expect(screen.getByText("Edit Manifestation")).toBeInTheDocument());
 
     const addChildButtons = screen.getAllByRole("button", { name: /Add Child/i });
@@ -1127,11 +1114,11 @@ describe("FrbrEditor Component", () => {
       data: { permissions: [PermissionName.ESCALATE_REQUEST] },
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("Edit Manifestation")).toBeInTheDocument());
 
-    const typeSelect = container.querySelectorAll("select")[1];
+    const typeSelect = screen.getByLabelText("Type");
     fireEvent.change(typeSelect, { target: { value: "ebook" } });
 
     const saveButton = screen.getByRole("button", { name: /Save Manifestation/i });
@@ -1159,11 +1146,11 @@ describe("FrbrEditor Component", () => {
       data: { permissions: [] },
     } as any);
 
-    const { container } = render(<FrbrEditor manifestationId={3} />);
+    render(<FrbrEditor manifestationId={3} />);
     await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("Edit Manifestation")).toBeInTheDocument());
 
-    const typeSelect = container.querySelectorAll("select")[1];
+    const typeSelect = screen.getByLabelText("Type");
     fireEvent.change(typeSelect, { target: { value: "ebook" } });
 
     const saveButton = screen.getByRole("button", { name: /Save Manifestation/i });
@@ -1173,6 +1160,32 @@ describe("FrbrEditor Component", () => {
       expect(toast.error).toHaveBeenCalledWith("You do not have permission to update metadata.");
       expect(mockCreateEscalationMutation.mutateAsync).not.toHaveBeenCalled();
       expect(mockUpdateMutation.mutateAsync).not.toHaveBeenCalled();
+    });
+  });
+
+  it("submits canonical format_type and format without leaking Format meta key", async () => {
+    render(<FrbrEditor manifestationId={3} />);
+    await waitFor(() => expect(screen.getByTestId("frbr-tree-view")).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "bluray" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save Manifestation/i }));
+
+    await waitFor(() => {
+      expect(mockUpdateMutation.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifestationId: 3,
+          type: "manifestation",
+          id: 3,
+          data: expect.objectContaining({
+            format: "bluray",
+            format_type: "bluray",
+            meta: expect.not.objectContaining({
+              Format: expect.anything(),
+              format: expect.anything(),
+            }),
+          }),
+        })
+      );
     });
   });
 

@@ -14,6 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import { render, fireEvent, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi, type Mock, beforeEach } from "vitest";
 import { Navbar } from "@/components/dashboard/navbar";
 import { useProfile, useAppConfig } from "@/lib/api/hooks";
@@ -200,5 +201,12 @@ describe("Mobile Bottom Navigation (C95)", () => {
     const backdrop = screen.getByTestId("search-popup-backdrop");
     fireEvent.click(backdrop);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("renders Sign In link on initial unmounted SSR pass even when profile is present", () => {
+    (useProfile as Mock).mockReturnValue({ data: { id: "1", display_name: "Ugg" }, isLoading: false });
+    const html = renderToStaticMarkup(<Navbar />);
+    expect(html).toContain('href="/login"');
+    expect(html).not.toContain('href="/profile"');
   });
 });

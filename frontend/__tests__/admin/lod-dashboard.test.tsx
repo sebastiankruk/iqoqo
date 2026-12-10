@@ -56,10 +56,16 @@ vi.mock("next-intl", () => ({
         "LodReconciliation.batchControl.throttleNormal": "Normal (0.5s)",
         "LodReconciliation.batchControl.throttleGentle": "Gentle (1.0s)",
         "LodReconciliation.batchControl.cancelScan": "Cancel scan",
+        "LodReconciliation.batchControl.resetState": "Reset / Cancel",
         "LodReconciliation.batchControl.statusPending": "Queued",
         "LodReconciliation.batchControl.statusProcessing": "Reconciling catalog...",
         "LodReconciliation.batchControl.statusCompleted": "Reconciliation complete",
         "LodReconciliation.batchControl.statusFailed": "Reconciliation failed",
+        "LodReconciliation.batchControl.statusCancelled": "Cancelled",
+        "LodReconciliation.batchControl.statusStaleExpired": "Expired / stale",
+        "LodReconciliation.batchControl.staleExpiredHint":
+          "The previous reconciliation run expired without completing.",
+        "LodReconciliation.auditLog.loadingLog": "Waiting for the first resolution event…",
         "LodReconciliation.auditLog.title": "Resolution audit stream",
         "LodReconciliation.auditLog.description": "Live feed of recent item-by-item events",
         "LodReconciliation.auditLog.filterAll": "All outcomes",
@@ -442,6 +448,95 @@ describe("LOD Reconciliation Dashboard Component Suite", () => {
 
       expect(adminHooks.useLodTaskStatus).toHaveBeenCalledWith("persisted-task-456");
       expect(screen.getByTestId("lod-progress-text")).toBeInTheDocument();
+    });
+
+    it("renders stale_expired diagnostics, stops spinner, clears localStorage, and re-enables scan CTA", () => {
+      localStorage.setItem("iqoqo_active_lod_task_id", "stale-task-from-prev-visit");
+
+      const staleTask: LODReconciliationTaskStatus = {
+        task_id: "stale-task-from-prev-visit",
+        status: "stale_expired",
+        state: "PENDING",
+        stale_reason: "pending_timeout",
+        percentage: 0,
+        total: 0,
+        processed: 0,
+        total_resolved: 0,
+        counts: { dbpedia: 0, geonames: 0, wordnet: 0 },
+        recent_logs: [],
+        error: "LOD reconciliation task stayed queued past the startup grace window.",
+      };
+
+      vi.mocked(hooks.useProfile).mockReturnValue({
+        data: {
+          id: "u-3",
+          email: "admin@iqoqo.org",
+          roles: ["admin"],
+          permissions: ["config:internal"],
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof hooks.useProfile>);
+
+      vi.mocked(adminHooks.useActiveLodTask).mockReturnValue({
+        data: {
+          active_task_id: null,
+          task: staleTask,
+        },
+        isLoading: false,
+      } as unknown as ReturnType<typeof adminHooks.useActiveLodTask>);
+
+      vi.mocked(adminHooks.useLodStats).mockReturnValue({
+        data: sampleStats,
+        isLoading: false,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof adminHooks.useLodStats>);
+
+      vi.mocked(adminHooks.useLodTaskStatus).mockReturnValue({
+        data: undefined,
+      } as unknown as ReturnType<typeof adminHooks.useLodTaskStatus>);
+
+      vi.mocked(adminHooks.useTriggerLodReconciliation).mockReturnValue({
+        mutateAsync: vi.fn(),
+        isPending: false,
+      } as unknown as ReturnType<typeof adminHooks.useTriggerLodReconciliation>);
+
+      render(<LodReconciliationPage />);
+
+      expect(adminHooks.useLodTaskStatus).toHaveBeenCalledWith(null);
+      expect(localStorage.getItem("iqoqo_active_lod_task_id")).toBeNull();
+      expect(screen.getByTestId("lod-stale-expired-badge")).toHaveTextContent("Expired / stale");
+      expect(screen.getByTestId("lod-stale-expired-notice")).toHaveTextContent("startup grace window");
+      expect(screen.getByTestId("lod-start-scan-button")).not.toBeDisabled();
+      expect(screen.getByTestId("lod-reset-stale-button")).toBeInTheDocument();
+      expect(screen.queryByTestId("lod-log-loading-message")).not.toBeInTheDocument();
+
+      const controlButtons = screen.getByTestId("lod-batch-control-card").querySelectorAll("button");
+      expect(controlButtons.length).toBeLessThanOrEqual(4);
+    });
+
+    it("triggers reset/cancel handler from stale recovery button and triggers BatchControl options with custom throttle", () => {
+      const onTrigger = vi.fn();
+      const onCancel = vi.fn();
+      const staleTask: LODReconciliationTaskStatus = {
+        task_id: "stale-task-99",
+        status: "stale_expired",
+        state: "PENDING",
+        percentage: 0,
+        total: 0,
+        processed: 0,
+        total_resolved: 0,
+        counts: { dbpedia: 0, geonames: 0, wordnet: 0 },
+        recent_logs: [],
+        error: "Expired",
+      };
+
+      render(<BatchControl status={staleTask} onTrigger={onTrigger} onCancel={onCancel} />);
+
+      fireEvent.click(screen.getByTestId("lod-reset-stale-button"));
+      expect(onCancel).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId("lod-start-scan-button"));
+      expect(onTrigger).toHaveBeenCalledWith({ unlinked_only: true, throttle_delay: 0.5 });
     });
   });
 });

@@ -6,6 +6,8 @@ The Isolated SPARQL Execution Service (introduced in **v0.8.3**) decouples RDF S
 
 The service runs as a dedicated, least-privileged, internal-only container (`sparql-runner`) behind an authenticated protocol boundary.
 
+> **v1.3.0 (`C170`) Query Note:** Starting in `v1.3.0`, `schema:inLanguage`, `sioc:topic`, and live-concert `schema:MusicEvent` triples live strictly on `Expression` nodes rather than `Manifestation` nodes. Queries starting at a `Manifestation` must join across `frbrer:embodimentOf ?e` — see the [v1.3.0 SPARQL Migration Guide](SEMANTIC_WEB.md#v130-sparql-migration-guide-c170).
+
 ## Security Boundary & Threat Model
 
 ![Semantic Web, Isolated SPARQL Runner, and AI-Fetchable Share Feeds](images/architecture/07-semantic-web-sparql-feeds.svg)

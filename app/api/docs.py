@@ -1073,22 +1073,22 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             "name": "depth",
                             "in": "query",
                             "required": False,
-                            "schema": {"type": "integer", "default": 1, "minimum": 1, "maximum": 4},
-                            "description": "BFS hop depth from anchor node (clamped to 1..4).",
+                            "schema": {"type": "integer", "default": 1, "minimum": 1, "maximum": 6},
+                            "description": "BFS hop depth from anchor node (clamped to 1..6).",
                         },
                         {
                             "name": "max_nodes",
                             "in": "query",
                             "required": False,
-                            "schema": {"type": "integer", "default": 150, "minimum": 1, "maximum": 150},
-                            "description": "Maximum number of nodes returned (clamped to 1..150).",
+                            "schema": {"type": "integer", "default": 150, "minimum": 1, "maximum": 220},
+                            "description": "Maximum number of nodes returned (clamped to 1..150 for depth 1..4 and library mode, or up to 220 for depth 5..6).",
                         },
                         {
                             "name": "max_edges",
                             "in": "query",
                             "required": False,
-                            "schema": {"type": "integer", "default": 400, "minimum": 1, "maximum": 600},
-                            "description": "Maximum number of edges returned (clamped to 1..600).",
+                            "schema": {"type": "integer", "default": 400, "minimum": 1, "maximum": 800},
+                            "description": "Maximum number of edges returned (clamped to 1..600 for depth 1..4 and library mode, or up to 800 for depth 5..6).",
                         },
                         {
                             "name": "entity_types",
@@ -1176,6 +1176,199 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                     },
                                 }
                             }
+                        },
+                    }
+                elif openapi_path in ("/api/admin/lod/reconcile", "/api/v1/admin/lod/reconcile") and method == "post":
+                    if not operation.get("requestBody"):
+                        operation["requestBody"] = {
+                            "required": False,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "manifestation_ids": {
+                                                "type": "array",
+                                                "items": {"type": "integer", "minimum": 1},
+                                            },
+                                            "unlinked_only": {"type": "boolean", "default": True},
+                                            "throttle_delay": {"type": "number", "minimum": 0.0, "default": 0.5},
+                                            "chunk_size": {"type": "integer", "minimum": 1, "default": 10},
+                                        },
+                                    }
+                                }
+                            },
+                        }
+                    operation.setdefault("responses", {})["202"] = {
+                        "description": "Batch LOD reconciliation task queued.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["409"] = {
+                        "description": "Another non-stale batch LOD reconciliation task is currently active.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif (
+                    openapi_path
+                    in (
+                        "/api/admin/lod/tasks/active",
+                        "/api/v1/admin/lod/tasks/active",
+                        "/api/admin/lod/tasks/{task_id}",
+                        "/api/v1/admin/lod/tasks/{task_id}",
+                    )
+                    and method == "get"
+                ):
+                    lod_task_schema = {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "task_id": {"type": "string"},
+                            "status": {
+                                "type": "string",
+                                "enum": ["pending", "processing", "completed", "failed", "cancelled", "stale_expired"],
+                            },
+                            "state": {"type": "string"},
+                            "stale_reason": {"type": ["string", "null"]},
+                            "dispatched_at": {"type": ["string", "null"]},
+                            "last_heartbeat": {"type": ["string", "null"]},
+                            "expired_at": {"type": ["string", "null"]},
+                            "percentage": {"type": "number"},
+                            "total": {"type": "integer"},
+                            "processed": {"type": "integer"},
+                            "total_resolved": {"type": "integer"},
+                            "counts": {"type": "object"},
+                            "recent_logs": {"type": "array", "items": {"type": "object"}},
+                            "error": {"type": ["string", "null"]},
+                        },
+                    }
+                    data_schema = (
+                        {
+                            "type": "object",
+                            "properties": {
+                                "active_task_id": {"type": ["string", "null"]},
+                                "task": lod_task_schema,
+                            },
+                            "required": ["active_task_id", "task"],
+                        }
+                        if openapi_path.endswith("/active")
+                        else lod_task_schema
+                    )
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Batch LOD reconciliation task status or stale expiration diagnostic summary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {"type": "boolean"},
+                                        "data": data_schema,
+                                        "error": {"type": ["string", "null"]},
+                                    },
+                                    "required": ["success", "data"],
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path in ("/api/semantic-links", "/api/v1/semantic-links") and method == "get":
+                    operation.setdefault("parameters", [])
+                    existing_names = {p.get("name") for p in operation["parameters"] if isinstance(p, dict)}
+                    if "entity_type" not in existing_names:
+                        operation["parameters"].append(
+                            {
+                                "name": "entity_type",
+                                "in": "query",
+                                "required": True,
+                                "schema": {
+                                    "type": "string",
+                                    "enum": ["work", "expression", "manifestation", "contributor"],
+                                },
+                                "description": "Target FRBR or Contributor tier.",
+                            }
+                        )
+                    if "entity_id" not in existing_names:
+                        operation["parameters"].append(
+                            {
+                                "name": "entity_id",
+                                "in": "query",
+                                "required": True,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Target entity primary key.",
+                            }
+                        )
+                elif openapi_path in ("/api/semantic-links", "/api/v1/semantic-links") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "required": ["entity_type", "entity_id", "authority", "external_uri"],
+                                    "properties": {
+                                        "entity_type": {
+                                            "type": "string",
+                                            "enum": ["work", "expression", "manifestation", "contributor"],
+                                        },
+                                        "entity_id": {"type": "integer", "minimum": 1},
+                                        "authority": {
+                                            "type": "string",
+                                            "enum": [
+                                                "dbpedia",
+                                                "wikidata",
+                                                "viaf",
+                                                "musicbrainz",
+                                                "discogs",
+                                                "geonames",
+                                                "wordnet",
+                                                "opencollections",
+                                                "custom_url",
+                                            ],
+                                        },
+                                        "external_uri": {"type": "string", "format": "uri", "maxLength": 2048},
+                                        "pref_label": {"type": ["string", "null"], "maxLength": 500},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation["responses"] = {
+                        "201": {
+                            "description": "Manual semantic link created.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                        },
+                        "400": {
+                            "description": "Validation or SSRF policy error.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "401": {
+                            "description": "Authentication required.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "403": {
+                            "description": "Missing WRITE_METADATA permission or Federation Head mode active.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "404": {
+                            "description": "Target entity not found.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "409": {
+                            "description": "Duplicate semantic link already exists for this entity and URI.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                    }
+                elif openapi_path in ("/api/semantic-links/{link_id}", "/api/v1/semantic-links/{link_id}") and method == "delete":
+                    operation["responses"] = {
+                        "204": {"description": "Semantic link deleted."},
+                        "401": {
+                            "description": "Authentication required.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "403": {
+                            "description": "Missing WRITE_METADATA permission or Federation Head mode active.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                        },
+                        "404": {
+                            "description": "Semantic link not found.",
+                            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                         },
                     }
                 elif openapi_path == "/api/v1/admin/work-links" and method == "post":

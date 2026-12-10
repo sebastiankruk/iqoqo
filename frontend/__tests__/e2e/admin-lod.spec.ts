@@ -220,4 +220,145 @@ test.describe("LOD Reconciliation Dashboard End-to-End Suite", () => {
 
     await expect(startButton).toContainText(/Start full scan/i);
   });
+
+  test("renders stale_expired diagnostics, clears localStorage, supports Reset / Cancel, and unblocks reconcile (C172)", async ({
+    page,
+  }) => {
+    await setupUser(page, ["admin"], ["config:internal", "refetch:metadata", "write:metadata"]);
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo_active_lod_task_id", "stale-task-from-prev-visit");
+    });
+
+    let activeCleared = false;
+    let cancelCalled = false;
+    let reconcileTriggered = false;
+
+    await page.route("**/api/**/admin/lod/tasks/active", route => {
+      if (activeCleared) {
+        route.fulfill({
+          status: 200,
+          json: {
+            success: true,
+            data: { active_task_id: null, task: null },
+          },
+        });
+        return;
+      }
+      route.fulfill({
+        status: 200,
+        json: {
+          success: true,
+          data: {
+            active_task_id: null,
+            task: {
+              task_id: "stale-task-from-prev-visit",
+              status: "stale_expired",
+              state: "PENDING",
+              stale_reason: "pending_timeout",
+              percentage: 0,
+              total: 0,
+              processed: 0,
+              total_resolved: 0,
+              counts: { dbpedia: 0, geonames: 0, wordnet: 0 },
+              recent_logs: [],
+              error: "LOD reconciliation task stayed queued past the startup grace window.",
+            },
+          },
+        },
+      });
+    });
+
+    await page.route("**/api/**/admin/lod/tasks/stale-task-from-prev-visit/cancel", route => {
+      cancelCalled = true;
+      activeCleared = true;
+      route.fulfill({
+        status: 200,
+        json: { success: true, data: { cancelled: true } },
+      });
+    });
+
+    await page.route("**/api/**/admin/lod/cancel", route => {
+      cancelCalled = true;
+      activeCleared = true;
+      route.fulfill({
+        status: 200,
+        json: { success: true, data: { cancelled: true } },
+      });
+    });
+
+    await page.route("**/api/**/admin/lod/tasks/stale-task-from-prev-visit", route => {
+      route.fulfill({
+        status: 200,
+        json: {
+          success: true,
+          data: {
+            task_id: "stale-task-from-prev-visit",
+            status: "stale_expired",
+            state: "PENDING",
+            stale_reason: "pending_timeout",
+            percentage: 0,
+            total: 0,
+            processed: 0,
+            total_resolved: 0,
+            counts: { dbpedia: 0, geonames: 0, wordnet: 0 },
+            recent_logs: [],
+            error: "LOD reconciliation task stayed queued past the startup grace window.",
+          },
+        },
+      });
+    });
+
+    await page.route("**/api/**/admin/lod/reconcile", route => {
+      reconcileTriggered = true;
+      route.fulfill({
+        status: 202,
+        json: {
+          success: true,
+          data: { task_id: "fresh-task-777", status: "pending" },
+        },
+      });
+    });
+
+    await page.route("**/api/**/admin/lod/tasks/fresh-task-777", route => {
+      route.fulfill({
+        status: 200,
+        json: {
+          success: true,
+          data: {
+            task_id: "fresh-task-777",
+            status: "completed",
+            state: "SUCCESS",
+            percentage: 100,
+            total: 1,
+            processed: 1,
+            total_resolved: 1,
+            counts: { dbpedia: 1, geonames: 0, wordnet: 0 },
+            recent_logs: [],
+          },
+        },
+      });
+    });
+
+    await page.goto("/admin/lod");
+
+    await expect(page.getByTestId("lod-stale-expired-badge")).toBeVisible();
+    await expect(page.getByTestId("lod-stale-expired-notice")).toContainText(/startup grace window/i);
+
+    const storedTaskId = await page.evaluate(() => window.localStorage.getItem("iqoqo_active_lod_task_id"));
+    expect(storedTaskId).toBeNull();
+
+    const resetBtn = page.getByTestId("lod-reset-stale-button");
+    await expect(resetBtn).toBeVisible();
+    await Promise.all([
+      page.waitForRequest(req => req.url().includes("/admin/lod/") && req.url().endsWith("/cancel")),
+      resetBtn.click(),
+    ]);
+    await expect.poll(() => cancelCalled).toBe(true);
+
+    const startButton = page.getByTestId("lod-start-scan-button");
+    await expect(startButton).toBeEnabled();
+    await startButton.click();
+    expect(reconcileTriggered).toBe(true);
+  });
 });

@@ -36,6 +36,14 @@ from app.utils.musicbrainz import fetch_audio_metadata
 from app.utils.tmdb import clean_video_title, fetch_video_metadata
 from app.utils.upc import resolve_physical_media
 
+#: Keys belonging exclusively to Work/Expression tiers that must not leak into Manifestation.meta.
+_MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+
+
+def _strip_cross_tier_manifestation_keys(meta_dict: dict[str, Any]) -> dict[str, Any]:
+    """Remove Work/Expression-tier keys from a Manifestation metadata dictionary."""
+    return {k: v for k, v in meta_dict.items() if k not in _MANIFESTATION_DISALLOWED_META_KEYS}
+
 
 def _extract_genres(meta: dict) -> list[str]:
     genres: list[str] = []
@@ -289,6 +297,7 @@ class IngestService:
         )
         if is_lego and candidate_set_num:
             man_meta.setdefault("set_number", str(candidate_set_num).strip())
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -357,6 +366,7 @@ class IngestService:
                 "manufacturer": author_name,
             }
         )
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -415,6 +425,7 @@ class IngestService:
         )
         if "_provenance" in meta:
             man_meta["_provenance"] = meta["_provenance"]
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -492,6 +503,7 @@ class IngestService:
                 "publisher": meta.get("publisher") or meta.get("label"),
             }
         )
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -575,6 +587,7 @@ class IngestService:
                 "publisher": meta.get("publisher"),
             }
         )
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -653,9 +666,9 @@ class IngestService:
                 "author": author_name,
                 "authors": [author_name] if author_name else [],
                 "cover_url": cover_url,
-                "mechanics": mechanics,
             }
         )
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -759,6 +772,7 @@ class IngestService:
         )
         if set_num:
             man_meta.setdefault("set_number", str(set_num).strip())
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,
@@ -856,10 +870,9 @@ class IngestService:
             )
         if work is None:
             work_meta = dict(meta.get("work_meta") or {})
+            work_meta.pop("publisher", None)
             if meta.get("indeks"):
                 work_meta["indeks"] = meta["indeks"]
-            if publisher_val:
-                work_meta["publisher"] = publisher_val
             work = Work(
                 title=title,
                 sort_title=derive_sort_title(title),
@@ -878,8 +891,8 @@ class IngestService:
                 work.eissn = eissn
             if not work.work_kind:
                 work.work_kind = "serial"
-            if publisher_val and isinstance(work.meta, dict) and not work.meta.get("publisher"):
-                work.meta = {**work.meta, "publisher": publisher_val}
+            if isinstance(work.meta, dict) and "publisher" in work.meta:
+                work.meta = {k: v for k, v in work.meta.items() if k != "publisher"}
 
         # 3. Resolve or create Expression for language under serial Work
         lang = str(meta.get("language") or "en").strip().lower()[:10] or "en"
@@ -959,7 +972,6 @@ class IngestService:
             {
                 "title": title,
                 "format": MediaFormat.MAGAZINE,
-                "work_kind": "serial",
             }
         )
         if publisher_val:
@@ -969,12 +981,6 @@ class IngestService:
             man_meta["authors"] = [
                 a for a in man_meta["authors"] if isinstance(a, str) and a.strip().lower() not in {"unknown", "n/a", "none", ""}
             ]
-        if "Authors" in man_meta and isinstance(man_meta["Authors"], list):
-            man_meta["Authors"] = [
-                a for a in man_meta["Authors"] if isinstance(a, str) and a.strip().lower() not in {"unknown", "n/a", "none", ""}
-            ]
-        if issn:
-            man_meta["issn"] = issn
         if issue_number:
             man_meta["issue_number"] = issue_number
         if cum_issue is not None:
@@ -987,6 +993,7 @@ class IngestService:
             man_meta["ean_addon"] = ean_addon
         if full_barcode:
             man_meta["full_barcode"] = full_barcode
+        man_meta = _strip_cross_tier_manifestation_keys(man_meta)
 
         manifestation = Manifestation(
             expression=expression,

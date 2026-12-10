@@ -145,10 +145,11 @@ test.describe("UX/UI Audit Workflow", () => {
       await page.screenshot({ path: auditScreenshotPath("ux_dashboard.png"), fullPage: true });
       console.log(`Dashboard screenshot saved to ${auditScreenshotPath("ux_dashboard.png")}`);
 
-      // Count buttons inside the sticky navbar
-      const navbarButtons = await page.locator("nav button, nav a").all();
+      // Count visible buttons inside the sticky navbar
+      const navbarButtons = await page.locator("nav button:visible, nav a:visible").all();
       console.log(`[AUDIT] Navbar - total interactive components: ${navbarButtons.length}`);
       for (const btn of navbarButtons) {
+        if (!(await btn.isVisible())) continue;
         const text = (await btn.innerText()).trim();
         const ariaLabel = await btn.getAttribute("aria-label");
         console.log(`  - Navbar action: "${text || ariaLabel || "Icon/Link"}"`);

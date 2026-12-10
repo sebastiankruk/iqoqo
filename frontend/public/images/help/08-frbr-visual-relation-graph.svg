@@ -15,347 +15,284 @@
  You should have received a copy of the GNU Affero General Public License
  along with this program.  If not, see <https://www.gnu.org/licenses/>
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<svg id="svg-bp8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp8-title bp8-desc">
-            <title id="bp8-title">08 · Interactive FRBR Visual Relation Graph (/graph) Traversal Engine</title>
-            <desc id="bp8-desc">iqoqo v1.2.0 6-stage architecture diagram for /graph showing UI anchor launch &amp; Library Mode, depth 1–4 validation &amp; clamping, FederationConsent visibility gate, bounded BFS with LOD canonical dedupe, 7 cross-schema edge categories including derivatives, and FRBRRelationGraph canvas with recenter loop.</desc>
-            <style>
-              .bg { fill: #FDFBF7; }
-              .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
-              .hdr-sub { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12.2px; font-weight: 500; fill: #526375; }
-              .ver-pill { fill: #2B3D4F; }
-              .ver-txt { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 11px; font-weight: 700; fill: #FDFBF7; }
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1050" width="1600" height="1050" role="img" aria-labelledby="bp8-title bp8-desc">
+  <title id="bp8-title">Blueprint 8 — Interactive FRBR Visual Relation Graph (/graph) Traversal &amp; Visibility Engine (iqoqo v1.3.0)</title>
+  <desc id="bp8-desc">Graph traversal and data-flow diagram covering UI anchor launch, validation up to 6 hops (220 nodes / 800 edges), visibility and ContainerAggregation FederationConsent pruning, bounded BFS with LOD deduplication, 7 edge categories including owl:sameAs vs rdfs:seeAlso, and the radial UI canvas.</desc>
+  <defs>
+    <pattern id="dots8" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#dcd4c6"/>
+    </pattern>
+    <filter id="shadow8" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1e293b" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arr8-navy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1e293b"/>
+    </marker>
+    <marker id="arr8-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr8-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    </marker>
+  </defs>
+  <style>
+    .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .title-main { font-size: 20px; font-weight: 700; fill: #1e293b; }
+    .subtitle { font-size: 12.5px; fill: #64748b; }
+    .zone-title { font-size: 13.5px; font-weight: 700; fill: #1e293b; }
+    .card-title { font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+    .card-tech { font-size: 10.5px; font-weight: 600; fill: #475569; }
+    .card-body { font-size: 10.5px; fill: #334155; }
+    .badge-text { font-size: 10px; font-weight: 700; fill: #ffffff; letter-spacing: 0.4px; }
+    .pill-text { font-size: 9.5px; font-weight: 600; fill: #334155; }
+    .edge-label { font-size: 9.5px; font-weight: 600; fill: #334155; }
+  </style>
 
-              .z-sand { fill: #F5F2EB; stroke: #CEC5B4; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-indigo { fill: #EEF2F6; stroke: #94A8BC; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-teal { fill: #EDF7F5; stroke: #6BB4AA; stroke-width: 1.4; stroke-dasharray: 6 4; }
-              .z-title { font-family: Georgia, 'Times New Roman', serif; font-size: 13px; font-weight: 700; fill: #2B3D4F; }
-              .z-meta { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.8px; font-weight: 600; fill: #526375; }
+  <!-- Canvas Background -->
+  <rect width="1600" height="1050" fill="#fbf9f5"/>
+  <rect width="1600" height="1050" fill="url(#dots8)"/>
 
-              .card { fill: #FFFFFF; stroke: #D6CFC2; stroke-width: 1.25; }
-              .card-indigo { fill: #FFFFFF; stroke: #2B3D4F; stroke-width: 1.65; }
-              .card-clay { fill: #FFFFFF; stroke: #D15400; stroke-width: 1.75; }
-              .card-teal { fill: #FFFFFF; stroke: #0F766E; stroke-width: 1.65; }
-              .card-crimson { fill: #FEF2F2; stroke: #B91C1C; stroke-width: 1.75; }
-              .card-sub { fill: #F5F2EB; stroke: #D6CFC2; stroke-width: 1; }
+  <!-- Header -->
+  <text x="36" y="42" class="font-sans title-main">Blueprint 8 — Interactive FRBR Visual Relation Graph (/graph) Traversal &amp; Visibility Engine</text>
+  <text x="36" y="62" class="font-sans subtitle">1–6 Hop Bounded BFS &amp; Library Mode • 7 Cross-Schema Edge Categories • ContainerAggregation Consent Pruning • Canonical lod:&lt;digest&gt; Deduplication</text>
+  <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
+  <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
+  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.0</text>
 
-              .b-indigo { fill: #2B3D4F; }
-              .b-clay { fill: #D15400; }
-              .b-teal { fill: #0F766E; }
-              .b-crimson { fill: #B91C1C; }
-              .b-txt { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.4px; font-weight: 700; fill: #FFFFFF; }
+  <!-- TOP ZONE: REQUEST & TRAVERSAL PIPELINE (STEPS 1-4) -->
+  <rect x="36" y="84" width="1528" height="376" rx="14" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="52" y="96" width="84" height="18" rx="4" fill="#1e293b"/>
+  <text x="94" y="109" text-anchor="middle" class="font-sans badge-text">PIPELINE</text>
+  <text x="144" y="109" class="font-sans zone-title">Request, Visibility Pruning &amp; Bounded BFS Traversal Engine (Steps 1–4)</text>
 
-              .c-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12.2px; font-weight: 700; fill: #2B3D4F; }
-              .c-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.1px; font-weight: 400; fill: #475569; }
-              .c-mono { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 500; fill: #2B3D4F; }
-              .c-clay { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #D15400; }
-              .c-teal { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #0F766E; }
-              .c-crimson { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #B91C1C; }
+  <!-- STEP 1 -->
+  <rect x="52" y="128" width="356" height="316" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="66" y="139" width="52" height="18" rx="4" fill="#1e293b"/>
+  <text x="92" y="152" text-anchor="middle" class="font-sans badge-text">STEP 1</text>
+  <text x="126" y="152" class="font-sans card-title">UI Anchor Launch &amp; Picker</text>
+  <rect x="334" y="139" width="60" height="18" rx="4" fill="#c2410c"/>
+  <text x="364" y="151" text-anchor="middle" class="font-sans badge-text">/graph</text>
+  <text x="66" y="175" class="font-sans card-tech">frontend/app/graph/page.tsx</text>
+  <text x="66" y="195" class="font-sans card-body">• Entry anchors on Work, Expression,</text>
+  <text x="74" y="211" class="font-sans card-body">Manifestation, Item, Contributor &amp; Series</text>
+  <text x="66" y="229" class="font-sans card-body">• Query: ?type=...&amp;id=&lt;int&gt;&amp;depth=1..6</text>
+  <rect x="66" y="246" width="328" height="62" rx="6" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="78" y="265" class="font-sans card-title" font-size="11">Library Mode (?mode=library)</text>
+  <text x="78" y="283" class="font-sans card-body" font-size="10">Whole-collection overview across 8 entity types</text>
+  <text x="78" y="299" class="font-sans card-body" font-size="10">without requiring a single seed anchor</text>
 
-              .pill-i { fill: #EEF2F6; stroke: #CBD5E1; stroke-width: 1; }
-              .pill-i-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 600; fill: #2B3D4F; }
-              .pill-c { fill: #FEF3EB; stroke: #E5A073; stroke-width: 1; }
-              .pill-c-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #B84700; }
-              .pill-t { fill: #EDF7F5; stroke: #6BB4AA; stroke-width: 1; }
-              .pill-t-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #0F766E; }
-              .pill-r { fill: #FEF2F2; stroke: #FCA5A5; stroke-width: 1; }
-              .pill-r-t { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size: 8.8px; font-weight: 700; fill: #B91C1C; }
+  <rect x="66" y="320" width="328" height="106" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="78" y="339" class="font-sans card-title" font-size="11">&lt;GraphRootPicker /&gt;</text>
+  <text x="78" y="357" class="font-sans card-body" font-size="10">• Queries GET /api/catalog/graph/search</text>
+  <text x="78" y="375" class="font-sans card-body" font-size="10">• Instant root switching across Works,</text>
+  <text x="86" y="391" class="font-sans card-body" font-size="10">Items, Contributors, and Series</text>
 
-              .e-i { fill: none; stroke: #2B3D4F; stroke-width: 1.9; stroke-linejoin: round; }
-              .e-t { fill: none; stroke: #0F766E; stroke-width: 1.9; stroke-linejoin: round; }
-              .e-c { fill: none; stroke: #D15400; stroke-width: 1.9; stroke-linejoin: round; }
-              .e-loop { fill: none; stroke: #D15400; stroke-width: 2; stroke-dasharray: 6 4; stroke-linejoin: round; }
-              .mk-i { fill: #2B3D4F; }
-              .mk-t { fill: #0F766E; }
-              .mk-c { fill: #D15400; }
+  <!-- STEP 2 -->
+  <rect x="434" y="128" width="356" height="316" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="448" y="139" width="52" height="18" rx="4" fill="#1e293b"/>
+  <text x="474" y="152" text-anchor="middle" class="font-sans badge-text">STEP 2</text>
+  <text x="508" y="152" class="font-sans card-title">API Validation &amp; Caps</text>
+  <rect x="720" y="139" width="56" height="18" rx="4" fill="#c2410c"/>
+  <text x="748" y="151" text-anchor="middle" class="font-sans badge-text">60/min</text>
+  <text x="448" y="175" class="font-sans card-tech">GET /api/catalog/graph (@optional_auth)</text>
+  <rect x="448" y="190" width="328" height="236" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="460" y="210" class="font-sans card-body">• mode in {neighborhood, library}</text>
+  <text x="460" y="229" class="font-sans card-body">• entity_type in {work, expression, manifestation,</text>
+  <text x="468" y="245" class="font-sans card-body">item, person, contributor, series} + 8 library types</text>
+  <text x="460" y="265" class="font-sans card-body" font-weight="700" fill="#0f172a">• depth clamped to [1, 6] (MAX_GRAPH_DEPTH = 6)</text>
+  <text x="460" y="285" class="font-sans card-body">• max_nodes &lt;= 150 (220 via MAX_GRAPH_NODES_DEEP</text>
+  <text x="468" y="301" class="font-sans card-body">at depth 5..6)</text>
+  <text x="460" y="321" class="font-sans card-body">• max_edges default 400 / ceiling 600</text>
+  <text x="468" y="337" class="font-sans card-body">(800 via MAX_GRAPH_EDGES_CEILING at depth 5..6)</text>
+  <text x="460" y="357" class="font-sans card-body">• Validates 7 edge categories: {frbr, series,</text>
+  <text x="468" y="373" class="font-sans card-body">parts_expansions, derivatives, contributors, maps, lod}</text>
 
-              .legend-bg { fill: #F5F2EB; stroke: #D6CFC2; stroke-width: 1.25; }
-              .legend-h { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; fill: #2B3D4F; }
-              .legend-t { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.8px; font-weight: 500; fill: #2B3D4F; }
-            </style>
-            <defs>
-              <pattern id="b8-dots" width="20" height="20" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1" fill="#E6E0D4"/>
-              </pattern>
-              <filter id="b8-sh" x="-6%" y="-6%" width="112%" height="118%">
-                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#2B3D4F" flood-opacity="0.08"/>
-              </filter>
-              <marker id="b8-mk-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-i"/></marker>
-              <marker id="b8-mk-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-t"/></marker>
-              <marker id="b8-mk-c" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-c"/></marker>
-            </defs>
+  <!-- STEP 3 -->
+  <rect x="816" y="128" width="356" height="316" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="830" y="139" width="52" height="18" rx="4" fill="#b91c1c"/>
+  <text x="856" y="152" text-anchor="middle" class="font-sans badge-text">STEP 3</text>
+  <text x="890" y="152" class="font-sans card-title" fill="#991b1b">Visibility &amp; Consent Gate</text>
+  <rect x="1116" y="139" width="42" height="18" rx="4" fill="#c2410c"/>
+  <text x="1137" y="151" text-anchor="middle" class="font-sans badge-text">C173</text>
+  <text x="830" y="175" class="font-sans card-tech" fill="#7f1d1d">GraphService.is_item_visible_to_viewer()</text>
+  <rect x="830" y="190" width="328" height="114" rx="6" fill="#ffffff" stroke="#fca5a5"/>
+  <text x="842" y="210" class="font-sans card-body">• Resolves viewer_user_id &amp; viewer_friend_ids</text>
+  <text x="842" y="229" class="font-sans card-body">• Item included ONLY if:</text>
+  <text x="850" y="246" class="font-sans card-body">1) Owned by viewer, OR</text>
+  <text x="850" y="263" class="font-sans card-body">2) friends_only owned by accepted friend, OR</text>
+  <text x="850" y="280" class="font-sans card-body">3) public AND owner consented</text>
 
-            <!-- Background -->
-            <rect x="0" y="0" width="1440" height="940" class="bg"/>
-            <rect x="0" y="0" width="1440" height="940" fill="url(#b8-dots)"/>
+  <rect x="830" y="314" width="328" height="112" rx="6" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="842" y="333" class="font-sans card-title" font-size="11" fill="#991b1b">C173 FederationConsent &amp; Container Pruning</text>
+  <text x="842" y="351" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Prunes federated_collection=False opt-out owners</text>
+  <text x="842" y="369" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Applies identical visibility check to child Items</text>
+  <text x="850" y="385" class="font-sans card-body" font-size="10" fill="#7f1d1d">inside ContainerAggregation edges</text>
+  <text x="842" y="403" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Hidden anchor Item returns strict 404</text>
 
-            <!-- Header -->
-            <text x="36" y="36" class="hdr-title">08 · Interactive FRBR Visual Relation Graph (/graph) Traversal Engine</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.2.0 — Depth 1–4 BFS, Library Mode, FederationConsent Gate, 7 Edge Categories &amp; LOD Canonical Dedupe</text>
-            <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
-            <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.2.0</text>
+  <!-- STEP 4 -->
+  <rect x="1198" y="128" width="350" height="316" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="1212" y="139" width="52" height="18" rx="4" fill="#c2410c"/>
+  <text x="1238" y="152" text-anchor="middle" class="font-sans badge-text">STEP 4</text>
+  <text x="1272" y="152" class="font-sans card-title">Bounded BFS &amp; LOD Dedupe</text>
+  <rect x="1482" y="139" width="52" height="18" rx="4" fill="#c2410c"/>
+  <text x="1508" y="151" text-anchor="middle" class="font-sans badge-text">1..6 Hops</text>
+  <text x="1212" y="175" class="font-sans card-tech">build_neighborhood() / build_library_graph()</text>
+  <rect x="1212" y="190" width="322" height="114" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="1224" y="210" class="font-sans card-body">• Expands BFS frontier up to depth &lt;= 6</text>
+  <text x="1224" y="229" class="font-sans card-body">• Fan-out throttles at deep hops:</text>
+  <text x="1232" y="246" class="font-sans card-body">MAX_NEIGHBORS_PER_NODE_DEEP = 25</text>
+  <text x="1232" y="263" class="font-sans card-body">MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP = 15 (hop &gt;= 4)</text>
+  <text x="1224" y="283" class="font-sans card-body">• Halts at len(nodes) &gt;= max_nodes OR edges cap</text>
 
-            <!-- ==================== TOP ROW: STAGES 1 -> 2 -> 3 -> 4 ==================== -->
-            <rect x="36" y="84" width="1368" height="348" rx="14" class="z-indigo"/>
-            <rect x="50" y="94" width="82" height="19" rx="5" class="b-indigo"/>
-            <text x="91" y="107" text-anchor="middle" class="b-txt">STAGES 1–4</text>
-            <text x="142" y="108" class="z-title">Anchor Launch, Validation, Visibility Gate &amp; Bounded BFS Engine</text>
+  <rect x="1212" y="314" width="322" height="112" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="1224" y="333" class="font-sans card-title" font-size="11" fill="#9a3412">C164 Canonical LOD Node Deduplication</text>
+  <text x="1224" y="351" class="font-sans card-body" font-size="10">• _canonical_lod_uri() normalizes HTTP/HTTPS/trailing /</text>
+  <text x="1224" y="369" class="font-sans card-body" font-size="10">• Mints deterministic lod:&lt;digest&gt; node IDs</text>
+  <text x="1224" y="387" class="font-sans card-body" font-size="10">• Enforces contributor anchor priority over Works</text>
 
-            <!-- Stage 1 -->
-            <g filter="url(#b8-sh)">
-              <rect x="50" y="124" width="318" height="294" rx="10" class="card-indigo"/>
-              <rect x="62" y="135" width="48" height="17" rx="4" class="b-indigo"/>
-              <text x="86" y="147" text-anchor="middle" class="b-txt">STAGE 1</text>
-              <rect x="304" y="135" width="52" height="17" rx="4" class="b-clay"/>
-              <text x="330" y="147" text-anchor="middle" class="b-txt">v1.2.0</text>
-              <text x="62" y="170" class="c-title">1. UI Anchor Launch &amp; Root Picker</text>
+  <!-- BOTTOM LEFT ZONE: STEP 5 — 7 CROSS-SCHEMA EDGE CATEGORIES -->
+  <rect x="36" y="492" width="1020" height="476" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="52" y="504" width="52" height="18" rx="4" fill="#1e293b"/>
+  <text x="78" y="517" text-anchor="middle" class="font-sans badge-text">STEP 5</text>
+  <text x="112" y="517" class="font-sans zone-title">7 Cross-Schema Edge Categories (catalog + inventory joins)</text>
 
-              <text x="62" y="192" class="c-body">Entry from 6 entity detail pages:</text>
-              <text x="62" y="209" class="c-mono">Work • Expression • Manifestation</text>
-              <text x="62" y="224" class="c-mono">Item • Contributor • Series</text>
+  <!-- Cat 1: frbr -->
+  <rect x="52" y="536" width="236" height="196" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="64" y="547" width="44" height="18" rx="4" fill="#1e293b"/>
+  <text x="86" y="560" text-anchor="middle" class="font-sans badge-text">1. frbr</text>
+  <text x="64" y="581" class="font-sans card-title">Core WEMI Hierarchy</text>
+  <text x="64" y="601" class="font-sans card-body">• Work &lt;-&gt; Expression</text>
+  <text x="64" y="619" class="font-sans card-body">• Expression &lt;-&gt; Manifestation</text>
+  <text x="64" y="637" class="font-sans card-body">• Manifestation &lt;-&gt; Item</text>
+  <text x="64" y="655" class="font-sans card-body">• Bidirectional traversal</text>
 
-              <rect x="62" y="238" width="294" height="54" rx="7" class="pill-i"/>
-              <text x="72" y="255" class="pill-i-t">frontend/app/graph/page.tsx</text>
-              <text x="72" y="270" class="pill-i-t">/graph?type=...&amp;id=&lt;int&gt;&amp;depth=1..4</text>
-              <text x="72" y="284" class="c-clay">Library Mode: ?mode=library</text>
+  <!-- Cat 2: series -->
+  <rect x="302" y="536" width="236" height="196" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow8)"/>
+  <rect x="314" y="547" width="54" height="18" rx="4" fill="#1e293b"/>
+  <text x="341" y="560" text-anchor="middle" class="font-sans badge-text">2. series</text>
+  <text x="314" y="581" class="font-sans card-title">Multi-Series Membership</text>
+  <text x="314" y="601" class="font-sans card-body">• WorkSeriesMembership -&gt;</text>
+  <text x="322" y="617" class="font-sans card-body">Container Series Work</text>
+  <text x="314" y="635" class="font-sans card-body">• Carries decimal sequence</text>
+  <text x="322" y="651" class="font-sans card-body">labels (e.g. #1.5, #8)</text>
 
-              <rect x="62" y="304" width="294" height="62" rx="7" class="card-sub"/>
-              <text x="72" y="322" class="c-title">&lt;GraphRootPicker /&gt;</text>
-              <text x="72" y="339" class="c-mono">GET /api/catalog/graph/search</text>
-              <text x="72" y="355" class="c-body">Instant typeahead anchor switcher</text>
+  <!-- Cat 3: parts_expansions -->
+  <rect x="552" y="536" width="236" height="196" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow8)"/>
+  <rect x="564" y="547" width="116" height="18" rx="4" fill="#1e293b"/>
+  <text x="622" y="560" text-anchor="middle" class="font-sans badge-text">3. parts_expansions</text>
+  <text x="564" y="581" class="font-sans card-title">Parts, Sets &amp; Expansions</text>
+  <text x="564" y="601" class="font-sans card-body">• WorkPart (hasPart)</text>
+  <text x="564" y="619" class="font-sans card-body">• WorkExpansionLink (F15)</text>
+  <text x="564" y="637" class="font-sans card-body">• ContainerAggregation</text>
+  <text x="572" y="653" class="font-sans card-body">(consent-pruned, C173)</text>
 
-              <text x="62" y="394" class="c-teal">Deep-linkable URL query state</text>
-            </g>
+  <!-- Cat 4: derivatives -->
+  <rect x="802" y="536" width="238" height="196" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="814" y="547" width="84" height="18" rx="4" fill="#c2410c"/>
+  <text x="856" y="560" text-anchor="middle" class="font-sans badge-text">4. derivatives</text>
+  <rect x="974" y="547" width="54" height="18" rx="4" fill="#c2410c"/>
+  <text x="1001" y="559" text-anchor="middle" class="font-sans badge-text">Cross</text>
+  <text x="814" y="581" class="font-sans card-title">Cross-Media WorkRelation</text>
+  <text x="814" y="601" class="font-sans card-body">• adaptation_of, based_on,</text>
+  <text x="822" y="617" class="font-sans card-body">sequel_to, prequel_to,</text>
+  <text x="822" y="633" class="font-sans card-body">spin_off_of, remake_of</text>
+  <text x="814" y="651" class="font-sans card-body">• Links books, films &amp; games</text>
 
-            <!-- Stage 2 -->
-            <g filter="url(#b8-sh)">
-              <rect x="392" y="124" width="318" height="294" rx="10" class="card-indigo"/>
-              <rect x="404" y="135" width="48" height="17" rx="4" class="b-indigo"/>
-              <text x="428" y="147" text-anchor="middle" class="b-txt">STAGE 2</text>
-              <rect x="646" y="135" width="52" height="17" rx="4" class="b-clay"/>
-              <text x="672" y="147" text-anchor="middle" class="b-txt">v1.2.0</text>
-              <text x="404" y="170" class="c-title">2. Validation &amp; Clamping</text>
-              <text x="404" y="191" class="c-mono">GET /api/catalog/graph (60/min)</text>
-              <text x="404" y="207" class="c-teal">Auth: @optional_auth</text>
+  <!-- Cat 5: contributors -->
+  <rect x="52" y="750" width="318" height="202" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="66" y="761" width="90" height="18" rx="4" fill="#0f766e"/>
+  <text x="111" y="774" text-anchor="middle" class="font-sans badge-text">5. contributors</text>
+  <text x="66" y="795" class="font-sans card-title">Tiered Contributor Agents</text>
+  <text x="66" y="815" class="font-sans card-body">• WorkContribution (author, composer, director)</text>
+  <text x="66" y="833" class="font-sans card-body">• ExpressionContribution (translator, narrator)</text>
+  <text x="66" y="851" class="font-sans card-body">• ManifestationContribution (publisher, studio)</text>
+  <text x="66" y="869" class="font-sans card-body">• Contributor URLs safely query-encoded</text>
 
-              <rect x="404" y="220" width="294" height="184" rx="7" class="card-sub"/>
-              <text x="414" y="239" class="c-mono">• mode: neighborhood | library</text>
-              <text x="414" y="257" class="c-mono">• 7 entity_types incl. person,</text>
-              <text x="414" y="272" class="c-mono">  contributor, series</text>
-              <text x="414" y="292" class="c-clay">• depth clamped [1, 4]</text>
-              <text x="414" y="308" class="c-mono">  (MAX_GRAPH_DEPTH = 4)</text>
-              <text x="414" y="328" class="c-mono">• max_nodes &lt;= 150</text>
-              <text x="414" y="346" class="c-mono">• max_edges: 400 (ceiling 600)</text>
-              <text x="414" y="366" class="c-teal">• 7 edge categories validated</text>
-              <text x="414" y="384" class="c-teal">• 8 library entity types validated</text>
-            </g>
+  <!-- Cat 6: maps -->
+  <rect x="386" y="750" width="318" height="202" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="400" y="761" width="54" height="18" rx="4" fill="#0f766e"/>
+  <text x="427" y="774" text-anchor="middle" class="font-sans badge-text">6. maps</text>
+  <text x="400" y="795" class="font-sans card-title">Cartographic Map Attachments</text>
+  <text x="400" y="815" class="font-sans card-body">• Manifestation.meta.map_attachments</text>
+  <text x="400" y="833" class="font-sans card-body">• Surfaces cloth, fold-out &amp; endpaper maps</text>
+  <text x="400" y="851" class="font-sans card-body">• Links directly to interactive MapViewerModal</text>
 
-            <!-- Stage 3 -->
-            <g filter="url(#b8-sh)">
-              <rect x="734" y="124" width="318" height="294" rx="10" class="card-crimson"/>
-              <rect x="746" y="135" width="48" height="17" rx="4" class="b-crimson"/>
-              <text x="770" y="147" text-anchor="middle" class="b-txt">STAGE 3</text>
-              <rect x="988" y="135" width="52" height="17" rx="4" class="b-clay"/>
-              <text x="1014" y="147" text-anchor="middle" class="b-txt">v1.2.0</text>
-              <text x="746" y="170" class="c-title">3. Visibility &amp; Consent Gate</text>
-              <text x="746" y="191" class="c-mono">GraphService.is_item_visible_to_viewer()</text>
-              <text x="746" y="208" class="c-crimson">+ FederationConsent opt-out check</text>
+  <!-- Cat 7: lod -->
+  <rect x="720" y="750" width="320" height="202" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow8)"/>
+  <rect x="734" y="761" width="44" height="18" rx="4" fill="#0f766e"/>
+  <text x="756" y="774" text-anchor="middle" class="font-sans badge-text">7. lod</text>
+  <text x="734" y="795" class="font-sans card-title">4-Tier SemanticLink Authorities</text>
+  <text x="734" y="815" class="font-sans card-body">• Accepted SemanticLinks on W, E, M &amp; Contributor</text>
+  <text x="734" y="833" class="font-sans card-body" font-weight="600" fill="#0f766e">• same_as edge: formal LOD (owl:sameAs)</text>
+  <text x="734" y="851" class="font-sans card-body" font-weight="600" fill="#c2410c">• see_also edge: custom_url (rdfs:seeAlso, C166)</text>
+  <text x="734" y="869" class="font-sans card-body">• Deduplicated into lod:&lt;digest&gt; external hubs</text>
 
-              <rect x="746" y="222" width="294" height="92" rx="7" class="card"/>
-              <text x="756" y="240" class="c-teal">Item Included ONLY If:</text>
-              <text x="756" y="259" class="c-body">1. Consented (federated_collection)</text>
-              <text x="756" y="274" class="c-body">   AND public (!is_hidden)</text>
-              <text x="756" y="291" class="c-body">2. OR owned by viewer_user_id</text>
-              <text x="756" y="307" class="c-body">3. OR friends_only by accepted friend</text>
+  <!-- BOTTOM RIGHT ZONE: STEP 6 — INTERACTIVE UI CANVAS -->
+  <rect x="1084" y="492" width="480" height="476" rx="14" fill="#eef7f6" stroke="#8ec5be" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="1100" y="504" width="52" height="18" rx="4" fill="#0f766e"/>
+  <text x="1126" y="517" text-anchor="middle" class="font-sans badge-text">STEP 6</text>
+  <text x="1160" y="517" class="font-sans zone-title">Interactive Radial Canvas &amp; Inspector</text>
 
-              <rect x="746" y="326" width="294" height="78" rx="7" class="pill-r"/>
-              <text x="756" y="344" class="c-crimson">Fail-Closed Enforcement:</text>
-              <text x="756" y="362" class="c-body">• Hidden anchor Item → HTTP 404</text>
-              <text x="756" y="379" class="c-body">• Unconsented / private neighbors</text>
-              <text x="756" y="394" class="c-body">  silently pruned during expansion</text>
-            </g>
+  <rect x="1100" y="536" width="448" height="416" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow8)"/>
+  <text x="1116" y="558" class="font-sans card-title">FRBRRelationGraph (frbr-relation-graph.tsx)</text>
+  <text x="1116" y="576" class="font-sans card-tech">Client-Side Concentric Radial Layout &amp; Controls</text>
 
-            <!-- Stage 4 -->
-            <g filter="url(#b8-sh)">
-              <rect x="1076" y="124" width="314" height="294" rx="10" class="card-clay"/>
-              <rect x="1088" y="135" width="48" height="17" rx="4" class="b-clay"/>
-              <text x="1112" y="147" text-anchor="middle" class="b-txt">STAGE 4</text>
-              <rect x="1326" y="135" width="52" height="17" rx="4" class="b-clay"/>
-              <text x="1352" y="147" text-anchor="middle" class="b-txt">v1.2.0</text>
-              <text x="1088" y="170" class="c-title">4. Bounded BFS &amp; LOD Dedupe</text>
-              <text x="1088" y="191" class="c-mono">build_neighborhood() /</text>
-              <text x="1088" y="206" class="c-mono">build_library_graph()</text>
+  <rect x="1116" y="592" width="416" height="162" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="1128" y="612" class="font-sans card-title" font-size="11">Concentric 1–6 Hop Radial Rings</text>
+  <text x="1128" y="631" class="font-sans card-body" font-size="10">• Anchor node pinned at center (hop 0)</text>
+  <text x="1128" y="649" class="font-sans card-body" font-size="10">• Concentric outer rings for hops 1..6 (MIN_GRAPH_ZOOM = 0.22)</text>
+  <text x="1128" y="667" class="font-sans card-body" font-size="10">• 7 category toggle chips + &lt;= 4 primary entity filter pills</text>
+  <text x="1128" y="685" class="font-sans card-body" font-size="10">• Live node label search highlight + pan/zoom/reset controls</text>
+  <text x="1128" y="703" class="font-sans card-body" font-size="10">• Distinct edge styling for same_as vs see_also &amp; cross-media</text>
 
-              <rect x="1088" y="220" width="290" height="82" rx="7" class="card-sub"/>
-              <text x="1098" y="238" class="c-body">• Expands up to depth &lt;= 4</text>
-              <text x="1098" y="255" class="c-mono">• MAX_NEIGHBORS_PER_NODE_DEEP=25</text>
-              <text x="1098" y="272" class="c-body">• Halts at max_nodes / max_edges</text>
-              <text x="1098" y="290" class="c-clay">• Emits meta.truncated = true</text>
+  <rect x="1116" y="768" width="416" height="168" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="1128" y="788" class="font-sans card-title" font-size="11" fill="#9a3412">Side Detail Inspector &amp; Graph Pivoting</text>
+  <text x="1128" y="807" class="font-sans card-body" font-size="10">• Displays entity badge, FRBR tier, hop distance &amp; relation type</text>
+  <text x="1128" y="825" class="font-sans card-body" font-size="10">• "Recenter Graph on This Node" pivots traversal to any internal node</text>
+  <text x="1128" y="843" class="font-sans card-body" font-size="10">• "Open Entity Page" navigates to /work, /expression, /manifestation,</text>
+  <text x="1136" y="859" class="font-sans card-body" font-size="10">/item, or /contributor</text>
+  <text x="1128" y="877" class="font-sans card-body" font-size="10">• External lod:&lt;digest&gt; nodes open verified http(s) authority links</text>
 
-              <rect x="1088" y="314" width="290" height="90" rx="7" class="pill-c"/>
-              <text x="1098" y="332" class="pill-c-t">Canonical LOD Dedupe (C164):</text>
-              <text x="1098" y="350" class="c-mono">_canonical_lod_uri() → lod:&lt;digest&gt;</text>
-              <text x="1098" y="368" class="c-body">Deterministic external URI nodes</text>
-              <text x="1098" y="385" class="c-body">+ contributor anchor priority</text>
-            </g>
+  <!-- DIRECTED EDGES -->
+  <!-- Step 1 -> Step 2 -->
+  <path d="M 408 286 L 432 286" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr8-navy)"/>
+  <!-- Step 2 -> Step 3 -->
+  <path d="M 790 286 L 814 286" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr8-navy)"/>
+  <!-- Step 3 -> Step 4 -->
+  <path d="M 1172 286 L 1196 286" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr8-orange)"/>
 
-            <!-- Top Row Horizontal Arrows -->
-            <path d="M 368 271 L 390 271" class="e-i" marker-end="url(#b8-mk-i)"/>
-            <path d="M 710 271 L 732 271" class="e-i" marker-end="url(#b8-mk-i)"/>
-            <path d="M 1052 271 L 1074 271" class="e-c" marker-end="url(#b8-mk-c)"/>
+  <!-- Step 4 -> Step 5 (Queries 7 Categories) -->
+  <path d="M 1244 444 L 1244 472 L 546 472 L 546 490" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr8-orange)"/>
 
-            <!-- ==================== BOTTOM ROW: STAGE 5 & STAGE 6 ==================== -->
-            <!-- Stage 5: 7 Cross-Schema Edge Categories -->
-            <rect x="36" y="458" width="914" height="388" rx="14" class="z-sand"/>
-            <rect x="50" y="469" width="54" height="19" rx="5" class="b-indigo"/>
-            <text x="77" y="482" text-anchor="middle" class="b-txt">STAGE 5</text>
-            <text x="114" y="483" class="z-title">5. 7 Cross-Schema Edge Categories (catalog + inventory)</text>
-            <text x="936" y="482" text-anchor="end" class="z-meta">4+3 CATEGORY GRID</text>
+  <!-- Step 4 -> Step 6 (Graph Payload JSON) -->
+  <path d="M 1344 444 L 1344 490" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr8-teal)"/>
+  <rect x="1264" y="462" width="160" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="1344" y="474" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">{ nodes[], edges[], meta }</text>
 
-            <!-- Top 4 Mini-Cards (y=502..656, h=154, w=210, gap=14) -->
-            <!-- 1. frbr -->
-            <g filter="url(#b8-sh)">
-              <rect x="50" y="502" width="210" height="154" rx="9" class="card-indigo"/>
-              <rect x="60" y="512" width="44" height="17" rx="4" class="b-indigo"/>
-              <text x="82" y="524" text-anchor="middle" class="b-txt">frbr</text>
-              <text x="60" y="548" class="c-title">Core WEMI Spine</text>
-              <text x="60" y="570" class="c-mono">Work ↔ Expression</text>
-              <text x="60" y="587" class="c-mono">↔ Manifestation</text>
-              <text x="60" y="604" class="c-mono">↔ Item</text>
-              <text x="60" y="636" class="c-body">4-tier hierarchy links</text>
-            </g>
+  <!-- Step 5 -> Step 6 -->
+  <path d="M 1056 730 L 1082 730" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr8-teal)"/>
 
-            <!-- 2. series -->
-            <g filter="url(#b8-sh)">
-              <rect x="274" y="502" width="210" height="154" rx="9" class="card"/>
-              <rect x="284" y="512" width="52" height="17" rx="4" class="b-indigo"/>
-              <text x="310" y="524" text-anchor="middle" class="b-txt">series</text>
-              <text x="284" y="548" class="c-title">Series Memberships</text>
-              <text x="284" y="570" class="c-mono">WorkSeriesMembership</text>
-              <text x="284" y="587" class="c-body">→ Container Series Work</text>
-              <text x="284" y="620" class="c-body">Supports decimal order</text>
-              <text x="284" y="636" class="c-body">(e.g. 1.5, 8) &amp; multi-series</text>
-            </g>
+  <!-- Step 6 -> Step 1 (Recenter Pivot) -->
+  <path d="M 1324 968 L 1324 982 L 230 982 L 230 446" fill="none" stroke="#c2410c" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr8-orange)"/>
+  <rect x="668" y="972" width="218" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="777" y="984" text-anchor="middle" class="font-sans edge-label" fill="#9a3412">Recenter Graph on Selected Node</text>
 
-            <!-- 3. parts_expansions -->
-            <g filter="url(#b8-sh)">
-              <rect x="498" y="502" width="210" height="154" rx="9" class="card"/>
-              <rect x="508" y="512" width="110" height="17" rx="4" class="b-indigo"/>
-              <text x="563" y="524" text-anchor="middle" class="b-txt">parts_expansions</text>
-              <text x="508" y="548" class="c-title">Complex &amp; Containers</text>
-              <text x="508" y="570" class="c-mono">• WorkPart (hasPart)</text>
-              <text x="508" y="588" class="c-mono">• WorkExpansionLink</text>
-              <text x="508" y="606" class="c-mono">• ContainerAggregation</text>
-              <text x="508" y="636" class="c-body">Anthologies, games, LEGO</text>
-            </g>
+  <!-- LEGEND FOOTER -->
+  <rect x="36" y="998" width="1528" height="40" rx="10" fill="#f3efe6" stroke="#d6cfc2"/>
+  <line x1="110" y1="1018" x2="156" y2="1018" stroke="#1e293b" stroke-width="2" marker-end="url(#arr8-navy)"/>
+  <text x="168" y="1022" class="font-sans edge-label">API Request &amp; Parameter Validation</text>
 
-            <!-- 4. derivatives (v1.2.0 NEW) -->
-            <g filter="url(#b8-sh)">
-              <rect x="722" y="502" width="214" height="154" rx="9" class="card-clay"/>
-              <rect x="732" y="512" width="76" height="17" rx="4" class="b-clay"/>
-              <text x="770" y="524" text-anchor="middle" class="b-txt">derivatives</text>
-              <rect x="854" y="512" width="72" height="17" rx="4" class="b-clay"/>
-              <text x="890" y="524" text-anchor="middle" class="b-txt">v1.2.0 NEW</text>
-              <text x="732" y="548" class="c-title">Cross-Media Links</text>
-              <text x="732" y="570" class="c-clay">WorkRelation</text>
-              <text x="732" y="590" class="c-mono">• adaptation_of</text>
-              <text x="732" y="607" class="c-mono">• based_on</text>
-              <text x="732" y="624" class="c-mono">• sequel_to</text>
-              <text x="732" y="644" class="c-body">Book ↔ Film ↔ Game</text>
-            </g>
+  <line x1="410" y1="1018" x2="456" y2="1018" stroke="#0f766e" stroke-width="2" marker-end="url(#arr8-teal)"/>
+  <text x="468" y="1022" class="font-sans edge-label">Graph JSON Payload (Hops 1..6, 7 Categories)</text>
 
-            <!-- Bottom 3 Mini-Cards (y=672..832, h=160, w=284, gap=17) -->
-            <!-- 5. contributors -->
-            <g filter="url(#b8-sh)">
-              <rect x="50" y="672" width="284" height="160" rx="9" class="card-teal"/>
-              <rect x="60" y="682" width="84" height="17" rx="4" class="b-teal"/>
-              <text x="102" y="694" text-anchor="middle" class="b-txt">contributors</text>
-              <text x="60" y="718" class="c-title">FRBRoo Agents &amp; Credits</text>
-              <text x="60" y="740" class="c-mono">• WorkContribution</text>
-              <text x="60" y="757" class="c-mono">• ExpressionContribution</text>
-              <text x="60" y="774" class="c-mono">• ManifestationContribution</text>
-              <text x="60" y="806" class="c-teal">URL query-encoded Contributor IDs</text>
-            </g>
+  <line x1="760" y1="1018" x2="806" y2="1018" stroke="#c2410c" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr8-orange)"/>
+  <text x="818" y="1022" class="font-sans edge-label">Interactive Node Recenter / Pivot</text>
 
-            <!-- 6. maps -->
-            <g filter="url(#b8-sh)">
-              <rect x="351" y="672" width="284" height="160" rx="9" class="card-teal"/>
-              <rect x="361" y="682" width="48" height="17" rx="4" class="b-teal"/>
-              <text x="385" y="694" text-anchor="middle" class="b-txt">maps</text>
-              <text x="361" y="718" class="c-title">Cartographic Supplements</text>
-              <text x="361" y="742" class="c-mono">Manifestation.meta</text>
-              <text x="361" y="758" class="c-mono">  .map_attachments</text>
-              <text x="361" y="786" class="c-body">Links books &amp; boxed games to</text>
-              <text x="361" y="802" class="c-body">attached cloth/fold-out maps</text>
-            </g>
+  <rect x="1060" y="1011" width="14" height="14" rx="3" fill="#b91c1c"/>
+  <text x="1082" y="1022" class="font-sans edge-label">C173 Visibility &amp; Consent Pruning</text>
 
-            <!-- 7. lod -->
-            <g filter="url(#b8-sh)">
-              <rect x="652" y="672" width="284" height="160" rx="9" class="card-teal"/>
-              <rect x="662" y="682" width="40" height="17" rx="4" class="b-teal"/>
-              <text x="682" y="694" text-anchor="middle" class="b-txt">lod</text>
-              <text x="662" y="718" class="c-title">External Linked Open Data</text>
-              <text x="662" y="742" class="c-mono">SemanticLink (status=="accepted")</text>
-              <text x="662" y="762" class="c-clay">Canonical ID: lod:&lt;digest&gt;</text>
-              <text x="662" y="788" class="c-body">DBpedia • GeoNames • WordNet •</text>
-              <text x="662" y="804" class="c-body">Wikidata • OpenCollections.org</text>
-            </g>
-
-            <!-- Stage 6: Interactive Canvas -->
-            <rect x="974" y="458" width="430" height="388" rx="14" class="z-teal"/>
-            <rect x="988" y="469" width="54" height="19" rx="5" class="b-teal"/>
-            <text x="1015" y="482" text-anchor="middle" class="b-txt">STAGE 6</text>
-            <text x="1052" y="483" class="z-title">6. Interactive Canvas</text>
-
-            <g filter="url(#b8-sh)">
-              <rect x="988" y="502" width="402" height="330" rx="10" class="card-teal"/>
-              <text x="1002" y="524" class="c-title">FRBRRelationGraph</text>
-              <text x="1002" y="542" class="c-mono">frbr-relation-graph.tsx</text>
-
-              <rect x="1002" y="556" width="374" height="114" rx="7" class="card-sub"/>
-              <text x="1012" y="575" class="c-body">• Radial outer-ring layout for hop 3–4 depth</text>
-              <text x="1012" y="594" class="c-teal">• 7 category toggle chips (live edge filter)</text>
-              <text x="1012" y="613" class="c-mono">• &lt;= 4 primary entity filter pills (Library Mode)</text>
-              <text x="1012" y="632" class="c-body">• Live node label search highlight</text>
-              <text x="1012" y="651" class="c-body">• Smooth pan / zoom / fit controls</text>
-
-              <rect x="1002" y="682" width="374" height="136" rx="7" class="pill-c"/>
-              <text x="1012" y="702" class="pill-c-t">Side Detail Inspector:</text>
-              <text x="1012" y="724" class="c-title">• Open Entity Page</text>
-              <text x="1012" y="741" class="c-body">  Jump to /work, /manifestation, /item, /series</text>
-              <text x="1012" y="762" class="c-title">• External Authority Links</text>
-              <text x="1012" y="779" class="c-body">  Dereference DBpedia, Wikidata, OpenCollections</text>
-              <text x="1012" y="802" class="c-clay">• ★ Recenter Graph on This Node →</text>
-            </g>
-
-            <!-- Inter-Row Routing Arrows -->
-            <!-- Stage 4 -> Stage 5 & Stage 6 -->
-            <path d="M 1188 418 L 1188 456" class="e-t" marker-end="url(#b8-mk-t)"/>
-            <rect x="1126" y="432" width="124" height="18" rx="4" class="pill-t"/>
-            <text x="1188" y="444" text-anchor="middle" class="pill-t-t">Nodes + Edges JSON</text>
-
-            <path d="M 1110 418 L 1110 442 L 492 442 L 492 456" class="e-c" marker-end="url(#b8-mk-c)"/>
-
-            <!-- Stage 5 -> Stage 6 -->
-            <path d="M 950 652 L 972 652" class="e-t" marker-end="url(#b8-mk-t)"/>
-
-            <!-- Feedback Loop Arrow: Stage 6 -> Stage 1 -->
-            <path d="M 1188 846 L 1188 872 L 209 872 L 209 420" class="e-loop" marker-end="url(#b8-mk-c)"/>
-            <rect x="594" y="862" width="224" height="19" rx="5" class="pill-c"/>
-            <text x="706" y="875" text-anchor="middle" class="pill-c-t">Recenter Graph on Selected Node</text>
-
-            <!-- Legend Bar -->
-            <rect x="36" y="890" width="1368" height="36" rx="9" class="legend-bg"/>
-            <text x="52" y="912" class="legend-h">LEGEND:</text>
-            <line x1="126" y1="908" x2="168" y2="908" class="e-i" marker-end="url(#b8-mk-i)"/>
-            <text x="178" y="912" class="legend-t">API &amp; Validation Flow</text>
-            <line x1="348" y1="908" x2="390" y2="908" class="e-t" marker-end="url(#b8-mk-t)"/>
-            <text x="400" y="912" class="legend-t">Graph Payload &amp; 7 Edge Types</text>
-            <line x1="628" y1="908" x2="670" y2="908" class="e-loop" marker-end="url(#b8-mk-c)"/>
-            <text x="680" y="912" class="legend-t">Recenter Feedback Loop</text>
-            <rect x="876" y="899" width="16" height="16" rx="4" class="b-crimson"/>
-            <text x="900" y="912" class="legend-t">Visibility &amp; Consent Gate</text>
-            <rect x="1102" y="899" width="16" height="16" rx="4" class="b-clay"/>
-            <text x="1126" y="912" class="legend-t">v1.2.0 Depth 4 / Derivatives / C164</text>
-          </svg>
+  <rect x="1310" y="1011" width="14" height="14" rx="3" fill="#c2410c"/>
+  <text x="1332" y="1022" class="font-sans edge-label">v1.3.0 / C164 / C166 Highlight</text>
+</svg>

@@ -17,7 +17,15 @@
 
 import uuid
 
-from app.core.graph_service import MAX_GRAPH_DEPTH, MAX_GRAPH_NODES, GraphService, is_item_visible_to_viewer
+from app.core.graph_service import (
+    MAX_GRAPH_DEPTH,
+    MAX_GRAPH_EDGES_CEILING,
+    MAX_GRAPH_NODES,
+    MAX_GRAPH_NODES_DEEP,
+    MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP,
+    GraphService,
+    is_item_visible_to_viewer,
+)
 from app.core.wishlist_service import fulfill_wishlist_intent_for_manifestation, upsert_wishlist_intent_for_manifestation
 from app.db.models import Expression, Item, Manifestation, User, UserWorkIntent, Work, db
 
@@ -58,15 +66,28 @@ def test_graph_service_visibility_and_depth_bounds(app) -> None:
             "expression",
             expr.id,
             depth=MAX_GRAPH_DEPTH + 3,
-            max_nodes=MAX_GRAPH_NODES + 50,
+            max_nodes=MAX_GRAPH_NODES_DEEP + 50,
+            max_edges=MAX_GRAPH_EDGES_CEILING + 100,
             viewer_user_id=stranger.id,
         )
         assert graph is not None
         assert graph["meta"]["depth"] == MAX_GRAPH_DEPTH
-        assert graph["meta"]["max_nodes"] == MAX_GRAPH_NODES
+        assert graph["meta"]["max_nodes"] == MAX_GRAPH_NODES_DEEP
+        assert graph["meta"]["max_edges"] == MAX_GRAPH_EDGES_CEILING
         item_nodes = [n for n in graph["nodes"] if n["entity_type"] == "item"]
         assert len(item_nodes) == 1
         assert item_nodes[0]["entity_id"] == public_item.id
+
+        std_graph = GraphService.build_neighborhood(
+            "expression",
+            expr.id,
+            depth=4,
+            max_nodes=MAX_GRAPH_NODES + 50,
+            viewer_user_id=stranger.id,
+        )
+        assert std_graph is not None
+        assert std_graph["meta"]["depth"] == 4
+        assert std_graph["meta"]["max_nodes"] == MAX_GRAPH_NODES
 
 
 def test_wishlist_service_upsert_and_fulfill(app) -> None:
@@ -235,3 +256,123 @@ def test_graph_truncation_flags_on_deep_cap_and_library_tier_quota(app) -> None:
 
         lib_graph = GraphService.build_library_graph(entity_types={"work", "expression", "manifestation"}, max_nodes=12)
         assert lib_graph["meta"]["truncated"] is True
+
+
+def test_build_neighborhood_ultra_deep_hop4_fanout_cap_and_container_consent(app) -> None:
+    """Hop >= 4 tightens per-node fan-out to MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP and container items enforce FederationConsent."""
+    from app.db.contributions import Contributor, WorkContribution
+    from app.db.federation import FederationConsent
+    from app.db.games import ContainerAggregation
+
+    with app.app_context():
+        owner = User(email="udeep_owner@iqoqo.local", public_username="udeep_owner", visibility="public")
+        stranger = User(email="udeep_stranger@iqoqo.local", public_username="udeep_stranger", visibility="public")
+        opted_out = User(email="udeep_optout@iqoqo.local", public_username="udeep_optout", visibility="public")
+        db.session.add_all([owner, stranger, opted_out])
+        db.session.flush()
+        db.session.add(FederationConsent(user_id=opted_out.id, federated_collection=False))
+
+        person = Contributor(name="Ultra Deep Author", type="person")
+        work = Work(title="Ultra Deep Work", meta={})
+        container_work = Work(title="Ultra Deep Container", meta={})
+        optout_work = Work(title="Opted Out Item Work", meta={})
+        db.session.add_all([person, work, container_work, optout_work])
+        db.session.flush()
+
+        db.session.add(WorkContribution(work_id=work.id, contributor_id=person.id, role="author", sequence=0))
+        expr = Expression(work_id=work.id, content_type="text")
+        optout_expr = Expression(work_id=optout_work.id, content_type="text")
+        db.session.add_all([expr, optout_expr])
+        db.session.flush()
+
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={"title": "Ultra Deep Manif"})
+        optout_manif = Manifestation(expression_id=optout_expr.id, format="box", meta={"title": "Optout Manif"})
+        db.session.add_all([manif, optout_manif])
+        db.session.flush()
+
+        many_items = [Item(manifestation_id=manif.id, owner_id=owner.id, visibility="public", is_hidden=False) for _ in range(22)]
+        optout_item = Item(manifestation_id=optout_manif.id, owner_id=opted_out.id, visibility="public", is_hidden=False)
+        db.session.add_all([*many_items, optout_item])
+        db.session.flush()
+
+        db.session.add(
+            ContainerAggregation(
+                container_work_id=container_work.id,
+                aggregated_type="item",
+                aggregated_item_id=optout_item.id,
+                component_name="Hidden Tray",
+                quantity=1,
+            )
+        )
+        db.session.commit()
+
+        # Manifestation is hop 3 from Person, so its Items arrive at next_hop=4 -> capped at MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP (15)
+        graph = GraphService.build_neighborhood("person", person.id, depth=5, max_nodes=MAX_GRAPH_NODES_DEEP)
+        assert graph is not None
+        item_nodes = [n for n in graph["nodes"] if n["entity_type"] == "item"]
+        assert len(item_nodes) == MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP
+        assert graph["meta"]["truncated"] is True
+        assert graph["meta"]["truncated_reason"] == "node_cap"
+
+        # ContainerAggregation to opted-out user's public Item must stay hidden from stranger & anonymous
+        container_graph = GraphService.build_neighborhood("work", container_work.id, depth=1, viewer_user_id=stranger.id)
+        assert container_graph is not None
+        assert f"item:{optout_item.id}" not in {n["id"] for n in container_graph["nodes"]}
+
+
+def test_build_neighborhood_depth6_container_consent_and_edge_truncation(app) -> None:
+    """Depth-6 neighborhood respects FederationConsent pruning on ContainerAggregation and reports edge_cap truncation."""
+    from app.db.federation import FederationConsent
+    from app.db.games import ContainerAggregation
+
+    with app.app_context():
+        viewer = User(email="d6_viewer@iqoqo.local", public_username="d6_viewer", visibility="public")
+        opted_out = User(email="d6_optout@iqoqo.local", public_username="d6_optout", visibility="public")
+        db.session.add_all([viewer, opted_out])
+        db.session.flush()
+        db.session.add(FederationConsent(user_id=opted_out.id, federated_collection=False))
+
+        container_work = Work(title="Depth 6 Container", meta={})
+        optout_work = Work(title="Opted Out Child", meta={})
+        db.session.add_all([container_work, optout_work])
+        db.session.flush()
+
+        optout_expr = Expression(work_id=optout_work.id, content_type="text")
+        db.session.add(optout_expr)
+        db.session.flush()
+        optout_manif = Manifestation(expression_id=optout_expr.id, format="box", meta={"title": "Optout Box"})
+        db.session.add(optout_manif)
+        db.session.flush()
+        optout_item = Item(manifestation_id=optout_manif.id, owner_id=opted_out.id, visibility="public", is_hidden=False)
+        db.session.add(optout_item)
+        db.session.flush()
+
+        db.session.add(
+            ContainerAggregation(
+                container_work_id=container_work.id,
+                aggregated_type="item",
+                aggregated_item_id=optout_item.id,
+                component_name="Secret Insert",
+                quantity=1,
+            )
+        )
+
+        # Attach multiple expressions/manifestations to trigger edge ceiling when max_edges=3
+        for idx in range(5):
+            e = Expression(work_id=container_work.id, content_type="text", language=f"l{idx}")
+            db.session.add(e)
+        db.session.commit()
+
+        graph = GraphService.build_neighborhood(
+            "work",
+            container_work.id,
+            depth=6,
+            max_nodes=220,
+            max_edges=3,
+            viewer_user_id=viewer.id,
+        )
+        assert graph is not None
+        assert f"item:{optout_item.id}" not in {n["id"] for n in graph["nodes"]}
+        assert len(graph["edges"]) <= 3
+        assert graph["meta"]["truncated"] is True
+        assert graph["meta"]["truncated_reason"] == "edge_cap"

@@ -209,23 +209,35 @@ If the check fails, the ontology needs to be updated to reflect recent schema ch
 
 ---
 
-## Linked Open Data Reconciliation (v0.8.2)
+## Linked Open Data Reconciliation (`v0.8.2`–`v1.3.0`)
 
 ### What it does
 
 `app/core/lod_linking_service.py` links catalog entities to external
-authorities. Linking runs as background ETL in Celery, so a large catalog is
-reconciled without blocking a request. Three authorities ship enabled:
+authorities via background Celery ETL and manual curator actions. Automated
+reconciliation queries three core authorities (**DBpedia**, **GeoNames** when
+`GEONAMES_USERNAME` is set, and **WordNet**), while manual linking
+(`GET`/`POST`/`DELETE /api/semantic-links`, `C166`) supports **9 authorities**
+(`dbpedia`, `wikidata`, `viaf`, `musicbrainz`, `discogs`, `geonames`, `wordnet`,
+`opencollections`, plus `custom_url` for `"Simple URL"` web references) across all
+four FRBR tiers (`work`, `expression`, `manifestation`, `contributor`).
 
-- **DBpedia** — works, people, places
-- **GeoNames** — geographic entities (requires `GEONAMES_USERNAME`, a free account)
-- **WordNet** — lexical and concept links
+- **Context-Aware Disambiguation (`C172`):** `DBpediaClient.resolve_person()`
+  uses contributor role, work title, and media-category context
+  (`compute_person_composite_score`) with context-partitioned cache keys and
+  non-creative subclass rejection (`dbo:Athlete`, `dbo:Politician`, etc.) so
+  homonymous names do not mislink onto unrelated public figures.
+- **Stale Task Recovery (`C172`):** Batch LOD runs record dispatch timestamps
+  and per-item heartbeats in Valkey (`lod:active_task_meta:<task_id>`). When a
+  queued `PENDING` or stalled `PROGRESS` task times out,
+  `detect_and_expire_stale_lod_task` transitions it to `"stale_expired"`
+  (`stale_reason`: `pending_timeout`, `heartbeat_timeout`, or
+  `task_not_found_expired`), unblocks new scans, and exposes `"Reset / Cancel"`
+  (`POST /api/v1/admin/lod/cancel`) in `/admin/lod`.
 
-Results are stored as `SemanticLink` rows and surfaced in two places: a
-**semantic-links panel** on the manifestation detail page, and the
-**LOD Reconciliation** dashboard at `/admin/lod`, which shows linking metrics,
-batch controls and a live audit-log stream. The dashboard entry also appears in
-the Settings and Content admin pages.
+Results are stored as `SemanticLink` rows and surfaced in the
+**Linked Open Data** panel on Work/Expression/Manifestation/Item detail pages and
+the **LOD Reconciliation** dashboard at `/admin/lod`.
 
 ### Configuration
 
@@ -243,13 +255,12 @@ data.
 | Action | Permission |
 | ------ | ---------- |
 | View semantic links | Any authenticated user |
-| Trigger a relink, delete a link | `write:metadata` |
+| Trigger relink, add or delete a link | `write:metadata` (blocked when `FEDERATION_HEAD_MODE=true`) |
 
-The two mutating routes (`POST /api/manifestations/<id>/semantic-links/relink`
-and `DELETE /api/manifestations/<id>/semantic-links/<id>`) require
-`write:metadata`, matching the duplicate-review workflow. Relink triggers
-outbound lookups, so leaving it open to any signed-in account would let one user
-amplify egress against the whole instance.
+Both automated relink (`POST /api/manifestations/<id>/semantic-links/relink`)
+and manual link mutations (`POST /api/semantic-links`,
+`DELETE /api/semantic-links/<id>`) require `write:metadata` and enforce
+`http://`/`https://` + `is_safe_url()` SSRF validation.
 
 ### Operational notes
 
@@ -260,6 +271,20 @@ amplify egress against the whole instance.
   completing instantly.
 - **GeoNames silently no-ops** without a username. That is not an error; the
   other two authorities still link.
+
+### FRBR Cross-Tier Metadata Drift Cleanup (`scripts/clean_frbr_meta_drift.py`, `C170`)
+
+Legacy records may contain cross-tier keys inside JSONB `meta` (such as
+`publisher` on `Work.meta` or `Authors`, `mechanics`, `work_kind`, `issn` on
+`Manifestation.meta`). Use the idempotent keyset-paginated cleanup CLI:
+
+```bash
+# Dry-run audit (no database writes)
+.venv/bin/python scripts/clean_frbr_meta_drift.py --dry-run
+
+# Apply cleanup in bounded keyset batches (prompts for DB name in production)
+.venv/bin/python scripts/clean_frbr_meta_drift.py --apply --batch-size 500
+```
 
 ---
 

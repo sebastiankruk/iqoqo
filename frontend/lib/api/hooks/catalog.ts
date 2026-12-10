@@ -27,6 +27,7 @@ import type {
   WorkPartEntry,
   TaxonomiesResponse,
   SemanticLinksData,
+  CreateSemanticLinkPayload,
   WorkDetail,
   ExpressionDetail,
   CatalogGraphData,
@@ -36,6 +37,7 @@ import type {
   ManifestationStats,
 } from "@/types/frbr";
 
+import { createSemanticLink, deleteSemanticLinkById, getEntitySemanticLinks } from "../admin";
 import { queryKeys } from "./query-keys";
 
 /**
@@ -1091,6 +1093,85 @@ export function useDeleteSemanticLink(manifestationId: number) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.semanticLinks(manifestationId) });
+      queryClient.invalidateQueries({ queryKey: ["semantic-links"] });
+    },
+  });
+}
+
+/**
+ * Fetch grouped semantic links for a Work, Expression, Manifestation, or Contributor.
+ *
+ * @param entityType - Target FRBR or Contributor tier.
+ * @param entityId - Entity primary key.
+ * @param enabled - Whether the query should execute.
+ * @returns Query result containing SemanticLinksData.
+ */
+export function useEntitySemanticLinks(entityType: string, entityId: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.entitySemanticLinks(entityType, entityId),
+    queryFn: () => getEntitySemanticLinks(entityType, entityId),
+    enabled: Boolean(enabled && entityType && entityId > 0),
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * Create a manual LOD authority link or simple reference URL and invalidate matching link caches.
+ *
+ * @param options - Optional manifestation/entity cache scope for targeted invalidation.
+ * @param options.manifestationId - Manifestation context ID if hosted on a Manifestation/Item page.
+ * @param options.entityType - Direct entity tier if hosted on a Work/Expression page.
+ * @param options.entityId - Direct entity ID if hosted on a Work/Expression page.
+ * @returns TanStack Mutation result object.
+ */
+export function useCreateSemanticLink(options?: { manifestationId?: number; entityType?: string; entityId?: number }) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateSemanticLinkPayload) => createSemanticLink(payload),
+    onSuccess: (_data, variables) => {
+      if (options?.manifestationId && options.manifestationId > 0) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.semanticLinks(options.manifestationId) });
+      }
+      if (options?.entityType && options?.entityId && options.entityId > 0) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.entitySemanticLinks(options.entityType, options.entityId),
+        });
+      }
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.entitySemanticLinks(variables.entity_type, variables.entity_id),
+      });
+      queryClient.invalidateQueries({ queryKey: ["semantic-links"] });
+    },
+  });
+}
+
+/**
+ * Delete a semantic link by ID (across Work, Expression, Manifestation, or Contributor).
+ *
+ * @param options - Optional manifestation/entity cache scope for targeted invalidation.
+ * @param options.manifestationId - Manifestation context ID if hosted on a Manifestation/Item page.
+ * @param options.entityType - Direct entity tier if hosted on a Work/Expression page.
+ * @param options.entityId - Direct entity ID if hosted on a Work/Expression page.
+ * @returns TanStack Mutation result object.
+ */
+export function useDeleteSemanticLinkById(options?: {
+  manifestationId?: number;
+  entityType?: string;
+  entityId?: number;
+}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (linkId: number) => deleteSemanticLinkById(linkId),
+    onSuccess: () => {
+      if (options?.manifestationId && options.manifestationId > 0) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.semanticLinks(options.manifestationId) });
+      }
+      if (options?.entityType && options?.entityId && options.entityId > 0) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.entitySemanticLinks(options.entityType, options.entityId),
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ["semantic-links"] });
     },
   });
 }

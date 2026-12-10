@@ -14,7 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SemanticLinks } from "@/components/manifestation/semantic-links";
 import * as hooks from "@/lib/api/hooks";
@@ -34,6 +34,32 @@ vi.mock("next-intl", () => ({
       unverified: "Auto-matched",
       deleteLink: "Remove link",
       linkDeleted: "Semantic link removed.",
+      addButton: "Add Link",
+      addFormTitle: "Add external link",
+      authorityLabel: "Link type / authority",
+      formalLodGroup: "Formal LOD Authorities",
+      webReferenceGroup: "Web References",
+      targetLevelLabel: "FRBR level",
+      urlLabel: "External URL",
+      urlPlaceholder: "https://www.wikidata.org/wiki/Q42 or https://example.com",
+      labelLabel: "Display label (optional)",
+      labelPlaceholder: "e.g., Official page or Wikidata entry",
+      saveLink: "Save link",
+      saving: "Saving...",
+      cancel: "Cancel",
+      invalidUrl: "URL must start with http:// or https://",
+      linkAdded: "External link added.",
+      addFailed: "Failed to add external link.",
+      manual: "Manual",
+      "authorities.wikidata": "Wikidata",
+      "authorities.dbpedia": "DBpedia",
+      "authorities.viaf": "VIAF",
+      "authorities.musicbrainz": "MusicBrainz",
+      "authorities.discogs": "Discogs",
+      "authorities.geonames": "GeoNames",
+      "authorities.wordnet": "WordNet",
+      "authorities.opencollections": "OpenCollections",
+      "authorities.custom_url": "Simple URL",
       "levels.work": "Work Level",
       "levels.expression": "Expression Level",
       "levels.manifestation": "Edition Level",
@@ -48,16 +74,26 @@ vi.mock("next-intl", () => ({
 
 vi.mock("@/lib/api/hooks", () => ({
   useSemanticLinks: vi.fn(),
+  useEntitySemanticLinks: vi.fn(),
   useTriggerRelink: vi.fn(),
   useDeleteSemanticLink: vi.fn(),
+  useDeleteSemanticLinkById: vi.fn(),
+  useCreateSemanticLink: vi.fn(),
 }));
 
 describe("SemanticLinks Component", () => {
   const mockRelinkMutate = vi.fn();
   const mockDeleteMutate = vi.fn();
+  const mockDeleteByIdMutate = vi.fn();
+  const mockCreateMutateAsync = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(hooks.useEntitySemanticLinks).mockReturnValue({
+      data: { links: [], total: 0, grouped: {} },
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useEntitySemanticLinks>);
+
     vi.mocked(hooks.useTriggerRelink).mockReturnValue({
       mutate: mockRelinkMutate,
       isPending: false,
@@ -67,6 +103,16 @@ describe("SemanticLinks Component", () => {
       mutate: mockDeleteMutate,
       isPending: false,
     } as unknown as ReturnType<typeof hooks.useDeleteSemanticLink>);
+
+    vi.mocked(hooks.useDeleteSemanticLinkById).mockReturnValue({
+      mutate: mockDeleteByIdMutate,
+      isPending: false,
+    } as unknown as ReturnType<typeof hooks.useDeleteSemanticLinkById>);
+
+    vi.mocked(hooks.useCreateSemanticLink).mockReturnValue({
+      mutateAsync: mockCreateMutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof hooks.useCreateSemanticLink>);
   });
 
   it("renders loading skeleton when fetching links", () => {
@@ -239,5 +285,155 @@ describe("SemanticLinks Component", () => {
     const deleteButtons = screen.getAllByRole("button", { name: "Remove link" });
     fireEvent.click(deleteButtons[0]);
     expect(mockDeleteMutate).toHaveBeenCalledWith(201, expect.any(Object));
+  });
+
+  it("hides Add Link button when canEdit is false and submits formal or custom_url links when canEdit is true", async () => {
+    mockCreateMutateAsync.mockResolvedValue({ id: 301 });
+    vi.mocked(hooks.useSemanticLinks).mockReturnValue({
+      data: { manifestation_id: 9, total: 0, links: [], grouped: {} },
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useSemanticLinks>);
+
+    const { rerender } = render(<SemanticLinks manifestationId={9} workId={4} expressionId={6} canEdit={false} />);
+    expect(screen.queryByTestId("semantic-links-add-button")).not.toBeInTheDocument();
+
+    rerender(<SemanticLinks manifestationId={9} workId={4} expressionId={6} canEdit={true} />);
+    fireEvent.click(screen.getByTestId("semantic-links-add-button"));
+    expect(screen.getByTestId("semantic-links-add-form")).toBeInTheDocument();
+
+    // Unsafe URL rejected client-side without triggering API mutation
+    fireEvent.change(screen.getByLabelText("External URL"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+    expect(screen.getByTestId("semantic-link-form-error")).toHaveTextContent("URL must start with http:// or https://");
+    expect(mockCreateMutateAsync).not.toHaveBeenCalled();
+
+    // Submit formal Wikidata link on Work tier
+    fireEvent.change(screen.getByLabelText("FRBR level"), { target: { value: "work" } });
+    fireEvent.change(screen.getByLabelText("Link type / authority"), { target: { value: "wikidata" } });
+    fireEvent.change(screen.getByLabelText("External URL"), {
+      target: { value: "https://www.wikidata.org/wiki/Q42" },
+    });
+    fireEvent.change(screen.getByLabelText("Display label (optional)"), { target: { value: "Hitchhiker's Guide" } });
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+
+    await waitFor(() => {
+      expect(mockCreateMutateAsync).toHaveBeenCalledWith({
+        entity_type: "work",
+        entity_id: 4,
+        authority: "wikidata",
+        external_uri: "https://www.wikidata.org/wiki/Q42",
+        pref_label: "Hitchhiker's Guide",
+      });
+    });
+  });
+
+  it("renders distinct Simple URL badge for custom_url and deletes directly in entity mode", () => {
+    vi.mocked(hooks.useSemanticLinks).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useSemanticLinks>);
+    vi.mocked(hooks.useEntitySemanticLinks).mockReturnValue({
+      data: {
+        entity_type: "work",
+        entity_id: 10,
+        total: 2,
+        links: [
+          {
+            id: 501,
+            entity_type: "work",
+            entity_id: 10,
+            authority: "wikidata",
+            external_uri: "https://www.wikidata.org/wiki/Q261281",
+            pref_label: "Solaris (Wikidata)",
+            confidence: 1.0,
+            match_strategy: "manual",
+            verified: true,
+          },
+          {
+            id: 502,
+            entity_type: "work",
+            entity_id: 10,
+            authority: "custom_url",
+            external_uri: "https://lem.pl/solaris",
+            pref_label: "Lem Official",
+            confidence: 1.0,
+            match_strategy: "manual",
+            verified: true,
+          },
+        ],
+        grouped: {},
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useEntitySemanticLinks>);
+
+    render(<SemanticLinks entityType="work" entityId={10} canEdit={true} />);
+
+    expect(screen.getByTestId("semantic-link-badge-wikidata")).toHaveTextContent("Wikidata");
+    expect(screen.getByTestId("semantic-link-badge-custom_url")).toHaveTextContent("Simple URL");
+
+    const deleteButtons = screen.getAllByRole("button", { name: "Remove link" });
+    fireEvent.click(deleteButtons[1]);
+    expect(mockDeleteByIdMutate).toHaveBeenCalledWith(502, expect.any(Object));
+    expect(mockDeleteMutate).not.toHaveBeenCalled();
+  });
+
+  it("surfaces API error messages on duplicate/failed add, relink failure, and delete failure", async () => {
+    vi.mocked(hooks.useSemanticLinks).mockReturnValue({
+      data: {
+        manifestation_id: 15,
+        total: 1,
+        links: [
+          {
+            id: 701,
+            entity_type: "manifestation",
+            entity_id: 15,
+            authority: "wikidata",
+            external_uri: "https://www.wikidata.org/wiki/Q1",
+            pref_label: "Universe",
+            confidence: 0.99,
+            verified: true,
+          },
+        ],
+        grouped: {},
+      },
+      isLoading: false,
+    } as unknown as ReturnType<typeof hooks.useSemanticLinks>);
+
+    mockCreateMutateAsync.mockRejectedValueOnce({
+      response: { data: { error: "Semantic link already exists for this entity" } },
+    });
+
+    render(<SemanticLinks manifestationId={15} canEdit={true} />);
+
+    // Relink error callback executes cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Scan External LOD/i }));
+    const relinkOpts = mockRelinkMutate.mock.calls[0][1];
+    relinkOpts.onError();
+
+    // Delete error & success callbacks execute cleanly
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    const deleteOpts = mockDeleteMutate.mock.calls[0][1];
+    deleteOpts.onError();
+    deleteOpts.onSuccess();
+
+    // Duplicate / API error on add renders form error
+    fireEvent.click(screen.getByTestId("semantic-links-add-button"));
+    fireEvent.change(screen.getByLabelText("External URL"), {
+      target: { value: "https://www.wikidata.org/wiki/Q1" },
+    });
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("semantic-link-form-error")).toHaveTextContent(
+        "Semantic link already exists for this entity"
+      );
+    });
+
+    // Generic non-Axios Error fallback
+    mockCreateMutateAsync.mockRejectedValueOnce(new Error("Gateway timeout"));
+    fireEvent.click(screen.getByTestId("semantic-links-submit-button"));
+    await waitFor(() => {
+      expect(screen.getByTestId("semantic-link-form-error")).toHaveTextContent("Gateway timeout");
+    });
   });
 });

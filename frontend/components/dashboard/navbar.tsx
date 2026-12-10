@@ -486,7 +486,7 @@ export function Navbar() {
           <span className="text-[10px] mt-1">{t("search")}</span>
         </Link>
 
-        {profile ? (
+        {mounted && profile ? (
           <Link
             href="/profile"
             className={`flex flex-col items-center justify-center flex-1 py-1 active:scale-95 transition-transform ${

@@ -78,8 +78,8 @@ Before branching a release, complete the following verification steps:
 
   | Key | Value |
   | --- | --- |
-  | `MAX_BYTES` | `650000000` (619.9 MiB) |
-  | `MEASURED_BYTES` | `635350015` (605.8 MiB) |
+  | `MAX_BYTES` | `692000000` (660.0 MiB) |
+  | `MEASURED_BYTES` | `676218461` (644.9 MiB) |
 
   If this check fails, either the change is doing what it should and you must
   remove the growth, or the change is legitimate and you must raise `MAX_BYTES`

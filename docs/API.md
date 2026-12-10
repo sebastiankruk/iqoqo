@@ -432,9 +432,9 @@ Return a bounded, visibility-safe FRBR neighborhood (`mode=neighborhood`) or ful
 | `mode` | string | `neighborhood` | `neighborhood` or `library` |
 | `entity_type` | string | Required (`neighborhood`) | `work`, `expression`, `manifestation`, `item`, `person`, `contributor`, or `series` |
 | `entity_id` | integer | Required (`neighborhood`) | Positive database ID of anchor entity |
-| `depth` | integer | `1` | Traversal hops (clamped `1..4`) |
-| `max_nodes` | integer | `150` | Maximum nodes before truncation (`1..150`) |
-| `max_edges` | integer | `400` | Maximum edges before truncation (ceiling `600`) |
+| `depth` | integer | `1` | Traversal hops (clamped `1..6`; depth `5..6` enables adaptive `MAX_GRAPH_NODES_DEEP=220` and `MAX_GRAPH_EDGES_CEILING=800`) |
+| `max_nodes` | integer | `150` | Maximum nodes before truncation (`1..150` for depth `1..4`, up to `220` for depth `5..6`) |
+| `max_edges` | integer | `400` | Maximum edges before truncation (ceiling `600` for depth `1..4`, `800` for depth `5..6`) |
 | `entity_types` | CSV string | All (`library`) | `work`, `series`, `contributor`, `expression`, `manifestation`, `item`, `map`, `lod` |
 | `edge_types` | CSV string | All (`7` categories) | `frbr`, `series`, `parts_expansions`, `derivatives`, `contributors`, `maps`, `lod` |
 
@@ -730,6 +730,28 @@ All error responses follow a consistent JSON envelope:
 | ------ | -------------- | ------------------------------- |
 | 400    | Invalid format | Unsupported export format value |
 | 401    | Unauthorized   | Missing or invalid JWT token    |
+
+---
+
+## Linked Open Data & FRBR Curator Endpoints (`v1.3.0`)
+
+### `GET /api/semantic-links`, `POST /api/semantic-links`, `DELETE /api/semantic-links/<id>` (`C166`)
+
+Unified manual LOD and reference URL management across all four FRBR entity tiers (`work`, `expression`, `manifestation`, `contributor`):
+
+- **`GET /api/semantic-links?entity_type=<tier>&entity_id=<id>`**: Returns grouped and flat `SemanticLink` rows for the target entity (`404` if missing, `400` on invalid tier).
+- **`POST /api/semantic-links`** (`write:metadata`, blocked with `403` when `FEDERATION_HEAD_MODE=true`): Accepts `entity_type`, `entity_id`, `authority` (`dbpedia`, `wikidata`, `viaf`, `musicbrainz`, `discogs`, `geonames`, `wordnet`, `opencollections`, or `custom_url` for `"Simple URL"`), `external_uri`, and optional `pref_label`. Enforces `http://`/`https://` + `is_safe_url()` SSRF private-IP rejection (`400`), duplicate `(entity_type, entity_id, external_uri)` conflict detection (`409`), and writes an `EntityAuditLog` entry.
+- **`DELETE /api/semantic-links/<id>`** (`write:metadata`, blocked in `FEDERATION_HEAD_MODE`): Removes a semantic link by ID (`204`, or `404` if missing) and records an audit entry.
+
+### `GET /api/v1/admin/lod/tasks/active`, `GET /api/v1/admin/lod/tasks/<task_id>`, `POST /api/v1/admin/lod/cancel` (`C172`)
+
+Batch LOD reconciliation monitoring and stale-task recovery (`refetch:metadata` / `write:metadata` / `config:internal`):
+
+- **`status: "stale_expired"`**: Automatically returned when a queued `PENDING` or stalled `PROGRESS` task exceeds startup or heartbeat timeouts tracked in `lod:active_task_meta:<task_id>`. Includes diagnostic `stale_reason` (`pending_timeout`, `heartbeat_timeout`, or `task_not_found_expired`), clears the active lock so `POST /api/v1/admin/lod/reconcile` is unblocked (`202`), and supports explicit clearing via `POST /api/v1/admin/lod/cancel`.
+
+### `GET /api/v1/admin/frbr/tree/manifestation/<id>` (`C179`)
+
+Returns the full FRBR tree for custodian editing, including structural `Manifestation.format` and `Manifestation.format_type` fields on the manifestation node so frontend editors stay synchronized across reloads.
 
 ---
 

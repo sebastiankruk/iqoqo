@@ -267,7 +267,7 @@ def test_dbpedia_client_rejects_non_creative_works(app):
 def test_dbpedia_client_agent_resolution_precision(app):
     """DBpedia author resolution only matches AGENT_CLASSES and rejects non-agents."""
     with app.app_context():
-        cache.delete("lod:dbpedia:person:stanisław lem")
+        cache.delete("lod:dbpedia:person:stanisław lem:generic")
 
         mock_resp = MagicMock()
         mock_resp.status_code = 200
@@ -332,3 +332,318 @@ def test_geonames_feature_class_p_filter(app):
             call_kwargs = mock_get.call_args[1]
             assert "params" in call_kwargs
             assert call_kwargs["params"].get("featureClass") == "P"
+
+
+# ==============================================================================
+# Precision Tests: Context-Aware Contributor Disambiguation (C172)
+# ==============================================================================
+
+
+def test_dbpedia_person_context_rejects_homonym_selects_novelist(app):
+    """Homonymous athletes/politicians are rejected while matching literary authors pass."""
+    with app.app_context():
+        cache.delete("lod:dbpedia:person:stephen king:literature")
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "docs": [
+                {
+                    "resource": ["http://dbpedia.org/resource/Stephen_King_(politician)"],
+                    "label": ["Stephen King"],
+                    "score": [195.0],
+                    "comment": ["Stephen King is a former politician and member of parliament."],
+                    "typeName": ["dbo:Person", "dbo:Politician"],
+                },
+                {
+                    "resource": ["http://dbpedia.org/resource/Stephen_King_(footballer)"],
+                    "label": ["Stephen King"],
+                    "score": [180.0],
+                    "comment": ["Stephen King is a former Australian rules footballer."],
+                    "typeName": ["dbo:Person", "dbo:Athlete"],
+                },
+                {
+                    "resource": ["http://dbpedia.org/resource/Stephen_King"],
+                    "label": ["Stephen King"],
+                    "score": [160.0],
+                    "comment": ["Stephen Edwin King is an American author of horror and suspense novels, including The Shining."],
+                    "typeName": ["dbo:Person", "dbo:Writer"],
+                },
+            ]
+        }
+
+        with patch("requests.get", return_value=mock_resp):
+            result = DBpediaClient.resolve_person(
+                "Stephen King",
+                role="author",
+                work_titles=["The Shining"],
+                media_categories=["book"],
+            )
+            assert result is not None
+            assert result["uri"] == "http://dbpedia.org/resource/Stephen_King"
+            assert result["confidence"] >= 0.82
+            assert result["attributes"]["domain"] == "literature"
+
+
+def test_dbpedia_person_context_rejects_uncorroborated_homonym_only(app):
+    """When both Lookup and SPARQL return only non-creative homonyms, resolver returns None."""
+    with app.app_context():
+        cache.delete("lod:dbpedia:person:stephen king:literature")
+
+        lookup_resp = MagicMock()
+        lookup_resp.status_code = 200
+        lookup_resp.json.return_value = {
+            "docs": [
+                {
+                    "resource": ["http://dbpedia.org/resource/Stephen_King_(footballer)"],
+                    "label": ["Stephen King"],
+                    "score": [210.0],
+                    "comment": ["Stephen King is an Australian rules football player."],
+                    "typeName": ["dbo:Person", "dbo:Athlete"],
+                }
+            ]
+        }
+
+        sparql_resp = MagicMock()
+        sparql_resp.status_code = 200
+        sparql_resp.json.return_value = {
+            "results": {
+                "bindings": [
+                    {
+                        "res": {"value": "http://dbpedia.org/resource/Stephen_King_(footballer)"},
+                        "label": {"value": "Stephen King"},
+                        "comment": {"value": "Former football player and coach."},
+                        "types": {"value": "http://dbpedia.org/ontology/Athlete|http://dbpedia.org/ontology/Person"},
+                    }
+                ]
+            }
+        }
+
+        with patch("requests.get", side_effect=[lookup_resp, sparql_resp]):
+            result = DBpediaClient.resolve_person(
+                "Stephen King",
+                role="author",
+                work_titles=["The Shining"],
+                media_categories=["book"],
+            )
+            assert result is None
+
+
+def test_dbpedia_person_sparql_multi_candidate_no_blind_floor(app):
+    """SPARQL queries use LIMIT 5 and reject generic uncorroborated Person rows without an 0.80 floor."""
+    with app.app_context():
+        cache.delete("lod:dbpedia:person:john doe:literature")
+        cache.delete("lod:dbpedia:person:jane uncorroborated:literature")
+
+        empty_lookup = MagicMock()
+        empty_lookup.status_code = 200
+        empty_lookup.json.return_value = {"docs": []}
+
+        sparql_multi = MagicMock()
+        sparql_multi.status_code = 200
+        sparql_multi.json.return_value = {
+            "results": {
+                "bindings": [
+                    {
+                        "res": {"value": "http://dbpedia.org/resource/John_Doe_(politician)"},
+                        "label": {"value": "John Doe"},
+                        "comment": {"value": "John Doe is an American senator."},
+                        "types": {"value": "http://dbpedia.org/ontology/Politician|http://dbpedia.org/ontology/Person"},
+                    },
+                    {
+                        "res": {"value": "http://dbpedia.org/resource/John_Doe_(novelist)"},
+                        "label": {"value": "John Doe"},
+                        "comment": {"value": "John Doe is a writer known for Midnight Ledger."},
+                        "types": {"value": "http://dbpedia.org/ontology/Writer|http://dbpedia.org/ontology/Person"},
+                    },
+                ]
+            }
+        }
+
+        with patch("requests.get", side_effect=[empty_lookup, sparql_multi]) as mock_get:
+            result = DBpediaClient.resolve_person(
+                "John Doe",
+                role="author",
+                work_titles=["Midnight Ledger"],
+                media_categories=["book"],
+            )
+            assert result is not None
+            assert result["strategy"] == "sparql"
+            assert result["uri"] == "http://dbpedia.org/resource/John_Doe_(novelist)"
+            sparql_query_sent = mock_get.call_args_list[1][1]["params"]["query"]
+            assert "LIMIT 5" in sparql_query_sent
+            assert "LIMIT 1" not in sparql_query_sent
+
+        # Generic dbo:Person without writer subclass or work/domain bio corroboration must NOT get 0.80 floor
+        sparql_generic = MagicMock()
+        sparql_generic.status_code = 200
+        sparql_generic.json.return_value = {
+            "results": {
+                "bindings": [
+                    {
+                        "res": {"value": "http://dbpedia.org/resource/Jane_Uncorroborated"},
+                        "label": {"value": "Jane Uncorroborated"},
+                        "comment": {"value": "Jane Uncorroborated is a public figure living in Ohio."},
+                        "types": {"value": "http://dbpedia.org/ontology/Person"},
+                    }
+                ]
+            }
+        }
+
+        with patch("requests.get", side_effect=[empty_lookup, sparql_generic]):
+            rejected = DBpediaClient.resolve_person(
+                "Jane Uncorroborated",
+                role="author",
+                work_titles=["The Shining"],
+                media_categories=["book"],
+            )
+            assert rejected is None
+
+
+def test_dbpedia_person_generic_dbo_person_with_work_corroboration(app):
+    """Generic dbo:Person without dbo:Writer still resolves when rdfs:comment corroborates the work title."""
+    with app.app_context():
+        cache.delete("lod:dbpedia:person:indie scribe:literature")
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "docs": [
+                {
+                    "resource": ["http://dbpedia.org/resource/Indie_Scribe"],
+                    "label": ["Indie Scribe"],
+                    "score": [95.0],
+                    "comment": ["Indie Scribe created The Glass Almanac in 2021."],
+                    "typeName": ["dbo:Person"],
+                }
+            ]
+        }
+
+        with patch("requests.get", return_value=mock_resp):
+            result = DBpediaClient.resolve_person(
+                "Indie Scribe",
+                role="author",
+                work_titles=["The Glass Almanac"],
+                media_categories=["book"],
+            )
+            assert result is not None
+            assert result["uri"] == "http://dbpedia.org/resource/Indie_Scribe"
+            assert result["confidence"] >= 0.55
+
+
+def test_dbpedia_person_context_partitioned_cache(app):
+    """Same display name resolves independently across literature vs music domain cache buckets."""
+    with app.app_context():
+        cache.delete("lod:dbpedia:person:chris jones:literature")
+        cache.delete("lod:dbpedia:person:chris jones:music")
+
+        lit_resp = MagicMock()
+        lit_resp.status_code = 200
+        lit_resp.json.return_value = {
+            "docs": [
+                {
+                    "resource": ["http://dbpedia.org/resource/Chris_Jones_(author)"],
+                    "label": ["Chris Jones"],
+                    "score": [120.0],
+                    "comment": ["Chris Jones is a journalist and author of non-fiction books."],
+                    "typeName": ["dbo:Person", "dbo:Writer"],
+                }
+            ]
+        }
+
+        music_resp = MagicMock()
+        music_resp.status_code = 200
+        music_resp.json.return_value = {
+            "docs": [
+                {
+                    "resource": ["http://dbpedia.org/resource/Chris_Jones_(musician)"],
+                    "label": ["Chris Jones"],
+                    "score": [120.0],
+                    "comment": ["Chris Jones was an American singer-songwriter and guitarist."],
+                    "typeName": ["dbo:Person", "dbo:MusicalArtist"],
+                }
+            ]
+        }
+
+        with patch("requests.get", side_effect=[lit_resp, music_resp]):
+            lit_res = DBpediaClient.resolve_person("Chris Jones", role="author", media_categories=["book"])
+            music_res = DBpediaClient.resolve_person("Chris Jones", role="musician", media_categories=["music"])
+
+        assert lit_res is not None
+        assert music_res is not None
+        assert lit_res["uri"] == "http://dbpedia.org/resource/Chris_Jones_(author)"
+        assert music_res["uri"] == "http://dbpedia.org/resource/Chris_Jones_(musician)"
+
+
+def test_resolve_manifestation_links_passes_contributor_context_stephen_king(app):
+    """resolve_manifestation_links passes role, work title, and media category for Contributor disambiguation."""
+    from app.core.lod_linking_service import resolve_manifestation_links
+    from app.db import db
+    from app.db.core import Expression, Manifestation, SemanticLink, Work
+
+    with app.app_context():
+        cache.delete("lod:dbpedia:work:the shining:dbo:Book::")
+        cache.delete("lod:dbpedia:person:stephen king:literature")
+
+        work = Work(title="The Shining", meta={"authors": ["Stephen King"]})
+        db.session.add(work)
+        db.session.flush()
+
+        expr = Expression(work_id=work.id, content_type="book", language="en")
+        db.session.add(expr)
+        db.session.flush()
+
+        manif = Manifestation(expression_id=expr.id, format_type="book")
+        db.session.add(manif)
+        db.session.commit()
+
+        def mock_requests_get(url, *args, **kwargs):
+            resp = MagicMock()
+            resp.status_code = 200
+            params = kwargs.get("params", {})
+            q = params.get("query", "")
+            if "lookup.dbpedia.org" in url and "The Shining" in q:
+                resp.json.return_value = {
+                    "docs": [
+                        {
+                            "resource": ["http://dbpedia.org/resource/The_Shining_(novel)"],
+                            "label": ["The Shining"],
+                            "score": [120.0],
+                            "comment": ["The Shining is a 1977 horror novel by Stephen King."],
+                            "typeName": ["dbo:Book", "dbo:Work"],
+                        }
+                    ]
+                }
+            elif "lookup.dbpedia.org" in url and "Stephen King" in q:
+                resp.json.return_value = {
+                    "docs": [
+                        {
+                            "resource": ["http://dbpedia.org/resource/Stephen_King_(footballer)"],
+                            "label": ["Stephen King"],
+                            "score": [150.0],
+                            "comment": ["Stephen King is a former footballer."],
+                            "typeName": ["dbo:Person", "dbo:Athlete"],
+                        },
+                        {
+                            "resource": ["http://dbpedia.org/resource/Stephen_King"],
+                            "label": ["Stephen King"],
+                            "score": [140.0],
+                            "comment": ["Stephen Edwin King is an American author who wrote The Shining."],
+                            "typeName": ["dbo:Person", "dbo:Writer"],
+                        },
+                    ]
+                }
+            else:
+                resp.json.return_value = {"docs": []}
+            return resp
+
+        with patch("requests.get", side_effect=mock_requests_get):
+            created = resolve_manifestation_links(manif.id, fast_mode=False)
+
+        contrib_links = [
+            lnk for lnk in created if isinstance(lnk, SemanticLink) and lnk.entity_type == "contributor" and lnk.authority == "dbpedia"
+        ]
+        assert len(contrib_links) == 1
+        assert contrib_links[0].external_uri == "http://dbpedia.org/resource/Stephen_King"
+        assert contrib_links[0].attributes["role"] == "author"
+        assert contrib_links[0].attributes["domain"] == "literature"

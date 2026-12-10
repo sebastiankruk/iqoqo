@@ -18,7 +18,16 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Play, SlidersHorizontal, Loader2, XCircle, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  Play,
+  SlidersHorizontal,
+  Loader2,
+  XCircle,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  RotateCcw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,6 +77,7 @@ export function BatchControl({
   const [throttleDelay, setThrottleDelay] = useState<number>(0.5);
 
   const isRunning = isTriggering || status?.status === "pending" || status?.status === "processing";
+  const isStaleExpired = status?.status === "stale_expired";
   const percentage = Math.min(100, Math.max(0, status?.percentage ?? 0));
 
   const handleStart = () => {
@@ -107,7 +117,7 @@ export function BatchControl({
             )}
           </Button>
 
-          {/* Button 2: Cancel (during active run) or Dry-run cleanup (when idle) */}
+          {/* Button 2: Cancel (active run) / Reset (stale run) OR Dry-run cleanup (when idle) */}
           {isRunning && onCancel ? (
             <Button
               data-testid="lod-cancel-scan-button"
@@ -119,22 +129,35 @@ export function BatchControl({
               <span>{t("cancelScan")}</span>
             </Button>
           ) : (
-            onDryRunCleanup && (
-              <Button
-                data-testid="lod-dry-run-cleanup-button"
-                variant="outline"
-                onClick={onDryRunCleanup}
-                disabled={isRunning || isCleaningUp}
-                className="gap-2"
-              >
-                {isCleaningUp ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <SlidersHorizontal className="h-4 w-4" />
-                )}
-                <span>Dry-run cleanup</span>
-              </Button>
-            )
+            <>
+              {isStaleExpired && onCancel && (
+                <Button
+                  data-testid="lod-reset-stale-button"
+                  variant="outline"
+                  onClick={onCancel}
+                  className="gap-2 border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>{t("resetState")}</span>
+                </Button>
+              )}
+              {onDryRunCleanup && (
+                <Button
+                  data-testid="lod-dry-run-cleanup-button"
+                  variant="outline"
+                  onClick={onDryRunCleanup}
+                  disabled={isRunning || isCleaningUp}
+                  className="gap-2"
+                >
+                  {isCleaningUp ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <SlidersHorizontal className="h-4 w-4" />
+                  )}
+                  <span>Dry-run cleanup</span>
+                </Button>
+              )}
+            </>
           )}
 
           {/* Button 3: Tertiary Options Dropdown */}
@@ -199,8 +222,26 @@ export function BatchControl({
                     <span>{t("statusFailed")}</span>
                   </Badge>
                 )}
+                {status?.status === "cancelled" && (
+                  <Badge variant="secondary" className="gap-1 text-xs">
+                    <XCircle className="h-3 w-3" />
+                    <span>{t("statusCancelled")}</span>
+                  </Badge>
+                )}
+                {isStaleExpired && (
+                  <Badge
+                    data-testid="lod-stale-expired-badge"
+                    variant="outline"
+                    className="gap-1 text-xs border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>{t("statusStaleExpired")}</span>
+                  </Badge>
+                )}
 
-                {status?.error && <span className="text-xs text-destructive truncate max-w-md">{status.error}</span>}
+                {status?.error && !isStaleExpired && (
+                  <span className="text-xs text-destructive truncate max-w-md">{status.error}</span>
+                )}
               </div>
 
               {status && (
@@ -214,6 +255,17 @@ export function BatchControl({
               )}
             </div>
 
+            {isStaleExpired && (
+              <div
+                data-testid="lod-stale-expired-notice"
+                role="status"
+                className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                <span>{status?.error || t("staleExpiredHint")}</span>
+              </div>
+            )}
+
             {/* Visual Progress Bar */}
             <div
               data-testid="lod-progress-bar-container"
@@ -226,7 +278,9 @@ export function BatchControl({
                     ? "bg-destructive"
                     : status?.status === "completed"
                       ? "bg-emerald-600"
-                      : "bg-primary"
+                      : isStaleExpired
+                        ? "bg-amber-500"
+                        : "bg-primary"
                 }`}
                 style={{ width: `${percentage}%` }}
               />

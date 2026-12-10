@@ -13,10 +13,17 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { WorkEditor } from "@/components/admin/frbr/work-editor";
+import { apiClient } from "@/lib/api/client";
 import type { FrbrTree } from "@/lib/api/admin";
+
+vi.mock("@/lib/api/client", () => ({
+  apiClient: {
+    get: vi.fn(),
+  },
+}));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: any) => <div>{children}</div>,
@@ -188,5 +195,109 @@ describe("WorkEditor", () => {
     };
     render(<WorkEditor {...defaultProps} tree={treeNullMeta} />);
     expect(screen.getByText("Dynamic Metadata")).toBeInTheDocument();
+  });
+
+  describe("Series Memberships search, selection, duplicate guard, removal, and errors", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.clearAllMocks();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("searches series works after debounce, prevents duplicates, selects & removes series, and submits payload", async () => {
+      vi.mocked(apiClient.get).mockResolvedValue({
+        data: {
+          success: true,
+          data: [
+            { id: 90, title: "Foundation Universe" },
+            { id: 91, title: "Robot Series" },
+          ],
+        },
+      } as any);
+
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      const treeWithSeries: FrbrTree = {
+        ...mockTree,
+        work: {
+          id: 1,
+          title: "Foundation",
+          meta: {},
+          series_memberships: [{ series_work_id: 90, sequence: 1, title: "Foundation Universe" }],
+        },
+      };
+
+      render(<WorkEditor {...defaultProps} tree={treeWithSeries} onSubmit={onSubmit} />);
+      expect(screen.getByText("Foundation Universe")).toBeInTheDocument();
+
+      const seqInput = screen.getByPlaceholderText("Seq #");
+      fireEvent.change(seqInput, { target: { value: "3" } });
+
+      const searchInput = screen.getByPlaceholderText("Search for a series Work by title or ID...");
+      fireEvent.focus(searchInput);
+      fireEvent.change(searchInput, { target: { value: "Ro" } });
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      expect(apiClient.get).toHaveBeenCalledWith(
+        "/v1/admin/works/search?q=Ro&limit=10",
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      );
+
+      const dupButton = screen.getByText("Foundation Universe", { selector: "button span" }).closest("button")!;
+      fireEvent.click(dupButton);
+      expect(screen.getAllByText(/Seq: #/)).toHaveLength(1);
+
+      const robotButton = screen.getByText("Robot Series").closest("button")!;
+      fireEvent.click(robotButton);
+      expect(screen.getByText("Seq: #3")).toBeInTheDocument();
+
+      // Remove existing series #90
+      const removeButtons = document.querySelectorAll("button svg.lucide-x");
+      fireEvent.click(removeButtons[0].closest("button")!);
+      expect(screen.queryByText("Foundation Universe")).not.toBeInTheDocument();
+
+      vi.useRealTimers();
+      fireEvent.click(screen.getByRole("button", { name: /Save Work/i }));
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            series_memberships: [{ series_work_id: 91, sequence: 3, title: "Robot Series" }],
+          })
+        );
+      });
+    });
+
+    it("handles search API failure and AbortError gracefully", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(apiClient.get).mockRejectedValueOnce(new Error("Network down"));
+
+      render(<WorkEditor {...defaultProps} />);
+      const searchInput = screen.getByPlaceholderText("Search for a series Work by title or ID...");
+      fireEvent.change(searchInput, { target: { value: "Dune" } });
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(screen.getByText("No works found")).toBeInTheDocument();
+
+      const abortErr = Object.assign(new Error("Aborted"), { name: "AbortError" });
+      vi.mocked(apiClient.get).mockRejectedValueOnce(abortErr);
+      fireEvent.change(searchInput, { target: { value: "Dune 2" } });
+
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      // AbortError should not log console.error
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      errSpy.mockRestore();
+    });
   });
 });

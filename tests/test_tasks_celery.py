@@ -230,3 +230,49 @@ def test_batch_link_catalog_lod_task_cancellation_resilience(app):
                 assert res_cancelled["processed"] == 0
         finally:
             batch_link_catalog_lod_task.pop_request()
+
+
+def test_batch_link_catalog_lod_task_writes_heartbeat_and_clears_on_finish(app):
+    """batch_link_catalog_lod_task updates per-item heartbeats during execution and clears lock in finally."""
+    from app.core.cache import cache
+    from app.core.tasks import (
+        LOD_ACTIVE_TASK_CACHE_KEY,
+        batch_link_catalog_lod_task,
+        clear_lod_active_task,
+        get_lod_task_meta,
+    )
+    from app.db.models import InstanceSettings
+
+    with app.app_context():
+        clear_lod_active_task(clear_stale_summary=True)
+        task_id = "task-hb-999"
+        snapshots: list[dict | None] = []
+
+        def _capture_meta(mid, *args, **kwargs):
+            snap = get_lod_task_meta(task_id)
+            snapshots.append(dict(snap) if snap else None)
+            return []
+
+        batch_link_catalog_lod_task.push_request(id=task_id)
+        try:
+            with (
+                patch.object(batch_link_catalog_lod_task, "update_state"),
+                patch("app.core.lod_linking_service.resolve_manifestation_links", side_effect=_capture_meta),
+            ):
+                res = batch_link_catalog_lod_task([201, 202], chunk_size=1, throttle_delay=0.0)
+                assert res["status"] == "completed"
+                assert res["processed"] == 2
+        finally:
+            batch_link_catalog_lod_task.pop_request()
+
+        # Before item 2 starts, item 1's heartbeat update should already be visible in cache metadata.
+        assert len(snapshots) == 2
+        assert snapshots[0] is not None and snapshots[0]["last_heartbeat"] is not None
+        assert snapshots[0]["last_processed"] == 0
+        assert snapshots[1] is not None and snapshots[1]["last_processed"] == 1
+        assert snapshots[1]["total"] == 2
+
+        # Active lock and metadata are cleared once the task exits finally.
+        assert cache.get(LOD_ACTIVE_TASK_CACHE_KEY) is None
+        assert get_lod_task_meta(task_id) is None
+        assert InstanceSettings.get_value("ACTIVE_LOD_TASK_ID") is None

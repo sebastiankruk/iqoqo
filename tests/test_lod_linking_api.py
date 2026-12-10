@@ -452,3 +452,239 @@ def test_contributor_and_expression_semantic_links_api_filter_stats_cleanup(clie
         headers=admin_headers,
     )
     assert del_resp.status_code == 204
+
+
+def test_manual_semantic_link_crud_across_tiers_and_audit(client, admin_headers, app):
+    """Curator with WRITE_METADATA can attach and remove manual LOD and custom_url links across tiers."""
+    from app.db.contributions import Contributor
+
+    with app.app_context():
+        work = Work(title="Dune Manual LOD", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, isbn13="9780441172726")
+        contrib = Contributor(name="Frank Herbert", type="person")
+        db.session.add_all([manif, contrib])
+        db.session.commit()
+        work_id, expr_id, manif_id, contrib_id = work.id, expr.id, manif.id, contrib.id
+
+    with patch("app.core.lod_linking_service.is_safe_url", return_value=True):
+        # 1. Create formal Wikidata link on Work
+        res_work = client.post(
+            "/api/semantic-links",
+            json={
+                "entity_type": "work",
+                "entity_id": work_id,
+                "authority": "wikidata",
+                "external_uri": "https://www.wikidata.org/wiki/Q188642",
+                "pref_label": "Dune (Wikidata)",
+            },
+            headers=admin_headers,
+        )
+        assert res_work.status_code == 201
+        work_link = res_work.get_json()["data"]
+        assert work_link["entity_type"] == "work"
+        assert work_link["authority"] == "wikidata"
+        assert work_link["match_strategy"] == "manual"
+        assert work_link["confidence"] == 1.0
+        assert work_link["verified"] is True
+        assert work_link["status"] == "accepted"
+
+        # 2. Create custom_url reference link on Manifestation
+        res_url = client.post(
+            "/api/semantic-links",
+            json={
+                "entity_type": "manifestation",
+                "entity_id": manif_id,
+                "authority": "custom_url",
+                "external_uri": "https://dunenovels.com/edition",
+                "pref_label": "Official Site",
+            },
+            headers=admin_headers,
+        )
+        assert res_url.status_code == 201
+        url_link = res_url.get_json()["data"]
+        assert url_link["authority"] == "custom_url"
+        assert url_link["match_strategy"] == "manual"
+
+        # 3. Expression & Contributor tiers succeed
+        assert (
+            client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": "expression",
+                    "entity_id": expr_id,
+                    "authority": "viaf",
+                    "external_uri": "https://viaf.org/viaf/123456",
+                },
+                headers=admin_headers,
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": "contributor",
+                    "entity_id": contrib_id,
+                    "authority": "musicbrainz",
+                    "external_uri": "https://musicbrainz.org/artist/00000000-0000-0000-0000-000000000001",
+                },
+                headers=admin_headers,
+            ).status_code
+            == 201
+        )
+
+        # 4. Duplicate (entity_type, entity_id, external_uri) -> 409 Conflict
+        dup_resp = client.post(
+            "/api/semantic-links",
+            json={
+                "entity_type": "work",
+                "entity_id": work_id,
+                "authority": "wikidata",
+                "external_uri": "https://www.wikidata.org/wiki/Q188642",
+            },
+            headers=admin_headers,
+        )
+        assert dup_resp.status_code == 409
+
+    # 5. GET /api/semantic-links returns grouped entity links
+    get_work = client.get(f"/api/semantic-links?entity_type=work&entity_id={work_id}")
+    assert get_work.status_code == 200
+    assert get_work.get_json()["data"]["total"] == 1
+    assert get_work.get_json()["data"]["grouped"]["wikidata"][0]["pref_label"] == "Dune (Wikidata)"
+
+    get_expr = client.get(f"/api/semantic-links?entity_type=expression&entity_id={expr_id}")
+    assert get_expr.status_code == 200
+    assert get_expr.get_json()["data"]["total"] == 1
+
+    # 6. EntityAuditLog recorded manual creation and deletion removes row + logs audit
+    with app.app_context():
+        audit_created = EntityAuditLog.query.filter_by(
+            entity_type="work",
+            entity_id=work_id,
+            change_type="semantic_link_created",
+        ).first()
+        assert audit_created is not None
+        assert audit_created.diff["match_strategy"] == "manual"
+
+    del_resp = client.delete(f"/api/semantic-links/{url_link['id']}", headers=admin_headers)
+    assert del_resp.status_code == 204
+    assert client.delete(f"/api/semantic-links/{url_link['id']}", headers=admin_headers).status_code == 404
+
+
+def test_manual_semantic_link_security_rbac_ssrf_and_head_mode(client, normal_user_headers, admin_headers, app):
+    """Manual semantic link endpoints enforce RBAC, scheme/SSRF validation, 404 target check, and FEDERATION_HEAD_MODE."""
+    with app.app_context():
+        work = Work(title="Security Guarded Work", meta={})
+        db.session.add(work)
+        db.session.commit()
+        work_id = work.id
+
+    valid_payload = {
+        "entity_type": "work",
+        "entity_id": work_id,
+        "authority": "custom_url",
+        "external_uri": "https://example.org/reference",
+    }
+
+    # Unauthenticated & missing permission
+    assert client.post("/api/semantic-links", json=valid_payload).status_code == 401
+    assert client.post("/api/semantic-links", json=valid_payload, headers=normal_user_headers).status_code == 403
+    assert client.delete("/api/semantic-links/1").status_code == 401
+    assert client.delete("/api/semantic-links/1", headers=normal_user_headers).status_code == 403
+
+    # FEDERATION_HEAD_MODE blocks manual mutations with 403
+    with patch("app.api.federation_guard.is_federation_head_mode", return_value=True):
+        assert client.post("/api/semantic-links", json=valid_payload, headers=admin_headers).status_code == 403
+        assert client.delete("/api/semantic-links/1", headers=admin_headers).status_code == 403
+
+    # Unsafe schemes and SSRF private IPs rejected with 400
+    for bad_uri in (
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "http://127.0.0.1/admin",
+        "http://169.254.169.254/latest/meta-data",
+        "https://example.org/" + ("a" * 2048),
+    ):
+        resp = client.post(
+            "/api/semantic-links",
+            json={**valid_payload, "external_uri": bad_uri},
+            headers=admin_headers,
+        )
+        assert resp.status_code == 400, f"Expected 400 for unsafe URI {bad_uri!r}, got {resp.status_code}"
+
+    # Unknown authority and missing target entity checks
+    assert (
+        client.post(
+            "/api/semantic-links",
+            json={**valid_payload, "authority": "evil_authority"},
+            headers=admin_headers,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/semantic-links",
+            json={**valid_payload, "entity_id": 9999999},
+            headers=admin_headers,
+        ).status_code
+        == 404
+    )
+    assert client.get("/api/semantic-links?entity_type=bogus&entity_id=1").status_code == 400
+    assert client.get("/api/semantic-links?entity_type=work&entity_id=9999999").status_code == 404
+
+
+def test_manual_semantic_link_head_mode_and_ssrf_across_all_tiers(client, admin_headers, app):
+    """POST /api/semantic-links enforces FEDERATION_HEAD_MODE and rejects private-IP SSRF across all 4 FRBR tiers."""
+    from app.db.contributions import Contributor
+
+    with app.app_context():
+        work = Work(title="SSRF All Tiers Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={})
+        db.session.add(manif)
+        db.session.flush()
+        contrib = Contributor(name="SSRF Contributor", type="person")
+        db.session.add(contrib)
+        db.session.commit()
+        tier_ids = {
+            "work": work.id,
+            "expression": expr.id,
+            "manifestation": manif.id,
+            "contributor": contrib.id,
+        }
+
+    for entity_type, entity_id in tier_ids.items():
+        with patch("app.api.federation_guard.is_federation_head_mode", return_value=True):
+            head_resp = client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "authority": "custom_url",
+                    "external_uri": "https://example.org/resource",
+                },
+                headers=admin_headers,
+            )
+            assert head_resp.status_code == 403
+
+        for ssrf_uri in ("http://127.0.0.1/secret", "http://169.254.169.254/latest/meta-data", "http://10.0.0.1/internal"):
+            ssrf_resp = client.post(
+                "/api/semantic-links",
+                json={
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "authority": "custom_url",
+                    "external_uri": ssrf_uri,
+                },
+                headers=admin_headers,
+            )
+            assert ssrf_resp.status_code == 400, f"Expected 400 for {entity_type} SSRF {ssrf_uri}, got {ssrf_resp.status_code}"

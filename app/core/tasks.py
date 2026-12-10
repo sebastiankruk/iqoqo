@@ -19,15 +19,19 @@ Preserves the public API (submit_task, get_task_result) while using
 Redis as a distributed broker to support multi-process Gunicorn scaling.
 """
 
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import requests
 from celery.result import AsyncResult
+from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.core.celery_app import celery
 from app.core.mail_service import MailDeliveryError
@@ -276,6 +280,239 @@ def link_manifestation_lod_task(self, manifestation_id: int) -> dict[str, Any]:
     }
 
 
+LOD_ACTIVE_TASK_CACHE_KEY = "lod:active_task_id"
+LOD_ACTIVE_TASK_META_PREFIX = "lod:active_task_meta:"
+LOD_LAST_STALE_SUMMARY_KEY = "lod:last_stale_summary"
+DEFAULT_LOD_PENDING_GRACE_SECONDS = 120
+DEFAULT_LOD_HEARTBEAT_TIMEOUT_SECONDS = 180
+
+_STALE_REASON_MESSAGES: dict[str, str] = {
+    "result_expired": "Previous LOD reconciliation task expired in the queue backend before completion.",
+    "pending_timeout": "LOD reconciliation task stayed queued past the startup grace window without a worker heartbeat.",
+    "heartbeat_timeout": "LOD reconciliation worker stopped reporting heartbeats (task timed out or worker restarted).",
+    "missing_metadata_expired": "Cleared orphaned LOD reconciliation lock missing active heartbeat metadata.",
+    "task_not_found_expired": "Referenced LOD reconciliation task is no longer active or its status expired.",
+}
+
+
+def _parse_utc_iso(raw_ts: Any) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a timezone-aware UTC datetime."""
+    if not raw_ts or not isinstance(raw_ts, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+    except ValueError:
+        return None
+
+
+def _default_lod_counts() -> dict[str, int]:
+    """Return baseline per-authority counter map."""
+    return {"dbpedia": 0, "geonames": 0, "wordnet": 0}
+
+
+_CACHE_ERRORS = (RedisError, OSError, RuntimeError, ValueError, TypeError, AttributeError)
+_DB_ERRORS = (SQLAlchemyError, DBAPIError, RuntimeError, json.JSONDecodeError, TypeError, ValueError, AttributeError)
+
+
+def record_lod_task_dispatched(task_id: str) -> dict[str, Any]:
+    """Persist dispatch timestamp and active lock pointers for a newly queued batch LOD task."""
+    from app.core.cache import cache
+    from app.db.models import InstanceSettings
+
+    now_iso = datetime.now(UTC).isoformat()
+    meta: dict[str, Any] = {
+        "task_id": task_id,
+        "dispatched_at": now_iso,
+        "last_heartbeat": None,
+        "last_processed": 0,
+        "total": 0,
+        "total_resolved": 0,
+        "counts": _default_lod_counts(),
+        "recent_logs": [],
+    }
+    try:
+        cache.set(LOD_ACTIVE_TASK_CACHE_KEY, task_id, timeout=86400)
+        cache.set(f"{LOD_ACTIVE_TASK_META_PREFIX}{task_id}", meta, timeout=86400)
+        cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to persist LOD task dispatch state to cache for %s: %s", task_id, exc)
+    try:
+        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", task_id)
+        InstanceSettings.set_value("ACTIVE_LOD_TASK_META", json.dumps(meta))
+    except _DB_ERRORS as exc:
+        logger.debug("Unable to persist LOD task dispatch state to InstanceSettings for %s: %s", task_id, exc)
+    return meta
+
+
+def get_lod_task_meta(task_id: str) -> dict[str, Any] | None:
+    """Load persisted dispatch/heartbeat metadata for a batch LOD task."""
+    from app.core.cache import cache
+    from app.db.models import InstanceSettings
+
+    try:
+        cached = cache.get(f"{LOD_ACTIVE_TASK_META_PREFIX}{task_id}")
+        if isinstance(cached, dict):
+            return dict(cached)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to load LOD task metadata from cache for %s: %s", task_id, exc)
+
+    try:
+        raw_db = InstanceSettings.get_value("ACTIVE_LOD_TASK_META")
+        if raw_db:
+            parsed = json.loads(raw_db) if isinstance(raw_db, str) else raw_db
+            if isinstance(parsed, dict) and str(parsed.get("task_id", "")) == str(task_id):
+                return dict(parsed)
+    except _DB_ERRORS as exc:
+        logger.debug("Unable to load LOD task metadata from InstanceSettings for %s: %s", task_id, exc)
+
+    return None
+
+
+def update_lod_task_heartbeat(
+    task_id: str,
+    *,
+    processed: int,
+    total: int,
+    total_resolved: int,
+    counts: dict[str, int],
+    recent_logs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Update rolling worker heartbeat and progress snapshot for an executing batch LOD task."""
+    from app.core.cache import cache
+
+    existing = get_lod_task_meta(task_id) or {}
+    now_iso = datetime.now(UTC).isoformat()
+    meta: dict[str, Any] = {
+        "task_id": task_id,
+        "dispatched_at": existing.get("dispatched_at") or now_iso,
+        "last_heartbeat": now_iso,
+        "last_processed": processed,
+        "total": total,
+        "total_resolved": total_resolved,
+        "counts": dict(counts),
+        "recent_logs": list(recent_logs),
+    }
+    try:
+        cache.set(f"{LOD_ACTIVE_TASK_META_PREFIX}{task_id}", meta, timeout=86400)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to update LOD task heartbeat for %s: %s", task_id, exc)
+    return meta
+
+
+def clear_lod_active_task(task_id: str | None = None, *, clear_stale_summary: bool = False) -> None:
+    """Clear active batch LOD task cache/DB locks and optional diagnostic stale summary."""
+    from app.core.cache import cache
+    from app.db.models import InstanceSettings
+
+    target_id = task_id
+    if target_id is None:
+        try:
+            target_id = cache.get(LOD_ACTIVE_TASK_CACHE_KEY) or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+        except (*_CACHE_ERRORS, *_DB_ERRORS):
+            target_id = None
+
+    try:
+        if task_id is None or cache.get(LOD_ACTIVE_TASK_CACHE_KEY) == task_id:
+            cache.delete(LOD_ACTIVE_TASK_CACHE_KEY)
+        if target_id:
+            cache.delete(f"{LOD_ACTIVE_TASK_META_PREFIX}{target_id}")
+        if clear_stale_summary:
+            cache.delete(LOD_LAST_STALE_SUMMARY_KEY)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to clear active LOD task from cache for %s: %s", target_id, exc)
+
+    try:
+        active_db = InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+        if task_id is None or active_db == task_id:
+            InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", None)
+            InstanceSettings.set_value("ACTIVE_LOD_TASK_META", None)
+    except _DB_ERRORS as exc:
+        logger.debug("Unable to clear active LOD task from InstanceSettings for %s: %s", target_id, exc)
+
+
+def detect_and_expire_stale_lod_task(
+    task_id: str,
+    state: str,
+    task_info: dict[str, Any] | None = None,
+    *,
+    is_active_pointer: bool = False,
+) -> dict[str, Any] | None:
+    """Detect expired PENDING or stalled STARTED/PROGRESS LOD tasks and expire them cleanly."""
+    if state not in ("PENDING", "STARTED", "PROGRESS"):
+        return None
+
+    from app.core.cache import cache
+    from app.core.config_service import ConfigService
+
+    try:
+        existing_stale = cache.get(LOD_LAST_STALE_SUMMARY_KEY)
+        if isinstance(existing_stale, dict) and str(existing_stale.get("task_id", "")) == str(task_id):
+            clear_lod_active_task(task_id)
+            return dict(existing_stale)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to read stale LOD summary from cache for %s: %s", task_id, exc)
+
+    pending_grace = max(0, ConfigService.get_int("LOD_PENDING_GRACE_SECONDS", DEFAULT_LOD_PENDING_GRACE_SECONDS))
+    heartbeat_timeout = max(0, ConfigService.get_int("LOD_HEARTBEAT_TIMEOUT_SECONDS", DEFAULT_LOD_HEARTBEAT_TIMEOUT_SECONDS))
+    meta = get_lod_task_meta(task_id)
+    now = datetime.now(UTC)
+
+    stale_reason: str | None = None
+    if state == "PENDING":
+        if meta is not None:
+            if meta.get("last_heartbeat"):
+                stale_reason = "result_expired"
+            else:
+                dispatched_dt = _parse_utc_iso(meta.get("dispatched_at"))
+                if dispatched_dt is None or (now - dispatched_dt).total_seconds() > pending_grace:
+                    stale_reason = "pending_timeout"
+        else:
+            stale_reason = "missing_metadata_expired" if is_active_pointer else "task_not_found_expired"
+    elif meta is not None:
+        ref_dt = _parse_utc_iso(meta.get("last_heartbeat") or meta.get("dispatched_at"))
+        if ref_dt is not None and (now - ref_dt).total_seconds() > heartbeat_timeout:
+            stale_reason = "heartbeat_timeout"
+
+    if stale_reason is None:
+        return None
+
+    info = task_info if isinstance(task_info, dict) else {}
+    meta_dict = meta or {}
+    total = int(info.get("total") or meta_dict.get("total") or 0)
+    processed = max(int(info.get("processed") or 0), int(meta_dict.get("last_processed") or 0))
+    total_resolved = max(int(info.get("total_resolved") or 0), int(meta_dict.get("total_resolved") or 0))
+    percentage = round((processed / total) * 100, 1) if total > 0 else float(info.get("percentage") or 0.0)
+    counts = info.get("counts") or meta_dict.get("counts") or _default_lod_counts()
+    recent_logs = info.get("recent_logs") or meta_dict.get("recent_logs") or []
+
+    summary: dict[str, Any] = {
+        "task_id": task_id,
+        "status": "stale_expired",
+        "state": state,
+        "stale_reason": stale_reason,
+        "dispatched_at": meta_dict.get("dispatched_at"),
+        "last_heartbeat": meta_dict.get("last_heartbeat"),
+        "expired_at": now.isoformat(),
+        "percentage": percentage,
+        "total": total,
+        "processed": processed,
+        "total_resolved": total_resolved,
+        "counts": dict(counts) if isinstance(counts, dict) else _default_lod_counts(),
+        "recent_logs": list(recent_logs) if isinstance(recent_logs, list) else [],
+        "error": _STALE_REASON_MESSAGES.get(stale_reason, "LOD reconciliation task expired."),
+    }
+
+    clear_lod_active_task(task_id)
+    try:
+        cache.set(LOD_LAST_STALE_SUMMARY_KEY, summary, timeout=3600)
+    except _CACHE_ERRORS as exc:
+        logger.debug("Unable to persist stale LOD summary for %s: %s", task_id, exc)
+    return summary
+
+
 @celery.task(
     bind=True,
     name="app.core.tasks.batch_link_catalog_lod_task",
@@ -290,11 +527,7 @@ def batch_link_catalog_lod_task(
     throttle_delay: float = 0.5,
 ) -> dict[str, Any]:
     """Batch reconcile Linked Open Data links for multiple catalog manifestations with chunking and throttling."""
-    import time
-    from datetime import UTC, datetime
-
     from flask import has_app_context
-    from sqlalchemy import select
 
     if not has_app_context():
         from app.core.celery_app import ContextTask
@@ -315,11 +548,14 @@ def batch_link_catalog_lod_task(
 
     task_id = getattr(self.request, "id", None) if hasattr(self, "request") else None
     if task_id:
-        try:
-            cache.set("lod:active_task_id", task_id, timeout=86400)
-            InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", task_id)
-        except Exception:  # pylint: disable=broad-except
-            pass
+        if get_lod_task_meta(task_id) is None:
+            record_lod_task_dispatched(task_id)
+        else:
+            try:
+                cache.set(LOD_ACTIVE_TASK_CACHE_KEY, task_id, timeout=86400)
+                InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", task_id)
+            except Exception:  # pylint: disable=broad-except
+                pass
 
     try:
         if manifestation_ids is None:
@@ -415,6 +651,16 @@ def batch_link_catalog_lod_task(
         except (ValueError, AttributeError):
             pass
 
+        if task_id:
+            update_lod_task_heartbeat(
+                task_id,
+                processed=0,
+                total=total,
+                total_resolved=0,
+                counts=counts,
+                recent_logs=[],
+            )
+
         processed = 0
         total_resolved = 0
 
@@ -428,7 +674,7 @@ def batch_link_catalog_lod_task(
                     if cache.get(f"lod:cancel_task:{task_id}"):
                         is_cancelled = True
                     else:
-                        active_cache = cache.get("lod:active_task_id")
+                        active_cache = cache.get(LOD_ACTIVE_TASK_CACHE_KEY)
                         active_db = InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
                         if (active_cache and str(active_cache) != str(task_id)) or (active_db and str(active_db) != str(task_id)):
                             is_cancelled = True
@@ -504,6 +750,16 @@ def batch_link_catalog_lod_task(
                 except (ValueError, AttributeError):
                     pass
 
+                if task_id:
+                    update_lod_task_heartbeat(
+                        task_id,
+                        processed=processed,
+                        total=total,
+                        total_resolved=total_resolved,
+                        counts=counts,
+                        recent_logs=list(recent_logs),
+                    )
+
             if i + chunk_size < total and throttle_delay > 0:
                 time.sleep(throttle_delay)
 
@@ -518,13 +774,7 @@ def batch_link_catalog_lod_task(
         }
     finally:
         if task_id:
-            try:
-                if cache.get("lod:active_task_id") == task_id:
-                    cache.delete("lod:active_task_id")
-                if InstanceSettings.get_value("ACTIVE_LOD_TASK_ID") == task_id:
-                    InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", None)
-            except Exception:  # pylint: disable=broad-except
-                pass
+            clear_lod_active_task(task_id)
 
 
 @celery.task(

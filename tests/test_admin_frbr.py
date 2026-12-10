@@ -786,3 +786,96 @@ def test_series_memberships_roundtrip_and_clear(client, admin_headers, app):
     # 5. Verify memberships are empty
     tree_res_after = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=admin_headers)
     assert tree_res_after.json["data"]["work"]["series_memberships"] == []
+
+
+def test_get_frbr_tree_includes_format_and_format_type(client, admin_headers, app):
+    """Verify get_frbr_tree serializes both Manifestation.format and Manifestation.format_type."""
+    with app.app_context():
+        work = frbr_service.create_work(title="Blu-ray Edition Work")
+        expr = frbr_service.create_expression(work_id=work.id, content_type="movie", language="en")
+        manif = frbr_service.create_manifestation(
+            expression_id=expr.id,
+            format="bluray",
+            format_type="bluray",
+            publisher="Criterion",
+        )
+        manif_id = manif.id
+
+    res = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=admin_headers)
+    assert res.status_code == 200
+    manif_data = res.json["data"]["manifestation"]
+    assert manif_data["format"] == "bluray"
+    assert manif_data["format_type"] == "bluray"
+
+
+def test_update_manifestation_format_change_clears_stale_format_meta(client, admin_headers, app):
+    """Switching Manifestation format clears stale meta['Format']/['format'] and updates Expression type."""
+    with app.app_context():
+        work = frbr_service.create_work(title="Format Transition Item")
+        expr = frbr_service.create_expression(work_id=work.id, content_type="music", language="en")
+        manif = frbr_service.create_manifestation(
+            expression_id=expr.id,
+            format="cd",
+            format_type="cd",
+            meta={"Format": "cd", "format": "cd", "Label": "Sony"},
+        )
+        manif_id = manif.id
+        expr_id = expr.id
+
+    res = client.put(
+        f"/api/v1/admin/frbr/manifestation/{manif_id}",
+        json={
+            "format_type": "bluray",
+            "format": "bluray",
+            "meta": {"Label": "Sony", "type": "bluray"},
+        },
+        headers=admin_headers,
+    )
+    assert res.status_code == 200
+    assert res.json["success"] is True
+
+    with app.app_context():
+        updated_manif = db.session.get(Manifestation, manif_id)
+        updated_expr = db.session.get(Expression, expr_id)
+        assert updated_manif.format_type == "bluray"
+        assert updated_manif.format == "bluray"
+        assert updated_expr.content_type == "movie"
+        assert updated_manif.meta["Label"] == "Sony"
+        assert updated_manif.meta["type"] == "bluray"
+        assert "format" not in updated_manif.meta
+        assert "Format" not in updated_manif.meta
+
+    tree_res = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=admin_headers)
+    assert tree_res.status_code == 200
+    tree_data = tree_res.json["data"]
+    assert tree_data["manifestation"]["format_type"] == "bluray"
+    assert tree_data["manifestation"]["format"] == "bluray"
+    assert tree_data["expression"]["content_type"] == "movie"
+    assert "format" not in tree_data["manifestation"]["meta"]
+    assert "Format" not in tree_data["manifestation"]["meta"]
+
+
+def test_update_expression_non_text_types_round_trip(client, admin_headers, app):
+    """Non-text canonical Expression content_type values ('music', 'movie') round-trip without fallback."""
+    with app.app_context():
+        work = frbr_service.create_work(title="Non-Text Expression")
+        expr = frbr_service.create_expression(work_id=work.id, content_type="music", language="en")
+        manif = frbr_service.create_manifestation(expression_id=expr.id, format="vinyl", format_type="vinyl")
+        expr_id = expr.id
+        manif_id = manif.id
+
+    initial_tree = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=admin_headers)
+    assert initial_tree.status_code == 200
+    assert initial_tree.json["data"]["expression"]["content_type"] == "music"
+
+    res = client.put(
+        f"/api/v1/admin/frbr/expression/{expr_id}",
+        json={"content_type": "movie", "language": "ja"},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200
+
+    updated_tree = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=admin_headers)
+    assert updated_tree.status_code == 200
+    assert updated_tree.json["data"]["expression"]["content_type"] == "movie"
+    assert updated_tree.json["data"]["expression"]["language"] == "ja"

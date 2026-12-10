@@ -58,11 +58,14 @@ VALID_LIBRARY_ENTITY_TYPES: tuple[str, ...] = (
     "lod",
 )
 VALID_EDGE_CATEGORIES: tuple[str, ...] = ("frbr", "series", "parts_expansions", "derivatives", "contributors", "maps", "lod")
-MAX_GRAPH_DEPTH = 4
+MAX_GRAPH_DEPTH = 6
 MAX_GRAPH_NODES = 150
+MAX_GRAPH_NODES_DEEP = 220
 MAX_GRAPH_EDGES = 400
-MAX_GRAPH_EDGES_CEILING = 600
+MAX_GRAPH_EDGES_STANDARD_CEILING = 600
+MAX_GRAPH_EDGES_CEILING = 800
 MAX_NEIGHBORS_PER_NODE_DEEP = 25
+MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP = 15
 
 
 def get_federation_opted_out_user_ids() -> set[uuid.UUID]:
@@ -278,6 +281,13 @@ def _merge_lod_node(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
         existing["label"] = incoming_label
 
 
+def _semantic_edge_spec(link: SemanticLink) -> tuple[str, str]:
+    """Return relation type and human label distinguishing custom reference URLs from formal LOD links."""
+    if link.authority == "custom_url":
+        return "see_also", "seeAlso (URL)"
+    return "same_as", f"sameAs ({link.authority})"
+
+
 def _lod_node_dict(link: SemanticLink, *, hop: int) -> dict[str, Any]:
     fallback_label = (link.external_uri or "").rstrip("/").rsplit("/", 1)[-1] or link.authority
     canonical_uri = _canonical_lod_uri(link.external_uri or "")
@@ -290,6 +300,7 @@ def _lod_node_dict(link: SemanticLink, *, hop: int) -> dict[str, Any]:
         "authority": link.authority,
         "external_uri": link.external_uri,
         "canonical_uri": canonical_uri,
+        "relation": "see_also" if link.authority == "custom_url" else "same_as",
         "hop": hop,
         "is_anchor": False,
         "url": link.external_uri,
@@ -321,8 +332,10 @@ class GraphService:
 
         requested_depth = depth
         effective_depth = max(1, min(int(depth), MAX_GRAPH_DEPTH))
-        effective_max_nodes = max(1, min(int(max_nodes), MAX_GRAPH_NODES))
-        effective_max_edges = max(1, min(int(max_edges), MAX_GRAPH_EDGES_CEILING))
+        node_ceiling = MAX_GRAPH_NODES_DEEP if effective_depth >= 5 else MAX_GRAPH_NODES
+        edge_ceiling = MAX_GRAPH_EDGES_CEILING if effective_depth >= 5 else MAX_GRAPH_EDGES_STANDARD_CEILING
+        effective_max_nodes = max(1, min(int(max_nodes), node_ceiling))
+        effective_max_edges = max(1, min(int(max_edges), edge_ceiling))
         allowed_categories = edge_categories & set(VALID_EDGE_CATEGORIES) if edge_categories is not None else set(VALID_EDGE_CATEGORIES)
 
         viewer_friend_ids = get_friend_user_ids(viewer_user_id) if viewer_user_id else set()
@@ -388,7 +401,7 @@ class GraphService:
                 queue.append((n_type, n_orm, next_hop))
             return n_key
 
-        per_node_cap = MAX_NEIGHBORS_PER_NODE_DEEP if effective_depth >= 3 else None
+        per_node_cap: int | None = None
 
         while queue:
             cur_type, cur_orm, cur_hop = queue.popleft()
@@ -397,12 +410,16 @@ class GraphService:
             next_hop = cur_hop + 1
             cur_key = _node_key(cur_type, cur_orm.id)
             node_added = 0
+            if effective_depth >= 3:
+                per_node_cap = MAX_NEIGHBORS_PER_NODE_ULTRA_DEEP if next_hop >= 4 else MAX_NEIGHBORS_PER_NODE_DEEP
+            else:
+                per_node_cap = None
 
-            def bounded_enqueue(n_type: str, n_orm: Any, hop_val: int) -> str | None:
+            def bounded_enqueue(n_type: str, n_orm: Any, hop_val: int, cap: int | None = per_node_cap) -> str | None:
                 nonlocal node_added, node_truncated
                 n_key = _node_key(n_type, n_orm.id)
                 was_present = n_key in nodes
-                if per_node_cap is not None and not was_present and node_added >= per_node_cap:
+                if cap is not None and not was_present and node_added >= cap:
                     node_truncated = True
                     return None
                 res = enqueue_neighbor(n_type, n_orm, hop_val)
@@ -410,10 +427,10 @@ class GraphService:
                     node_added += 1
                 return res
 
-            def bounded_try_add(n_key: str, n_payload: dict[str, Any]) -> bool:
+            def bounded_try_add(n_key: str, n_payload: dict[str, Any], cap: int | None = per_node_cap) -> bool:
                 nonlocal node_added, node_truncated
                 was_present = n_key in nodes
-                if per_node_cap is not None and not was_present and node_added >= per_node_cap:
+                if cap is not None and not was_present and node_added >= cap:
                     node_truncated = True
                     return False
                 ok = try_add_node(n_key, n_payload)
@@ -514,7 +531,7 @@ class GraphService:
     ) -> dict[str, Any]:
         """Build a bounded, visibility-safe full-library concept graph (no single anchor)."""
         effective_max_nodes = max(1, min(int(max_nodes), MAX_GRAPH_NODES))
-        effective_max_edges = max(1, min(int(max_edges), MAX_GRAPH_EDGES_CEILING))
+        effective_max_edges = max(1, min(int(max_edges), MAX_GRAPH_EDGES_STANDARD_CEILING))
         allowed_entities = entity_types & set(VALID_LIBRARY_ENTITY_TYPES) if entity_types is not None else set(VALID_LIBRARY_ENTITY_TYPES)
         allowed_categories = edge_categories & set(VALID_EDGE_CATEGORIES) if edge_categories is not None else set(VALID_EDGE_CATEGORIES)
 
@@ -784,7 +801,8 @@ class GraphService:
             for sl in lod_rows:
                 lod_payload = _lod_node_dict(sl, hop=0)
                 if try_add_node(lod_payload["id"], lod_payload):
-                    add_edge(_node_key(sl.entity_type, sl.entity_id), lod_payload["id"], "same_as", "lod", f"sameAs ({sl.authority})")
+                    rel_type, rel_label = _semantic_edge_spec(sl)
+                    add_edge(_node_key(sl.entity_type, sl.entity_id), lod_payload["id"], rel_type, "lod", rel_label)
 
         # 7. Connect edges between present nodes
         present_item_ids = [int(k.split(":")[1]) for k in nodes if k.startswith("item:")]
@@ -1034,7 +1052,8 @@ class GraphService:
         for link in links:
             lod_payload = _lod_node_dict(link, hop=next_hop)
             if try_add_node(lod_payload["id"], lod_payload):
-                add_edge(source_key, lod_payload["id"], "same_as", "lod", f"sameAs ({link.authority})")
+                rel_type, rel_label = _semantic_edge_spec(link)
+                add_edge(source_key, lod_payload["id"], rel_type, "lod", rel_label)
 
     @staticmethod
     def _expand_work(
@@ -1177,7 +1196,7 @@ class GraphService:
                     if aw_key:
                         add_edge(work_key, aw_key, "has_part", "parts_expansions", agg.component_name)
                 elif agg.aggregated_type == "item" and agg.aggregated_item:
-                    if is_item_visible_to_viewer(agg.aggregated_item, viewer_user_id, viewer_friend_ids):
+                    if is_item_visible_to_viewer(agg.aggregated_item, viewer_user_id, viewer_friend_ids, opted_out_user_ids):
                         ai_key = enqueue_neighbor("item", agg.aggregated_item, next_hop)
                         if ai_key:
                             add_edge(work_key, ai_key, "has_part", "parts_expansions", agg.component_name)
@@ -1190,7 +1209,7 @@ class GraphService:
                     .options(selectinload(WorkRelation.target_work))
                     .where(WorkRelation.source_work_id == work.id)
                     .order_by(WorkRelation.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1207,7 +1226,7 @@ class GraphService:
                     .options(selectinload(WorkRelation.source_work))
                     .where(WorkRelation.target_work_id == work.id)
                     .order_by(WorkRelation.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1269,7 +1288,7 @@ class GraphService:
                         Manifestation.publication_month.asc().nullslast(),
                         Manifestation.id.asc(),
                     )
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1322,24 +1341,20 @@ class GraphService:
                 if e_key:
                     add_edge(man_key, e_key, "embodies", "frbr", "embodies")
 
-            vis_clauses = [and_(Item.visibility == "public", Item.is_hidden.is_(False))]
             viewer_uuid: uuid.UUID | None = None
             if viewer_user_id:
                 try:
                     viewer_uuid = uuid.UUID(str(viewer_user_id)) if not isinstance(viewer_user_id, uuid.UUID) else viewer_user_id
                 except (ValueError, TypeError):
                     viewer_uuid = None
-            if viewer_uuid is not None:
-                vis_clauses.append(Item.owner_id == viewer_uuid)
-                if viewer_friend_ids:
-                    vis_clauses.append(and_(Item.owner_id.in_(viewer_friend_ids), Item.visibility.in_(("friends_only", "shared"))))
+            vis_clause = build_sql_item_visibility_clause(viewer_uuid, viewer_friend_ids, opted_out_user_ids)
 
             items = (
                 db.session.execute(
                     select(Item)
-                    .where(Item.manifestation_id == manifestation.id, or_(*vis_clauses))
+                    .where(Item.manifestation_id == manifestation.id, vis_clause)
                     .order_by(Item.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1438,7 +1453,7 @@ class GraphService:
                     select(WorkContribution)
                     .where(WorkContribution.contributor_id == contributor.id)
                     .order_by(WorkContribution.sequence.asc(), WorkContribution.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1458,7 +1473,7 @@ class GraphService:
                     select(ExpressionContribution)
                     .where(ExpressionContribution.contributor_id == contributor.id)
                     .order_by(ExpressionContribution.sequence.asc(), ExpressionContribution.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1485,7 +1500,7 @@ class GraphService:
                     select(ManifestationContribution)
                     .where(ManifestationContribution.contributor_id == contributor.id)
                     .order_by(ManifestationContribution.sequence.asc(), ManifestationContribution.id.asc())
-                    .limit(MAX_GRAPH_NODES)
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()

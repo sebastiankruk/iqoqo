@@ -16,6 +16,7 @@
 
 import React from "react";
 import { render } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import CollectionPage from "@/app/collection/page";
 import * as hooks from "@/lib/api/hooks";
@@ -175,5 +176,33 @@ describe("CollectionPage Schema.org SEO Structured Data", () => {
 
     const scriptTag = container.querySelector("script[type='application/ld+json']");
     expect(scriptTag).toBeNull();
+  });
+
+  it("does not emit JSON-LD script tag during unmounted SSR pass even when profile is present", () => {
+    vi.mocked(hooks.useProfile).mockReturnValue({
+      data: {
+        id: 1,
+        display_name: "Alice Reader",
+        public_username: "alice",
+      },
+    } as any);
+
+    vi.mocked(hooks.useInfiniteItems).mockReturnValue({
+      data: { pages: [{ data: [{ id: 101, title: "Dune", content_type: "book" }], meta: { total: 1 } }] },
+      isLoading: false,
+    } as any);
+
+    vi.mocked(hooks.useInfiniteManifestations).mockReturnValue({
+      data: { pages: [] },
+      isLoading: false,
+    } as any);
+
+    const testQueryClient = createTestQueryClient();
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={testQueryClient}>
+        <CollectionPage />
+      </QueryClientProvider>
+    );
+    expect(html).not.toContain("application/ld+json");
   });
 });

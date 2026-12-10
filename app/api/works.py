@@ -949,7 +949,7 @@ def get_expression_detail(expression_id: int) -> tuple[Response, int]:
 @limiter.limit("60 per minute")
 @optional_auth
 def get_catalog_graph() -> tuple[Response, int]:
-    """Return a bounded, visibility-safe neighborhood or full-library FRBR concept graph."""
+    """Return a bounded (1..6 hops), visibility-safe neighborhood or full-library FRBR concept graph."""
     from app.core.graph_service import (
         MAX_GRAPH_EDGES,
         MAX_GRAPH_NODES,

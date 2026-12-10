@@ -23,6 +23,7 @@ import { getCoverUrl, resolvePublicUrl } from "@/lib/utils";
 import { isNativeApp } from "@/lib/capacitor/platform";
 import { openExternalUrl } from "@/lib/capacitor/navigation";
 import { useTranslations } from "next-intl";
+import { formatDashboardCreatorCaption } from "./compact-media-tile";
 
 /**
  * Fresh arrivals section component.
@@ -101,30 +102,16 @@ export function FreshArrivals({ publicMode = false }: { publicMode?: boolean } =
 
             const isProcessing = item.cover_status === "processing";
             const isGenerated = item.cover_status === "ready" && !item.meta?.["cover_url"];
-            const realAuthors = (item.authors ?? []).filter(
-              a => typeof a === "string" && !["unknown", "n/a", "none", ""].includes(a.trim().toLowerCase())
-            );
-            const issueNum = item.issue_number || (item.meta?.issue_number as string | undefined);
-            const cumNum = item.cumulative_issue_number ?? (item.meta?.cumulative_issue_number as number | undefined);
-            const pubMonth = item.publication_month ?? (item.meta?.publication_month as number | undefined);
-            const pubYear = item.publication_year ?? (item.meta?.publication_year as number | undefined) ?? item.year;
-            const issuePart = issueNum
-              ? `#${issueNum}${cumNum != null ? ` (${cumNum})` : ""}`
-              : cumNum != null
-                ? `#${cumNum}`
-                : null;
-            const datePart =
-              pubMonth != null && pubYear != null
-                ? `${String(pubMonth).padStart(2, "0")}/${pubYear}`
-                : pubYear != null
-                  ? String(pubYear)
-                  : null;
-            const cleanPublisher =
-              item.publisher && !["unknown", "n/a", "none", ""].includes(String(item.publisher).trim().toLowerCase())
-                ? String(item.publisher).trim()
-                : null;
-            const subtitle =
-              realAuthors[0] || [issuePart, datePart].filter(Boolean).join(" · ") || cleanPublisher || null;
+            const subtitle = formatDashboardCreatorCaption({
+              authors: item.authors,
+              issue_number: item.issue_number,
+              cumulative_issue_number: item.cumulative_issue_number,
+              publication_month: item.publication_month,
+              publication_year: item.publication_year,
+              year: item.year,
+              publisher: item.publisher,
+              meta: item.meta,
+            });
 
             return (
               <Link href={`/manifestation/${item.id}`} key={item.id} className="group w-36 shrink-0 sm:w-40">

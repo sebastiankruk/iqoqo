@@ -42,8 +42,12 @@ export interface LODAuthorityCounts {
  */
 export interface LODReconciliationTaskStatus {
   task_id: string;
-  status: "pending" | "processing" | "completed" | "failed" | string;
+  status: "pending" | "processing" | "completed" | "failed" | "cancelled" | "stale_expired" | string;
   state: string;
+  stale_reason?: string | null;
+  dispatched_at?: string | null;
+  last_heartbeat?: string | null;
+  expired_at?: string | null;
   percentage: number;
   total: number;
   processed: number;

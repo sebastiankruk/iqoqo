@@ -672,6 +672,8 @@ def get_frbr_tree(manif_id):
                     "ean": manif.ean,
                     "publisher": manif.publisher,
                     "publication_date": str(manif.publication_date) if manif.publication_date else None,
+                    "format": manif.format,
+                    "format_type": manif.format_type,
                     "meta": sanitize_meta(manif.meta),
                     "contributions": manif_contributions,
                 },
@@ -1168,29 +1170,50 @@ def trigger_lod_reconciliation():
     from celery.result import AsyncResult
 
     from app.core.cache import cache
+    from app.core.tasks import (
+        LOD_ACTIVE_TASK_CACHE_KEY,
+        clear_lod_active_task,
+        detect_and_expire_stale_lod_task,
+        record_lod_task_dispatched,
+    )
 
-    active_task_id = cache.get("lod:active_task_id") or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+    active_task_id = cache.get(LOD_ACTIVE_TASK_CACHE_KEY) or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
     if active_task_id:
         active_task = AsyncResult(active_task_id, app=celery)
-        if active_task.state in ("PENDING", "STARTED", "PROGRESS"):
-            return (
-                jsonify(
-                    {
-                        "success": False,
-                        "error": "A reconciliation scan is already running",
-                        "data": {
-                            "active_task_id": active_task_id,
-                            "status": "processing",
-                        },
-                    }
-                ),
-                409,
-            )
-        cache.delete("lod:active_task_id")
         try:
-            InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", None)
+            active_state = active_task.state
         except Exception:  # pylint: disable=broad-except
-            pass
+            active_state = "UNKNOWN"
+
+        if active_state in ("PENDING", "STARTED", "PROGRESS"):
+            task_info: dict[str, Any] | None = None
+            if active_state in ("STARTED", "PROGRESS"):
+                try:
+                    task_info = active_task.info if isinstance(active_task.info, dict) else None
+                except Exception:  # pylint: disable=broad-except
+                    task_info = None
+            stale_summary = detect_and_expire_stale_lod_task(
+                active_task_id,
+                active_state,
+                task_info,
+                is_active_pointer=True,
+            )
+            if stale_summary is None:
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": "A reconciliation scan is already running",
+                            "data": {
+                                "active_task_id": active_task_id,
+                                "status": "processing",
+                            },
+                        }
+                    ),
+                    409,
+                )
+        else:
+            clear_lod_active_task(active_task_id)
 
     body = request.get_json(silent=True) or {}
     manifestation_ids = body.get("manifestation_ids")
@@ -1206,14 +1229,11 @@ def trigger_lod_reconciliation():
             throttle_delay=throttle_delay,
         )
         task_id = str(task.id)
-        cache.set("lod:active_task_id", task_id, timeout=86400)
-        try:
-            InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", task_id)
-        except Exception:  # pylint: disable=broad-except
-            pass
+        record_lod_task_dispatched(task_id)
     except Exception as exc:  # pylint: disable=broad-except
         current_app.logger.warning("Failed to dispatch batch LOD task: %s", exc)
         task_id = "mock-batch-lod-task"
+        record_lod_task_dispatched(task_id)
 
     return (
         jsonify(
@@ -1236,14 +1256,22 @@ def trigger_lod_reconciliation():
 @require_auth
 @curator_or_admin_required
 def get_active_lod_task():
-    """Retrieve the currently executing batch LOD reconciliation task, or null."""
+    """Retrieve the currently executing batch LOD reconciliation task, stale diagnostic summary, or null."""
     from celery.result import AsyncResult
 
     from app.core.cache import cache
+    from app.core.tasks import (
+        LOD_ACTIVE_TASK_CACHE_KEY,
+        LOD_LAST_STALE_SUMMARY_KEY,
+        clear_lod_active_task,
+        detect_and_expire_stale_lod_task,
+        get_lod_task_meta,
+    )
 
-    active_task_id = cache.get("lod:active_task_id") or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+    active_task_id = cache.get(LOD_ACTIVE_TASK_CACHE_KEY) or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
     if not active_task_id:
-        return jsonify({"success": True, "data": {"active_task_id": None, "task": None}}), 200
+        stale_summary = cache.get(LOD_LAST_STALE_SUMMARY_KEY)
+        return jsonify({"success": True, "data": {"active_task_id": None, "task": stale_summary}}), 200
 
     task = AsyncResult(active_task_id, app=celery)
     try:
@@ -1257,6 +1285,10 @@ def get_active_lod_task():
             meta = task.info if isinstance(task.info, dict) else {}
         except Exception:  # pylint: disable=broad-except
             meta = {}
+        stale_summary = detect_and_expire_stale_lod_task(active_task_id, state, meta, is_active_pointer=True)
+        if stale_summary is not None:
+            return jsonify({"success": True, "data": {"active_task_id": None, "task": stale_summary}}), 200
+        stored_meta = get_lod_task_meta(active_task_id) or {}
         return (
             jsonify(
                 {
@@ -1273,6 +1305,8 @@ def get_active_lod_task():
                             "total_resolved": meta.get("total_resolved", 0),
                             "counts": meta.get("counts", {}),
                             "recent_logs": meta.get("recent_logs", []),
+                            "dispatched_at": stored_meta.get("dispatched_at"),
+                            "last_heartbeat": stored_meta.get("last_heartbeat"),
                         },
                     },
                 }
@@ -1280,6 +1314,10 @@ def get_active_lod_task():
             200,
         )
     if state == "PENDING":
+        stale_summary = detect_and_expire_stale_lod_task(active_task_id, state, None, is_active_pointer=True)
+        if stale_summary is not None:
+            return jsonify({"success": True, "data": {"active_task_id": None, "task": stale_summary}}), 200
+        stored_meta = get_lod_task_meta(active_task_id) or {}
         return (
             jsonify(
                 {
@@ -1296,6 +1334,8 @@ def get_active_lod_task():
                             "total_resolved": 0,
                             "counts": {"dbpedia": 0, "geonames": 0, "wordnet": 0},
                             "recent_logs": [],
+                            "dispatched_at": stored_meta.get("dispatched_at"),
+                            "last_heartbeat": stored_meta.get("last_heartbeat"),
                         },
                     },
                 }
@@ -1304,11 +1344,7 @@ def get_active_lod_task():
         )
 
     # State is SUCCESS, FAILURE, REVOKED, or UNKNOWN; clear stale cache & DB key
-    cache.delete("lod:active_task_id")
-    try:
-        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", None)
-    except Exception:  # pylint: disable=broad-except
-        pass
+    clear_lod_active_task(active_task_id)
     return jsonify({"success": True, "data": {"active_task_id": None, "task": None}}), 200
 
 
@@ -1319,10 +1355,11 @@ def get_active_lod_task():
 @require_auth
 @curator_or_admin_required
 def cancel_lod_reconciliation_task(task_id: str | None = None):
-    """Cancel the active batch LOD reconciliation task."""
+    """Cancel or reset the active/stale batch LOD reconciliation task."""
     from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, clear_lod_active_task
 
-    target_task_id = task_id or cache.get("lod:active_task_id") or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+    target_task_id = task_id or cache.get(LOD_ACTIVE_TASK_CACHE_KEY) or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
 
     if target_task_id:
         cache.set(f"lod:cancel_task:{target_task_id}", True, timeout=86400)
@@ -1331,11 +1368,7 @@ def cancel_lod_reconciliation_task(task_id: str | None = None):
         except Exception:  # pylint: disable=broad-except
             pass
 
-    cache.delete("lod:active_task_id")
-    try:
-        InstanceSettings.set_value("ACTIVE_LOD_TASK_ID", None)
-    except Exception:  # pylint: disable=broad-except
-        pass
+    clear_lod_active_task(target_task_id, clear_stale_summary=True)
 
     return jsonify({"success": True, "data": {"task_id": target_task_id}, "message": "LOD reconciliation task cancelled"}), 200
 
@@ -1398,6 +1431,9 @@ def get_lod_reconciliation_task(task_id: str):
     """Retrieve the progress and status of a batch LOD reconciliation Celery task."""
     from celery.result import AsyncResult
 
+    from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, detect_and_expire_stale_lod_task, get_lod_task_meta
+
     task = AsyncResult(task_id, app=celery)
 
     try:
@@ -1405,6 +1441,9 @@ def get_lod_reconciliation_task(task_id: str):
     except Exception as exc:  # pylint: disable=broad-except
         current_app.logger.warning("Failed to retrieve state for LOD task %s: %s", task_id, exc)
         state = "UNKNOWN"
+
+    active_id = cache.get(LOD_ACTIVE_TASK_CACHE_KEY) or InstanceSettings.get_value("ACTIVE_LOD_TASK_ID")
+    is_active_pointer = bool(active_id and str(active_id) == str(task_id))
 
     if state == "SUCCESS":
         try:
@@ -1439,6 +1478,10 @@ def get_lod_reconciliation_task(task_id: str):
             meta = task.info if isinstance(task.info, dict) else {}
         except Exception:  # pylint: disable=broad-except
             meta = {}
+        stale_summary = detect_and_expire_stale_lod_task(task_id, state, meta, is_active_pointer=is_active_pointer)
+        if stale_summary is not None:
+            return jsonify({"success": True, "data": stale_summary, "error": None}), 200
+        stored_meta = get_lod_task_meta(task_id) or {}
         return (
             jsonify(
                 {
@@ -1453,6 +1496,8 @@ def get_lod_reconciliation_task(task_id: str):
                         "total_resolved": meta.get("total_resolved", 0),
                         "counts": meta.get("counts", {}),
                         "recent_logs": meta.get("recent_logs", []),
+                        "dispatched_at": stored_meta.get("dispatched_at"),
+                        "last_heartbeat": stored_meta.get("last_heartbeat"),
                     },
                     "error": None,
                 }
@@ -1520,7 +1565,13 @@ def get_lod_reconciliation_task(task_id: str):
             200,
         )
 
-    # PENDING or unknown state
+    if state == "PENDING":
+        stale_summary = detect_and_expire_stale_lod_task(task_id, state, None, is_active_pointer=is_active_pointer)
+        if stale_summary is not None:
+            return jsonify({"success": True, "data": stale_summary, "error": None}), 200
+
+    # Active PENDING within grace window or UNKNOWN fallback
+    stored_meta = get_lod_task_meta(task_id) or {}
     return (
         jsonify(
             {
@@ -1535,6 +1586,8 @@ def get_lod_reconciliation_task(task_id: str):
                     "total_resolved": 0,
                     "counts": {"dbpedia": 0, "geonames": 0, "wordnet": 0},
                     "recent_logs": [],
+                    "dispatched_at": stored_meta.get("dispatched_at"),
+                    "last_heartbeat": stored_meta.get("last_heartbeat"),
                 },
                 "error": None,
             }

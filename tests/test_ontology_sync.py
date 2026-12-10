@@ -228,6 +228,7 @@ class TestSyncOntologyScript:
         post_0718 = [
             "UserWorkIntent",
             "ItemCustodyEvent",
+            "ItemStatusLog",
             "LoanRequest",
             "ReadingRoadmap",
             "RoadmapItem",
@@ -251,8 +252,49 @@ class TestSyncOntologyScript:
         """Property and shape expectations are explicit, finite manifests."""
         assert "intentWork" in MAPPED_PROPERTY_CONTRACT
         assert "roadmapPosition" in MAPPED_PROPERTY_CONTRACT
+        assert "statusLogItem" in MAPPED_PROPERTY_CONTRACT
+        assert "sessionItem" in MAPPED_PROPERTY_CONTRACT
         assert "UserWorkIntentShape" in REQUIRED_SHAPE_CONTRACT
+        assert "ItemStatusLogShape" in REQUIRED_SHAPE_CONTRACT
+        assert "ReadingSessionShape" in REQUIRED_SHAPE_CONTRACT
         assert "ImageScanShape" not in REQUIRED_SHAPE_CONTRACT
+
+    def test_item_status_log_and_reading_session_shacl_shapes(self) -> None:
+        """Verify ItemStatusLog and ReadingSession SHACL shapes accept valid instances and reject invalid ones."""
+        g = Graph()
+        g.bind("iqoqo", IQOQO)
+        u = URIRef("https://iqoqo.org/users/1")
+        it = URIRef("https://iqoqo.org/items/1")
+        g.add((u, RDF.type, IQOQO.User))
+        g.add((it, RDF.type, IQOQO.Item))
+
+        status_log = URIRef("https://iqoqo.org/status-logs/1")
+        g.add((status_log, RDF.type, IQOQO.ItemStatusLog))
+        g.add((status_log, IQOQO.statusLogItem, it))
+        g.add((status_log, IQOQO.statusLogActor, u))
+        g.add((status_log, IQOQO.oldStatus, Literal("want_to_read")))
+        g.add((status_log, IQOQO.newStatus, Literal("reading")))
+        g.add((status_log, IQOQO.statusChangedAt, Literal("2026-11-28T12:00:00Z", datatype=XSD.dateTime)))
+
+        session = URIRef("https://iqoqo.org/reading-sessions/1")
+        g.add((session, RDF.type, IQOQO.ReadingSession))
+        g.add((session, IQOQO.sessionItem, it))
+        g.add((session, IQOQO.sessionDurationMinutes, Literal(45, datatype=XSD.integer)))
+        g.add((session, IQOQO.sessionStartedAt, Literal("2026-11-28T12:00:00Z", datatype=XSD.dateTime)))
+        g.add((session, IQOQO.sessionEndedAt, Literal("2026-11-28T12:45:00Z", datatype=XSD.dateTime)))
+        g.add((session, IQOQO.sessionNotes, Literal("Read Chapter 3")))
+
+        conforms, _, report = validate_graph(g)
+        assert conforms is True, report
+
+        bad_g = Graph()
+        bad_g.bind("iqoqo", IQOQO)
+        bad_sess = URIRef("https://iqoqo.org/reading-sessions/bad")
+        bad_g.add((bad_sess, RDF.type, IQOQO.ReadingSession))
+        bad_g.add((bad_sess, IQOQO.sessionItem, it))
+        bad_g.add((bad_sess, IQOQO.sessionDurationMinutes, Literal(0, datatype=XSD.integer)))
+        bad_conforms, _, _ = validate_graph(bad_g)
+        assert bad_conforms is False
 
     def test_check_drift_detects_missing_mapped_property(self, tmp_path: Path) -> None:
         """Missing mapped predicates report a stable diagnostic key."""

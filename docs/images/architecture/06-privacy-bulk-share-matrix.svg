@@ -18,7 +18,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg id="svg-bp6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp6-title bp6-desc">
             <title id="bp6-title">06 · Three-Tier Privacy Gate, Bulk Visibility &amp; Shared Collection Access Matrix</title>
-            <desc id="bp6-desc">iqoqo v1.2.0 access control diagram showing private, friends_only, and public item states, 4 management paths including physical_location redaction, bulk visibility/location fan-out, FederationConsent pruning, and the SharedCollection evaluation matrix with Friend Bonus.</desc>
+            <desc id="bp6-desc">iqoqo v1.3.0 access control diagram showing private, friends_only, and public item states, 4 management paths including physical_location redaction, bulk visibility/location fan-out, FederationConsent pruning, and the SharedCollection evaluation matrix with Friend Bonus.</desc>
             <style>
               .bg { fill: #FDFBF7; }
               .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
@@ -93,10 +93,10 @@
 
             <!-- Header -->
             <text x="36" y="36" class="hdr-title">06 · Three-Tier Privacy Gate, Bulk Visibility &amp; Shared Collection Access Matrix</text>
-            <text x="36" y="58" class="hdr-sub">iqoqo v1.2.0 — Visibility State Model, Owner-Gated Physical Location, Bulk Ops, Federation Consent &amp; Share Matrix</text>
+            <text x="36" y="58" class="hdr-sub">iqoqo v1.3.0 — Visibility State Model, Owner-Gated Physical Location, Bulk Ops, Federation Consent &amp; Share Matrix</text>
             <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
             <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.2.0</text>
+            <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.3.0</text>
 
             <!-- ==================== TOP-LEFT ZONE: VISIBILITY STATE MODEL ==================== -->
             <rect x="36" y="84" width="454" height="368" rx="14" class="z-sand"/>
