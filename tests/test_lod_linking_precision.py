@@ -647,3 +647,121 @@ def test_resolve_manifestation_links_passes_contributor_context_stephen_king(app
         assert contrib_links[0].external_uri == "http://dbpedia.org/resource/Stephen_King"
         assert contrib_links[0].attributes["role"] == "author"
         assert contrib_links[0].attributes["domain"] == "literature"
+
+
+def test_dbpedia_user_agent_is_not_hardcoded_to_legacy_version() -> None:
+    """USER_AGENT reports the live package version rather than hardcoded 0.8.2."""
+    from app.core.lod_linking_service import USER_AGENT
+
+    assert USER_AGENT.startswith("iqoqo/")
+    assert "0.8.2" not in USER_AGENT
+
+
+def test_dbpedia_resolve_person_isolates_same_bucket_homonyms_by_work_titles(app) -> None:
+    """Two same-bucket homonyms with different work_titles do not collide in Valkey cache."""
+    from app.core.cache import cache
+    from app.core.lod_linking_service import DBpediaClient
+
+    with app.app_context():
+        cache.clear()
+        calls: list[str] = []
+
+        def mock_lookup(query, **kwargs):
+            titles = kwargs.get("work_titles") or []
+            calls.append("|".join(titles))
+            if "Alpha Book" in titles:
+                return {
+                    "uri": "http://dbpedia.org/resource/John_Doe_(novelist)",
+                    "label": "John Doe",
+                    "confidence": 0.9,
+                    "strategy": "lookup",
+                    "attributes": {},
+                }
+            return {
+                "uri": "http://dbpedia.org/resource/John_Doe_(historian)",
+                "label": "John Doe",
+                "confidence": 0.9,
+                "strategy": "lookup",
+                "attributes": {},
+            }
+
+        with patch.object(DBpediaClient, "_query_lookup", side_effect=mock_lookup):
+            res_a = DBpediaClient.resolve_person("John Doe", role="author", work_titles=["Alpha Book"], fast_mode=True)
+            res_b = DBpediaClient.resolve_person("John Doe", role="author", work_titles=["Beta History"], fast_mode=True)
+
+        assert res_a is not None and res_a["uri"] == "http://dbpedia.org/resource/John_Doe_(novelist)"
+        assert res_b is not None and res_b["uri"] == "http://dbpedia.org/resource/John_Doe_(historian)"
+        assert len(calls) == 2
+
+
+def test_lod_sentinel_negative_cache_vs_transient_error(app) -> None:
+    """Clean empty lookup caches {"_miss": True} for 1h while transient RequestException skips caching."""
+    import requests as req_lib
+
+    from app.core.cache import cache
+    from app.core.lod_linking_service import CACHE_TTL_NEGATIVE, DBpediaClient
+
+    with app.app_context():
+        cache.clear()
+        calls = 0
+
+        def mock_transient_fail(*_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            raise req_lib.Timeout("upstream timeout")
+
+        with patch("requests.get", side_effect=mock_transient_fail):
+            assert DBpediaClient.resolve_person("Transient Author", role="author", work_titles=["T1"], fast_mode=True) is None
+            assert DBpediaClient.resolve_person("Transient Author", role="author", work_titles=["T1"], fast_mode=True) is None
+        assert calls == 2
+
+        clean_calls = 0
+
+        def mock_clean_empty(*_args, **_kwargs):
+            nonlocal clean_calls
+            clean_calls += 1
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.json.return_value = {"docs": []}
+            return resp
+
+        with patch("requests.get", side_effect=mock_clean_empty), patch.object(cache, "set", wraps=cache.set) as spy_set:
+            assert DBpediaClient.resolve_person("Clean Miss Author", role="author", work_titles=["T2"], fast_mode=True) is None
+            assert DBpediaClient.resolve_person("Clean Miss Author", role="author", work_titles=["T2"], fast_mode=True) is None
+        assert clean_calls == 1
+        spy_set.assert_called_once()
+        assert spy_set.call_args.args[1] == {"_miss": True}
+        assert spy_set.call_args.kwargs.get("timeout") == CACHE_TTL_NEGATIVE
+
+
+def test_preload_contributor_work_titles_groups_chunk_queries(app) -> None:
+    """preload_contributor_work_titles returns distinct Work titles per contributor for a chunk."""
+    from app.core.lod_linking_service import preload_contributor_work_titles
+    from app.db.contributions import Contributor, WorkContribution
+    from app.db.core import Expression, Manifestation, Work, db
+
+    with app.app_context():
+        contrib = Contributor(name="Grouped Author", type="person")
+        db.session.add(contrib)
+        db.session.flush()
+        w1 = Work(title="First Grouped Work", meta={})
+        w2 = Work(title="Second Grouped Work", meta={})
+        db.session.add_all([w1, w2])
+        db.session.flush()
+        db.session.add_all(
+            [
+                WorkContribution(work_id=w1.id, contributor_id=contrib.id, role="author", sequence=0),
+                WorkContribution(work_id=w2.id, contributor_id=contrib.id, role="author", sequence=0),
+            ]
+        )
+        expr = Expression(work_id=w1.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={})
+        db.session.add(manif)
+        db.session.commit()
+
+        preloaded = preload_contributor_work_titles([manif.id])
+        assert contrib.id in preloaded
+        assert "First Grouped Work" in preloaded[contrib.id]
+        assert "Second Grouped Work" in preloaded[contrib.id]

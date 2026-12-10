@@ -21,7 +21,12 @@ import tomllib
 
 from dotenv import load_dotenv
 
-from app.db.env import ensure_database_url_env, resolve_database_url, resolve_public_app_url
+from app.db.env import (
+    ensure_database_url_env,
+    normalize_sqlalchemy_database_url,
+    resolve_database_url,
+    resolve_public_app_url,
+)
 
 load_dotenv()
 ensure_database_url_env()
@@ -84,7 +89,8 @@ class Config:
     MAX_CONTENT_LENGTH = _get_int_env("MAX_CONTENT_LENGTH", 16 * 1024 * 1024)  # 16 MB max
 
     REDIS_URL = os.environ.get("REDIS_URL")
-    SQLALCHEMY_DATABASE_URI = resolve_database_url()
+    _raw_db_url = resolve_database_url()
+    SQLALCHEMY_DATABASE_URI = normalize_sqlalchemy_database_url(_raw_db_url) if _raw_db_url else None
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     # Set to True to see all SQL queries emitted to the console
     SQLALCHEMY_ECHO = os.environ.get("SQLALCHEMY_ECHO", "false").lower() in {"true", "1", "yes"}

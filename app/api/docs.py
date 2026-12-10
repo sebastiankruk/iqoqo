@@ -1189,11 +1189,12 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                         "properties": {
                                             "manifestation_ids": {
                                                 "type": "array",
+                                                "maxItems": 5000,
                                                 "items": {"type": "integer", "minimum": 1},
                                             },
                                             "unlinked_only": {"type": "boolean", "default": True},
-                                            "throttle_delay": {"type": "number", "minimum": 0.0, "default": 0.5},
-                                            "chunk_size": {"type": "integer", "minimum": 1, "default": 10},
+                                            "throttle_delay": {"type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.5},
+                                            "chunk_size": {"type": "integer", "minimum": 1, "maximum": 500, "default": 10},
                                         },
                                     }
                                 }
@@ -1203,8 +1204,16 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Batch LOD reconciliation task queued.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
                     }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid batch LOD reconciliation parameters.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                     operation["responses"]["409"] = {
                         "description": "Another non-stale batch LOD reconciliation task is currently active.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                    operation["responses"]["503"] = {
+                        "description": "Task queue unavailable; batch LOD reconciliation could not be scheduled.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
                 elif (

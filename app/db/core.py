@@ -544,6 +544,16 @@ class Expression(db.Model):  # type: ignore[name-defined]
     notes = db.relationship(
         "SocialNote", foreign_keys="SocialNote.expression_id", backref="expression", lazy="dynamic", cascade="all, delete-orphan"
     )
+    semantic_links = db.relationship(
+        "SemanticLink",
+        primaryjoin=lambda: and_(
+            Expression.id == foreign(SemanticLink.entity_id),
+            SemanticLink.entity_type == "expression",
+        ),
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        overlaps="semantic_links",
+    )
 
     @property
     def iri(self) -> str:
@@ -709,17 +719,7 @@ class Manifestation(db.Model):  # type: ignore[name-defined]
         """
         links = list(self.semantic_links)
         if include_work and self.expression:
-            if self.expression_id is not None:
-                links.extend(
-                    db.session.execute(
-                        select(SemanticLink).where(
-                            SemanticLink.entity_type == "expression",
-                            SemanticLink.entity_id == self.expression_id,
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
+            links.extend(self.expression.semantic_links)
             if self.expression.work:
                 links.extend(self.expression.work.semantic_links)
 

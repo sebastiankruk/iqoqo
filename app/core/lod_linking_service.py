@@ -21,11 +21,14 @@ FRBR scoping and Redis caching.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
 import sqlite3
 from difflib import SequenceMatcher
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
 from typing import Any, cast
 from urllib.parse import urlsplit
 
@@ -42,9 +45,39 @@ from app.utils.http_client import is_safe_url
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT = "iqoqo/0.8.2 (https://iqoqo.org; dev@kruk.me)"
+try:
+    _IQOQO_VERSION = _pkg_version("iqoqo")
+except PackageNotFoundError:
+    _IQOQO_VERSION = "1.3.1"
+
+USER_AGENT = f"iqoqo/{_IQOQO_VERSION} (https://iqoqo.org; dev@kruk.me)"
 DEFAULT_REQUEST_TIMEOUT = 3.0
 CACHE_TTL_24H = 86400  # 24 hours in seconds
+CACHE_TTL_NEGATIVE = 3600  # 1 hour sentinel negative cache
+_NEGATIVE_CACHE_SENTINEL: dict[str, bool] = {"_miss": True}
+
+
+class _LookupTransportError(Exception):
+    """Raised internally when an upstream LOD query fails due to a transient network/HTTP error."""
+
+
+def _read_lod_cache(cache_key: str) -> tuple[bool, dict[str, Any] | None]:
+    """Return ``(hit, value)`` distinguishing a sentinel negative miss from a cache miss."""
+    cached = cache.get(cache_key)
+    if cached is None:
+        return False, None
+    if isinstance(cached, dict) and cached.get("_miss") is True:
+        return True, None
+    return True, cast(dict[str, Any], cached)
+
+
+def _write_lod_cache(cache_key: str, result: dict[str, Any] | None, *, had_error: bool = False) -> None:
+    """Persist positive results for 24h and clean misses as a 1h sentinel, skipping transient errors."""
+    if result is not None:
+        cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+    elif not had_error:
+        cache.set(cache_key, dict(_NEGATIVE_CACHE_SENTINEL), timeout=CACHE_TTL_NEGATIVE)
+
 
 FORMAL_LOD_AUTHORITIES: frozenset[str] = frozenset(
     {
@@ -1244,29 +1277,42 @@ class DBpediaClient:
         dbo_type = MEDIA_CATEGORY_DBO_MAP.get((media_category or "").lower()) or "dbo:Work"
         cache_key = f"lod:dbpedia:work:{normalized_title.lower()}:{dbo_type}:{author or ''}:{year or ''}"
 
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        cache_hit, cached_val = _read_lod_cache(cache_key)
+        if cache_hit:
+            return cached_val
+
+        had_error = False
+        result: dict[str, Any] | None = None
 
         # Step 1: Query DBpedia Lookup API
-        result = cls._query_lookup(normalized_title, type_name=dbo_type, author=author, year=year)
+        try:
+            result = cls._query_lookup(normalized_title, type_name=dbo_type, author=author, year=year, raise_on_error=True)
+        except _LookupTransportError:
+            had_error = True
 
         # Fallback 1b: If title has subtitle or parenthetical comment, retry with main title
-        if not result:
+        if not result and not had_error:
             clean_title = re.sub(r"\(.*?\)", "", normalized_title).strip()
             if ":" in clean_title:
                 clean_title = clean_title.split(":", 1)[0].strip()
             elif " - " in clean_title:
                 clean_title = clean_title.split(" - ", 1)[0].strip()
             if clean_title and clean_title != normalized_title:
-                result = cls._query_lookup(clean_title, type_name=dbo_type, author=author, year=year)
+                try:
+                    result = cls._query_lookup(clean_title, type_name=dbo_type, author=author, year=year, raise_on_error=True)
+                except _LookupTransportError:
+                    had_error = True
 
         # Step 2: Fallback to SPARQL if lookup yields nothing (skipped in fast mode)
         if not result and dbo_type and not fast_mode:
-            result = cls._query_sparql(normalized_title, dbo_type=dbo_type, author=author, year=year)
+            try:
+                result = cls._query_sparql(normalized_title, dbo_type=dbo_type, author=author, year=year, raise_on_error=True)
+                if result is not None:
+                    had_error = False
+            except _LookupTransportError:
+                had_error = True
 
-        # Cache result (including None to prevent repeated failed queries)
-        cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+        _write_lod_cache(cache_key, result, had_error=had_error)
         return result
 
     @classmethod
@@ -1285,29 +1331,44 @@ class DBpediaClient:
 
         normalized_name = name.strip()
         domain_bucket = _resolve_person_domain_bucket(role, media_categories)
-        cache_key = f"lod:dbpedia:person:{normalized_name.lower()}:{domain_bucket}"
+        normalized_titles = sorted({t.strip().lower() for t in (work_titles or []) if t and t.strip()})
+        ctx_fp = hashlib.sha256("|".join(normalized_titles).encode("utf-8")).hexdigest()[:10] if normalized_titles else "noctx"
+        cache_key = f"lod:dbpedia:person:{normalized_name.lower()}:{domain_bucket}:{ctx_fp}"
 
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        cache_hit, cached_val = _read_lod_cache(cache_key)
+        if cache_hit:
+            return cached_val
 
-        result = cls._query_lookup(
-            normalized_name,
-            type_name="Person",
-            role=role,
-            work_titles=work_titles,
-            media_categories=media_categories,
-        )
-        if not result and not fast_mode:
-            result = cls._query_sparql(
+        had_error = False
+        result: dict[str, Any] | None = None
+        try:
+            result = cls._query_lookup(
                 normalized_name,
-                dbo_type="dbo:Person",
+                type_name="Person",
                 role=role,
                 work_titles=work_titles,
                 media_categories=media_categories,
+                raise_on_error=True,
             )
+        except _LookupTransportError:
+            had_error = True
 
-        cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+        if not result and not fast_mode:
+            try:
+                result = cls._query_sparql(
+                    normalized_name,
+                    dbo_type="dbo:Person",
+                    role=role,
+                    work_titles=work_titles,
+                    media_categories=media_categories,
+                    raise_on_error=True,
+                )
+                if result is not None:
+                    had_error = False
+            except _LookupTransportError:
+                had_error = True
+
+        _write_lod_cache(cache_key, result, had_error=had_error)
         return result
 
     @classmethod
@@ -1320,6 +1381,7 @@ class DBpediaClient:
         role: str | None = None,
         work_titles: list[str] | tuple[str, ...] | None = None,
         media_categories: list[str] | tuple[str, ...] | None = None,
+        raise_on_error: bool = False,
     ) -> dict[str, Any] | None:
         """Execute query against DBpedia Lookup API and rank candidate resources."""
         lookup_type = type_name.split(":")[-1] if type_name else None
@@ -1339,6 +1401,8 @@ class DBpediaClient:
             resp = requests.get(cls.LOOKUP_URL, params=params, headers=headers, timeout=DEFAULT_REQUEST_TIMEOUT)
             if resp.status_code != 200:
                 logger.warning("DBpedia Lookup returned status %d for query %s", resp.status_code, query)
+                if raise_on_error and (resp.status_code >= 500 or resp.status_code == 429):
+                    raise _LookupTransportError(f"HTTP {resp.status_code}")
                 return None
 
             data = resp.json()
@@ -1459,6 +1523,13 @@ class DBpediaClient:
                 "strategy": "lookup",
                 "attributes": attrs,
             }
+        except _LookupTransportError:
+            raise
+        except requests.RequestException as exc:
+            logger.warning("DBpedia Lookup request failed for query %s: %s", query, exc)
+            if raise_on_error:
+                raise _LookupTransportError(str(exc)) from exc
+            return None
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("DBpedia Lookup request failed for query %s: %s", query, exc)
             return None
@@ -1473,6 +1544,7 @@ class DBpediaClient:
         role: str | None = None,
         work_titles: list[str] | tuple[str, ...] | None = None,
         media_categories: list[str] | tuple[str, ...] | None = None,
+        raise_on_error: bool = False,
     ) -> dict[str, Any] | None:
         """Targeted SPARQL fallback query on DBpedia fetching multi-candidate types and abstracts."""
         clean_words = re.sub(r"[^\w\s]", " ", query).strip().split()
@@ -1503,6 +1575,8 @@ class DBpediaClient:
         try:
             resp = requests.get(cls.SPARQL_URL, params=params, headers=headers, timeout=1.5)
             if resp.status_code != 200:
+                if raise_on_error and (resp.status_code >= 500 or resp.status_code == 429):
+                    raise _LookupTransportError(f"HTTP {resp.status_code}")
                 return None
 
             bindings = resp.json().get("results", {}).get("bindings", [])
@@ -1592,6 +1666,13 @@ class DBpediaClient:
                 "strategy": "sparql",
                 "attributes": attrs,
             }
+        except _LookupTransportError:
+            raise
+        except requests.RequestException as exc:
+            logger.warning("DBpedia SPARQL query failed for %s: %s", query, exc)
+            if raise_on_error:
+                raise _LookupTransportError(str(exc)) from exc
+            return None
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("DBpedia SPARQL query failed for %s: %s", query, exc)
             return None
@@ -1797,14 +1878,14 @@ class GeoNamesClient:
         normalized = location_name.strip()
         cache_key = f"lod:geonames:{normalized.lower()}"
 
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        cache_hit, cached_val = _read_lod_cache(cache_key)
+        if cache_hit:
+            return cached_val
 
         # Priority 1: Check local offline gazetteer (0ms, no network, no auth)
         local_result = cls._resolve_local(normalized)
         if local_result:
-            cache.set(cache_key, local_result, timeout=CACHE_TTL_24H)
+            _write_lod_cache(cache_key, local_result)
             return local_result
 
         # Priority 2: Fallback to remote GeoNames API if credentials exist
@@ -1826,6 +1907,7 @@ class GeoNamesClient:
         headers = {"User-Agent": USER_AGENT}
 
         result: dict[str, Any] | None = None
+        had_error = False
         try:
             resp = requests.get(cls.SEARCH_URL, params=params, headers=headers, timeout=DEFAULT_REQUEST_TIMEOUT)
             if resp.status_code == 200:
@@ -1837,6 +1919,7 @@ class GeoNamesClient:
                         data["status"].get("message"),
                         data["status"].get("value"),
                     )
+                    had_error = True
                 else:
                     geonames = data.get("geonames", [])
                     if geonames:
@@ -1865,12 +1948,18 @@ class GeoNamesClient:
                             }
             else:
                 logger.warning("GeoNames request returned HTTP %d for location %s", resp.status_code, location_name)
+                if resp.status_code >= 500 or resp.status_code == 429:
+                    had_error = True
+        except requests.RequestException as exc:
+            logger.warning("GeoNames request failed for location %s: %s", location_name, exc)
+            had_error = True
+            result = None
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("GeoNames request failed for location %s: %s", location_name, exc)
+            had_error = True
             result = None
 
-        if result:
-            cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+        _write_lod_cache(cache_key, result, had_error=had_error)
         return result
 
 
@@ -1886,9 +1975,9 @@ class WordNetMapper:
         normalized = tag.strip().lower()
         cache_key = f"lod:wordnet:{normalized}"
 
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        cache_hit, cached_val = _read_lod_cache(cache_key)
+        if cache_hit:
+            return cached_val
 
         result: dict[str, Any] | None = None
 
@@ -1906,17 +1995,22 @@ class WordNetMapper:
                     "source": "local_dictionary",
                 },
             }
-            cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+            _write_lod_cache(cache_key, result)
             return result
 
         # 2. Fallback to DBpedia category / synset concept (skipped in fast mode)
+        had_error = False
         if not fast_mode:
-            result = cls._resolve_dbpedia_category(tag.strip())
-        cache.set(cache_key, result, timeout=CACHE_TTL_24H)
+            try:
+                result = cls._resolve_dbpedia_category(tag.strip(), raise_on_error=True)
+            except _LookupTransportError:
+                had_error = True
+        if not fast_mode or result is not None:
+            _write_lod_cache(cache_key, result, had_error=had_error)
         return result
 
     @classmethod
-    def _validate_dbpedia_category(cls, uri: str) -> bool:
+    def _validate_dbpedia_category(cls, uri: str, *, raise_on_error: bool = False) -> bool:
         """Validate that the DBpedia Category exists using HTTP HEAD/GET."""
         try:
             resp = requests.head(
@@ -1934,19 +2028,26 @@ class WordNetMapper:
                     timeout=2.0,
                     allow_redirects=True,
                 )
-                return resp.status_code in (200, 303)
+                if resp.status_code in (200, 303):
+                    return True
+            if raise_on_error and (resp.status_code >= 500 or resp.status_code == 429):
+                raise _LookupTransportError(f"HTTP {resp.status_code}")
             return False
+        except _LookupTransportError:
+            raise
         except requests.RequestException as exc:
             logger.warning("DBpedia category validation failed for %s: %s", uri, exc)
+            if raise_on_error:
+                raise _LookupTransportError(str(exc)) from exc
             return False
 
     @classmethod
-    def _resolve_dbpedia_category(cls, tag: str) -> dict[str, Any] | None:
+    def _resolve_dbpedia_category(cls, tag: str, *, raise_on_error: bool = False) -> dict[str, Any] | None:
         """Query DBpedia for a matching Category / Concept for novel tags."""
         formatted_tag = "_".join(word.capitalize() for word in tag.split())
         uri = f"http://dbpedia.org/resource/Category:{formatted_tag}"
 
-        if not cls._validate_dbpedia_category(uri):
+        if not cls._validate_dbpedia_category(uri, raise_on_error=raise_on_error):
             return None
 
         return {
@@ -2043,7 +2144,48 @@ def _resolve_or_create_author_contributor(work: Work, author_name: str, sequence
     return contributor
 
 
-def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) -> list[SemanticLink]:
+def preload_contributor_work_titles(manifestation_ids: list[int], max_titles_per_contributor: int = 12) -> dict[int, list[str]]:
+    """Preload distinct Work titles per contributor for a chunk of manifestations in one grouped query."""
+    if not manifestation_ids:
+        return {}
+    contrib_rows = (
+        db.session.execute(
+            select(WorkContribution.contributor_id)
+            .join(Work, Work.id == WorkContribution.work_id)
+            .join(Expression, Expression.work_id == Work.id)
+            .join(Manifestation, Manifestation.expression_id == Expression.id)
+            .where(Manifestation.id.in_(manifestation_ids))
+            .distinct()
+        )
+        .scalars()
+        .all()
+    )
+    contrib_ids = [int(cid) for cid in contrib_rows if cid is not None]
+    if not contrib_ids:
+        return {}
+
+    rows = db.session.execute(
+        select(WorkContribution.contributor_id, Work.title)
+        .join(Work, Work.id == WorkContribution.work_id)
+        .where(WorkContribution.contributor_id.in_(contrib_ids))
+        .order_by(WorkContribution.contributor_id.asc(), Work.id.asc())
+    ).all()
+    titles_by_contrib: dict[int, list[str]] = {}
+    for cid, title in rows:
+        if cid is None or not title or not str(title).strip():
+            continue
+        clean_title = str(title).strip()
+        bucket = titles_by_contrib.setdefault(int(cid), [])
+        if clean_title not in bucket and len(bucket) < max_titles_per_contributor:
+            bucket.append(clean_title)
+    return titles_by_contrib
+
+
+def resolve_manifestation_links(
+    manifestation_id: int,
+    fast_mode: bool = False,
+    preloaded_contributor_titles: dict[int, list[str]] | None = None,
+) -> list[SemanticLink]:
     """
     Resolve and persist Linked Open Data links for a Manifestation, its Work, and Contributors.
 
@@ -2183,16 +2325,19 @@ def resolve_manifestation_links(manifestation_id: int, fast_mode: bool = False) 
             for wt in (work.title, manifestation.title):
                 if wt and wt.strip() and wt.strip() not in work_titles_ctx:
                     work_titles_ctx.append(wt.strip())
-            extra_titles = (
-                db.session.execute(
-                    select(Work.title)
-                    .join(WorkContribution, WorkContribution.work_id == Work.id)
-                    .where(WorkContribution.contributor_id == contributor.id)
-                    .limit(5)
+            if preloaded_contributor_titles is not None and contributor.id in preloaded_contributor_titles:
+                extra_titles = preloaded_contributor_titles[contributor.id][:5]
+            else:
+                extra_titles = (
+                    db.session.execute(
+                        select(Work.title)
+                        .join(WorkContribution, WorkContribution.work_id == Work.id)
+                        .where(WorkContribution.contributor_id == contributor.id)
+                        .limit(5)
+                    )
+                    .scalars()
+                    .all()
                 )
-                .scalars()
-                .all()
-            )
             for wt in extra_titles:
                 if wt and wt.strip() and wt.strip() not in work_titles_ctx:
                     work_titles_ctx.append(wt.strip())
@@ -2570,16 +2715,7 @@ def get_entity_semantic_links_dict(entity_type: Any, entity_id: Any) -> dict[str
     if norm_type == "work":
         links = target.get_semantic_links(status=None, include_contributors=True)
     elif norm_type == "expression":
-        links = list(
-            db.session.execute(
-                select(SemanticLink).where(
-                    SemanticLink.entity_type == "expression",
-                    SemanticLink.entity_id == entity_id,
-                )
-            )
-            .scalars()
-            .all()
-        )
+        links = list(target.semantic_links)
         contrib_ids = {ec.contributor_id for ec in (getattr(target, "contributions", None) or []) if ec.contributor_id}
         if contrib_ids:
             links.extend(
@@ -2593,16 +2729,7 @@ def get_entity_semantic_links_dict(entity_type: Any, entity_id: Any) -> dict[str
                 .all()
             )
     else:
-        links = list(
-            db.session.execute(
-                select(SemanticLink).where(
-                    SemanticLink.entity_type == "contributor",
-                    SemanticLink.entity_id == entity_id,
-                )
-            )
-            .scalars()
-            .all()
-        )
+        links = list(target.semantic_links)
 
     serialized, grouped = _serialize_and_group_semantic_links(links)
     return {

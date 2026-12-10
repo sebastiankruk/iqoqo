@@ -605,3 +605,68 @@ def test_lod_stale_detection_handles_malformed_heartbeat_timestamps(app, client)
                 assert data["task"]["status"] == "processing"
         finally:
             clear_lod_active_task(clear_stale_summary=True)
+
+
+def test_lod_reconcile_validates_payload_bounds(app, client):
+    """POST /api/v1/admin/lod/reconcile returns 400 on invalid throttle_delay, chunk_size, or manifestation_ids."""
+    from app.core.tasks import clear_lod_active_task
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_bounds@iqoqo.org", "admin")
+        clear_lod_active_task(clear_stale_summary=True)
+        bad_payloads = [
+            {"throttle_delay": -0.5},
+            {"throttle_delay": 10.5},
+            {"throttle_delay": "not-a-number"},
+            {"throttle_delay": True},
+            {"chunk_size": 0},
+            {"chunk_size": 501},
+            {"chunk_size": 2.5},
+            {"chunk_size": False},
+            {"manifestation_ids": "1,2,3"},
+            {"manifestation_ids": [0, 1]},
+            {"manifestation_ids": [True]},
+        ]
+        with (
+            patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_bounds", "exp": 9999999999}),
+            patch("app.api.decorators._is_token_revoked", return_value=False),
+            patch("app.core.tasks.batch_link_catalog_lod_task.delay") as mock_delay,
+        ):
+            for payload in bad_payloads:
+                resp = client.post(
+                    "/api/v1/admin/lod/reconcile",
+                    json=payload,
+                    headers={"Authorization": "Bearer mock-token"},
+                )
+                assert resp.status_code == 400, f"Expected 400 for {payload}, got {resp.status_code}"
+                assert resp.get_json()["success"] is False
+            mock_delay.assert_not_called()
+
+
+def test_lod_reconcile_broker_failure_returns_503_without_locking(app, client):
+    """Broker failure during .delay() returns 503 and does not poison LOD_ACTIVE_TASK_CACHE_KEY."""
+    from app.core.cache import cache
+    from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, clear_lod_active_task
+    from app.db.models import InstanceSettings
+
+    with app.app_context():
+        admin_user = _create_user_with_role("admin_broker_down@iqoqo.org", "admin")
+        clear_lod_active_task(clear_stale_summary=True)
+        try:
+            with (
+                patch("jwt.decode", return_value={"sub": str(admin_user.id), "jti": "jti_503", "exp": 9999999999}),
+                patch("app.api.decorators._is_token_revoked", return_value=False),
+                patch("app.core.tasks.batch_link_catalog_lod_task.delay", side_effect=RuntimeError("Valkey down")),
+            ):
+                resp = client.post(
+                    "/api/v1/admin/lod/reconcile",
+                    json={"unlinked_only": True},
+                    headers={"Authorization": "Bearer mock-token"},
+                )
+                assert resp.status_code == 503
+                body = resp.get_json()
+                assert body["success"] is False
+                assert cache.get(LOD_ACTIVE_TASK_CACHE_KEY) is None
+                assert InstanceSettings.get_value("ACTIVE_LOD_TASK_ID") is None
+        finally:
+            clear_lod_active_task(clear_stale_summary=True)

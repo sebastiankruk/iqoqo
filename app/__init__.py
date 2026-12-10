@@ -144,6 +144,10 @@ def create_app(config_class=Config, config_override=None):
         app.config["TESTING"] = False
 
     # Initialize database and migrations
+    from app.db.env import normalize_sqlalchemy_database_url
+
+    if app.config.get("SQLALCHEMY_DATABASE_URI"):
+        app.config["SQLALCHEMY_DATABASE_URI"] = normalize_sqlalchemy_database_url(str(app.config["SQLALCHEMY_DATABASE_URI"]))
     db.init_app(app)
     _ = Migrate(app, db)
 

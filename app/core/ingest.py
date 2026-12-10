@@ -36,8 +36,11 @@ from app.utils.musicbrainz import fetch_audio_metadata
 from app.utils.tmdb import clean_video_title, fetch_video_metadata
 from app.utils.upc import resolve_physical_media
 
+#: Keys belonging exclusively to Manifestation/carrier tiers that must not leak into Work.meta.
+WORK_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"publisher"})
 #: Keys belonging exclusively to Work/Expression tiers that must not leak into Manifestation.meta.
-_MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+_MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = MANIFESTATION_DISALLOWED_META_KEYS
 
 
 def _strip_cross_tier_manifestation_keys(meta_dict: dict[str, Any]) -> dict[str, Any]:

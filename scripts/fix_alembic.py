@@ -19,8 +19,10 @@
 import os
 import sys
 
-import psycopg2
+import psycopg
 from dotenv import load_dotenv
+
+from app.db.env import to_libpq_database_url
 
 
 def fix_alembic_version():
@@ -49,8 +51,7 @@ def fix_alembic_version():
 
     try:
         # Connect to the database
-        conn = psycopg2.connect(db_url)
-        conn.autocommit = True
+        conn = psycopg.connect(to_libpq_database_url(db_url), autocommit=True)
         cur = conn.cursor()
 
         # Check if table exists
@@ -91,7 +92,7 @@ def fix_alembic_version():
 
         cur.close()
         conn.close()
-    except (psycopg2.Error, OSError, ValueError, RuntimeError) as e:
+    except (psycopg.Error, OSError, ValueError, RuntimeError) as e:
         print(f"❌ Error applying fix: {e}")
         # We don't exit with error here because if the DB is not reachable,
         # the main startup script will fail anyway with a better error message.

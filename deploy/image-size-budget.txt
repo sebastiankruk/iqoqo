@@ -17,13 +17,13 @@
 
 # Uncompressed image size ceiling, in bytes. Enforced by scripts/check_image_size.py
 # on every build. Machine-readable: read by tooling, do not reformat.
-MAX_BYTES=692000000
+MAX_BYTES=676000000
 
 # The measured size of the current image that MAX_BYTES is set against.
 # scripts/validate_release.py asserts that docs/RELEASE_PROCESS.md quotes exactly
 # these two numbers, so the build gate, the release plan and this file cannot drift
 # apart. Re-measure by rebuilding and updating both values in the same commit.
-MEASURED_BYTES=676218461
+MEASURED_BYTES=660140468
 
 # Why those numbers. ImageHash was used for exactly one call (imagehash.phash, in
 # app/utils/images.py) and declared three heavy transitive dependencies that nothing
@@ -36,14 +36,11 @@ MEASURED_BYTES=676218461
 #                          -------
 #                           178 MB   removed, replaced by app/utils/phash.py
 #
-# Measured on python:3.14-slim, tag iqoqo-backend:preview, 2026-12-09 (v1.3.0).
-# Growth from v0.9.3 (635,350,015 bytes) to v1.3.0 (676,218,461 bytes) comes from
-# legitimate dependencies added across v1.0.x–v1.3.0:
-#   google-genai (13 MB), psycopg[binary] (10 MB), pyshacl (7 MB),
-#   botocore/sqlalchemy/openai/cryptography/pillow.libs minor bumps (+8 MB),
-#   plus Debian python:3.14-slim base layer updates.
+# Measured on python:3.14-slim, tag iqoqo-backend:preview, 2026-12-10 (v1.3.1 C185).
+# Dropping legacy psycopg2-binary in favor of psycopg[binary] v3 reduced the image
+# from 676,218,461 bytes (v1.3.0) to 660,140,468 bytes (~16.1 MB / 15.3 MiB saved).
 #
-# Headroom is MAX_BYTES - MEASURED_BYTES = 15,781,539 bytes, about 2.3%.
+# Headroom is MAX_BYTES - MEASURED_BYTES = 15,859,532 bytes, about 2.3%.
 # Deliberately small: this is a regression detector, not an allowance for new
 # functionality. A dependency that needs more room means raising MAX_BYTES
 # knowingly, with MEASURED_BYTES updated in the same commit, not stretching the

@@ -83,3 +83,17 @@ def test_mail_public_origin_falls_back_to_base_url_while_enforcing_https(app, mo
         app.config["BASE_URL"] = "http://insecure.example.com"
         with pytest.raises(MailConfigurationError):
             public_origin()
+
+
+def test_normalize_sqlalchemy_and_libpq_database_urls() -> None:
+    """Bare postgresql/postgres URLs normalize to psycopg v3 for SQLAlchemy and back to libpq for psycopg.connect."""
+    from app.db.env import normalize_sqlalchemy_database_url, to_libpq_database_url
+
+    assert normalize_sqlalchemy_database_url("postgresql://u:p@db:5432/iqoqo") == "postgresql+psycopg://u:p@db:5432/iqoqo"
+    assert normalize_sqlalchemy_database_url("postgres://u:p@db:5432/iqoqo") == "postgresql+psycopg://u:p@db:5432/iqoqo"
+    assert normalize_sqlalchemy_database_url("postgresql+psycopg://u:p@db:5432/iqoqo") == "postgresql+psycopg://u:p@db:5432/iqoqo"
+    assert normalize_sqlalchemy_database_url("sqlite:///:memory:") == "sqlite:///:memory:"
+
+    assert to_libpq_database_url("postgresql+psycopg://u:p@db:5432/iqoqo") == "postgresql://u:p@db:5432/iqoqo"
+    assert to_libpq_database_url("postgres://u:p@db:5432/iqoqo") == "postgresql://u:p@db:5432/iqoqo"
+    assert to_libpq_database_url("postgresql://u:p@db:5432/iqoqo") == "postgresql://u:p@db:5432/iqoqo"

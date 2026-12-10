@@ -35,6 +35,9 @@ from __future__ import annotations
 import os
 from datetime import UTC, datetime
 
+from sqlalchemy import and_
+from sqlalchemy.orm import foreign
+
 from . import db
 
 # ---------------------------------------------------------------------------
@@ -110,6 +113,22 @@ class Contributor(db.Model):  # type: ignore[name-defined]
     work_contributions = db.relationship("WorkContribution", backref="contributor", lazy="dynamic", cascade="all, delete-orphan")
     expression_contributions = db.relationship(
         "ExpressionContribution", backref="contributor", lazy="dynamic", cascade="all, delete-orphan"
+    )
+    semantic_links = db.relationship(
+        "SemanticLink",
+        primaryjoin=lambda: _contributor_semantic_links_join(),
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        overlaps="semantic_links",
+    )
+
+
+def _contributor_semantic_links_join():
+    from .core import SemanticLink
+
+    return and_(
+        Contributor.id == foreign(SemanticLink.entity_id),
+        SemanticLink.entity_type == "contributor",
     )
 
 

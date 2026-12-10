@@ -541,7 +541,7 @@ def batch_link_catalog_lod_task(
             )
 
     from app.core.cache import cache
-    from app.core.lod_linking_service import resolve_manifestation_links
+    from app.core.lod_linking_service import preload_contributor_work_titles, resolve_manifestation_links
     from app.db import db
     from app.db.core import Expression, Manifestation, SemanticLink
     from app.db.models import InstanceSettings
@@ -666,6 +666,7 @@ def batch_link_catalog_lod_task(
 
         for i in range(0, total, chunk_size):
             chunk = manifestation_ids[i : i + chunk_size]
+            preloaded_titles = preload_contributor_work_titles(chunk)
             for mid in chunk:
                 # Check for cancellation: only cancel if explicitly requested for this task
                 # or if another task has been explicitly activated in cache or DB.
@@ -702,7 +703,14 @@ def batch_link_catalog_lod_task(
 
                 try:
                     is_fast = throttle_delay <= 0.2
-                    links = resolve_manifestation_links(mid, fast_mode=is_fast)
+                    if preloaded_titles:
+                        links = resolve_manifestation_links(
+                            mid,
+                            fast_mode=is_fast,
+                            preloaded_contributor_titles=preloaded_titles,
+                        )
+                    else:
+                        links = resolve_manifestation_links(mid, fast_mode=is_fast)
                     total_resolved += len(links)
                     for link in links:
                         auth = (link.authority or "").lower()

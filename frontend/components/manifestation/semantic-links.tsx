@@ -39,7 +39,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   useCreateSemanticLink,
-  useDeleteSemanticLink,
   useDeleteSemanticLinkById,
   useEntitySemanticLinks,
   useSemanticLinks,
@@ -223,7 +222,6 @@ export function SemanticLinks({
   const isLoading = hasManifestationScope ? manifestationQuery.isLoading : entityQuery.isLoading;
 
   const relinkMutation = useTriggerRelink(manifestationId ?? 0);
-  const deleteManifestationMutation = useDeleteSemanticLink(manifestationId ?? 0);
   const createMutation = useCreateSemanticLink({
     manifestationId,
     entityType: directType,
@@ -278,11 +276,7 @@ export function SemanticLinks({
         toast.error(t("deleteFailed"));
       },
     };
-    if (hasManifestationScope) {
-      deleteManifestationMutation.mutate(link.id, callbacks);
-    } else {
-      deleteByIdMutation.mutate(link.id, callbacks);
-    }
+    deleteByIdMutation.mutate(link.id, callbacks);
   };
 
   const resetAddForm = () => {
@@ -326,7 +320,7 @@ export function SemanticLinks({
   };
 
   const links = data?.links ?? [];
-  const isDeleting = deleteManifestationMutation.isPending || deleteByIdMutation.isPending;
+  const isDeleting = deleteByIdMutation.isPending;
 
   const actionControls = canEdit ? (
     <div className="flex flex-wrap items-center gap-1.5 shrink-0">

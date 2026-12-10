@@ -688,3 +688,97 @@ def test_manual_semantic_link_head_mode_and_ssrf_across_all_tiers(client, admin_
                 headers=admin_headers,
             )
             assert ssrf_resp.status_code == 400, f"Expected 400 for {entity_type} SSRF {ssrf_uri}, got {ssrf_resp.status_code}"
+
+
+def test_expression_and_contributor_delete_cascades_semantic_links(app):
+    """Deleting an Expression or Contributor removes attached SemanticLink rows in the same transaction."""
+    from sqlalchemy import select
+
+    from app.db.contributions import Contributor
+
+    with app.app_context():
+        work = Work(title="Cascade Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        contrib = Contributor(name="Cascade Contributor", type="person")
+        db.session.add(contrib)
+        db.session.flush()
+
+        expr_link = SemanticLink(
+            entity_type="expression",
+            entity_id=expr.id,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q101",
+            status="accepted",
+        )
+        contrib_link = SemanticLink(
+            entity_type="contributor",
+            entity_id=contrib.id,
+            authority="dbpedia",
+            external_uri="http://dbpedia.org/resource/Cascade_Contributor",
+            status="accepted",
+        )
+        db.session.add_all([expr_link, contrib_link])
+        db.session.commit()
+
+        expr_id = expr.id
+        contrib_id = contrib.id
+
+        db.session.delete(expr)
+        db.session.delete(contrib)
+        db.session.commit()
+
+        remaining_expr = (
+            db.session.execute(select(SemanticLink).where(SemanticLink.entity_type == "expression", SemanticLink.entity_id == expr_id))
+            .scalars()
+            .all()
+        )
+        remaining_contrib = (
+            db.session.execute(select(SemanticLink).where(SemanticLink.entity_type == "contributor", SemanticLink.entity_id == contrib_id))
+            .scalars()
+            .all()
+        )
+        assert remaining_expr == []
+        assert remaining_contrib == []
+
+
+def test_legacy_manifestation_semantic_link_routes_enforce_federation_head_mode(client, admin_headers, app):
+    """Legacy manifestation semantic-link relink/patch/delete routes reject writes in FEDERATION_HEAD_MODE."""
+    with app.app_context():
+        work = Work(title="Head Mode Legacy Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={})
+        db.session.add(manif)
+        db.session.flush()
+        link = SemanticLink(
+            entity_type="manifestation",
+            entity_id=manif.id,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q42",
+            status="pending",
+        )
+        db.session.add(link)
+        db.session.commit()
+        manif_id = manif.id
+        link_id = link.id
+
+    with patch("app.api.federation_guard.is_federation_head_mode", return_value=True):
+        relink_resp = client.post(f"/api/manifestations/{manif_id}/semantic-links/relink", headers=admin_headers)
+        assert relink_resp.status_code == 403
+
+        patch_resp = client.patch(
+            f"/api/manifestations/{manif_id}/semantic-links/{link_id}",
+            json={"status": "accepted"},
+            headers=admin_headers,
+        )
+        assert patch_resp.status_code == 403
+
+        del_resp = client.delete(f"/api/manifestations/{manif_id}/semantic-links/{link_id}", headers=admin_headers)
+        assert del_resp.status_code == 403

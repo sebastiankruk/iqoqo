@@ -1215,11 +1215,65 @@ def trigger_lod_reconciliation():
         else:
             clear_lod_active_task(active_task_id)
 
-    body = request.get_json(silent=True) or {}
-    manifestation_ids = body.get("manifestation_ids")
+    import math
+
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    elif not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object", "data": None}), 400
+
+    raw_manifestation_ids = body.get("manifestation_ids")
+    manifestation_ids: list[int] | None = None
+    if raw_manifestation_ids is not None:
+        if not isinstance(raw_manifestation_ids, list) or len(raw_manifestation_ids) > 5000:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": "manifestation_ids must be a list of at most 5000 positive integers",
+                        "data": None,
+                    }
+                ),
+                400,
+            )
+        parsed_ids: list[int] = []
+        for mid in raw_manifestation_ids:
+            if isinstance(mid, bool) or not isinstance(mid, int) or mid < 1:
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": "manifestation_ids must contain only positive integers",
+                            "data": None,
+                        }
+                    ),
+                    400,
+                )
+            parsed_ids.append(mid)
+        manifestation_ids = parsed_ids
+
     unlinked_only = bool(body.get("unlinked_only", True))
-    throttle_delay = float(body.get("throttle_delay", 0.5))
-    chunk_size = int(body.get("chunk_size", 10))
+
+    raw_throttle = body.get("throttle_delay", 0.5)
+    if isinstance(raw_throttle, bool):
+        return jsonify({"success": False, "error": "throttle_delay must be a number between 0.0 and 10.0", "data": None}), 400
+    try:
+        throttle_delay = float(raw_throttle)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "throttle_delay must be a number between 0.0 and 10.0", "data": None}), 400
+    if not math.isfinite(throttle_delay) or throttle_delay < 0.0 or throttle_delay > 10.0:
+        return jsonify({"success": False, "error": "throttle_delay must be between 0.0 and 10.0", "data": None}), 400
+
+    raw_chunk = body.get("chunk_size", 10)
+    if isinstance(raw_chunk, bool) or isinstance(raw_chunk, float):
+        return jsonify({"success": False, "error": "chunk_size must be an integer between 1 and 500", "data": None}), 400
+    try:
+        chunk_size = int(raw_chunk)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "chunk_size must be an integer between 1 and 500", "data": None}), 400
+    if chunk_size < 1 or chunk_size > 500:
+        return jsonify({"success": False, "error": "chunk_size must be between 1 and 500", "data": None}), 400
 
     try:
         task = batch_link_catalog_lod_task.delay(
@@ -1232,8 +1286,17 @@ def trigger_lod_reconciliation():
         record_lod_task_dispatched(task_id)
     except Exception as exc:  # pylint: disable=broad-except
         current_app.logger.warning("Failed to dispatch batch LOD task: %s", exc)
-        task_id = "mock-batch-lod-task"
-        record_lod_task_dispatched(task_id)
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Task queue unavailable; batch LOD reconciliation could not be scheduled",
+                    "code": 503,
+                    "data": None,
+                }
+            ),
+            503,
+        )
 
     return (
         jsonify(
