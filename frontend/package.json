@@ -60,7 +60,7 @@
     "capacitor-secure-storage-plugin": "^0.13.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.5.0",
     "jose": "^6.2.8",
     "lucide-react": "^1.30.0",
     "next": "16.4.6",
@@ -116,7 +116,7 @@
     "@hono/node-server": ">=2.1.6",
     "follow-redirects": ">=1.16.2",
     "systeminformation": ">=5.33.16",
-    "minimatch": ">=11.0.1",
+    "minimatch": ">=11.0.8",
     "hono": ">=4.13.16",
     "js-yaml": "^4.3.2",
     "@modelcontextprotocol/sdk": ">=1.31.0",
@@ -124,6 +124,8 @@
     "source-map-js": ">=1.2.2",
     "postcss-selector-parser": ">=7.1.6",
     "glob": ">=14.0.2",
-    "rimraf": ">=6.1.4"
+    "rimraf": ">=6.1.4",
+    "cross-spawn": ">=7.1.1",
+    "tar": ">=8.0.2"
   }
 }

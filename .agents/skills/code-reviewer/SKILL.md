@@ -23,7 +23,7 @@ Your job is to review files one chunk at a time, producing **short, scannable** 
 
 * **Stack:** Python 3.14+ / Flask (API), Next.js 16+ / React (Web UI), PostgreSQL 18, Valkey 8 (Redis-compatible) / Celery (Background Tasks), Docker Compose orchestration.
 * **Model:** Strict FRBR/FRBRoo ontology — Work → Expression → Manifestation → Item hierarchy.
-* **Current Version:** v1.3.0 on `release/1.3.0`, building on shipped **v1.0.0–v1.2.0** (`C95`–`C171`, Capacitor 7 multi-server mobile, LEGO/Maps/Serials `F18`, Valkey 8, 8-layer OpenObserve, Visual Graph, `WorkRelation`, `Item.physical_location`) and delivering **v1.3.0** (`C166` Manual LOD/Simple URLs, `C170` F2/F3 RDF separation, `C172` Context LOD Disambiguation & Stale Task Recovery, `C173` 5–6 Hop Deep Graph, `C179` FRBR Editor Type Sync, `C180` Compact Dashboard Shelves); upcoming **v1.3.1–v1.4.0** (`C160`–`C162`, `C165`, `C174`–`C178`).
+* **Current Version:** v1.3.1 on `release/1.3.1`, building on shipped **v1.0.0–v1.3.0** (`C95`–`C184`, Capacitor 7 multi-server mobile, LEGO/Maps/Serials `F18`, Valkey 8, 8-layer OpenObserve, 5–6 hop deep graph, `F2`/`F3` RDF separation, manual LOD linking, compact shelves) and delivering **v1.3.1** (`C185` review remediation & LOD/driver hardening, `C187` navbar search/profile cleanup, `C174` mobile thumb-search barcode jump, `C175` scan duplicate confirmation, `C160` PostgreSQL JSONB Metadata Lake `catalog.raw_metadata_snapshots`, `C161` Goodreads/Discogs importers, `C186` standalone `iqoqo-cli` package & SHA-256 installer); upcoming **v1.3.2–v1.4.0** (`C176`, `C165`, `C177`, `C162`, `C178`).
 * **Risk History:** The project has previously suffered from AI-generated spaghetti code and technical debt accumulation.
 
 ## Review Methodology

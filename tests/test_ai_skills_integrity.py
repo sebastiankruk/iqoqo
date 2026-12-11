@@ -76,7 +76,7 @@ class TestAISkillsIntegrity(unittest.TestCase):
         self.assertFalse(legacy_backup.exists(), "cloud-backup-setup must be removed")
 
     def test_persona_skills_and_gems_harmonized_to_v13x(self) -> None:
-        """Persona skills and gems must reflect v1.3.0 shipped baseline and v1.3.1+ roadmap."""
+        """Persona skills and gems must reflect v1.3.1 shipped baseline and v1.3.2+ roadmap."""
         persona_skills = [
             "mobile-capacitor-expert",
             "implementation-expert",
@@ -96,8 +96,8 @@ class TestAISkillsIntegrity(unittest.TestCase):
             self.assertTrue(skill_file.is_file(), f"Missing persona skill: {skill_file}")
             text = skill_file.read_text(encoding="utf-8")
             self.assertIn("v1.3.x stream", text, f"{skill_name} missing 'v1.3.x stream' in Current State")
-            self.assertIn("v1.3.0", text, f"{skill_name} missing 'v1.3.0' shipped baseline")
-            self.assertIn("## Upcoming (v1.3.1 & Beyond)", text, f"{skill_name} missing v1.3.1 Upcoming section")
+            self.assertIn("v1.3.1", text, f"{skill_name} missing 'v1.3.1' shipped baseline")
+            self.assertIn("## Upcoming (v1.3.2 & Beyond)", text, f"{skill_name} missing v1.3.2 Upcoming section")
             self.assertNotIn("v0.9.4, feature-complete", text, f"{skill_name} has stale v0.9.4 reference")
             self.assertNotIn("## Upcoming (v1.0.1 & Beyond)", text, f"{skill_name} has stale v1.0.1 Upcoming section")
             self.assertNotIn("## Upcoming (v1.0.3 & Beyond)", text, f"{skill_name} has stale v1.0.3 Upcoming section")
@@ -119,8 +119,8 @@ class TestAISkillsIntegrity(unittest.TestCase):
             self.assertTrue(gem_file.is_file(), f"Missing gem: {gem_file}")
             text = gem_file.read_text(encoding="utf-8")
             self.assertIn("v1.3.x stream", text, f"{gem_name} missing 'v1.3.x stream'")
-            self.assertIn("v1.3.0", text, f"{gem_name} missing 'v1.3.0' shipped baseline")
-            self.assertIn("## Upcoming (v1.3.1 & Beyond)", text, f"{gem_name} missing v1.3.1 Upcoming section")
+            self.assertIn("v1.3.1", text, f"{gem_name} missing 'v1.3.1' shipped baseline")
+            self.assertIn("## Upcoming (v1.3.2 & Beyond)", text, f"{gem_name} missing v1.3.2 Upcoming section")
             self.assertNotIn("v0.9.4, feature-complete", text, f"{gem_name} has stale v0.9.4 reference")
             self.assertNotIn("## Upcoming (v1.0.1 & Beyond)", text, f"{gem_name} has stale v1.0.1 Upcoming section")
             self.assertNotIn("## Upcoming (v1.0.3 & Beyond)", text, f"{gem_name} has stale v1.0.3 Upcoming section")

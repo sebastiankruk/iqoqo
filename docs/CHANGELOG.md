@@ -9,9 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **PostgreSQL JSONB Metadata Lake Staging (`C160`)**:
+  - Added `catalog.raw_metadata_snapshots` PostgreSQL JSONB staging table (Alembic revision `v1_3_1_metadata_lake_snapshots`) with source/key/hash indexing and replay/retention helpers for external metadata ingestion and nightly ETL.
+- **Goodreads & Discogs Owned-Items Import Wizard (`C161`)**:
+  - Added Goodreads CSV and Discogs collection CSV/API owned-items importers backing staged ingestion through `catalog.raw_metadata_snapshots` into FRBR `Work` -> `Expression` -> `Manifestation` -> `Item` records, with frontend import wizard UI.
+- **Scan Duplicate Owned-Item Confirmation (`C175`)**:
+  - Added real-time `F5 Item` owned-copy duplicate detection and user confirmation prompts during single and batch `/scan` workflows so collectors do not accidentally catalog duplicate copies without confirmation.
+- **Mobile Thumb-Search Barcode Scan Jump (`C174`)**:
+  - Added a direct `"Barcode scan"` jump action inside the mobile thumb-search bar to launch `/scan` with one thumb tap.
+- **Standalone Multi-Instance `iqoqo-cli` Package & Bootstrap Installer (`C186`)**:
+  - Added zero-dependency Python 3.11+ `cli/` (`iqoqo-cli`) package exposing `iqoqo`, `iqoqo-installer`, and `iqopresync` commands with multi-instance `--dir`/`-C` and `--project` scoping, `0600` `.env` secret generation, production typed-domain guards, and `IQOQO_AI_MODE=1`.
+  - Refactored `scripts/iqoqo_installer.py` to delegate `.env` and `iqopresync` checks to `iqoqo_cli`.
+  - Added `scripts/build_cli_package.py` (`make build-cli-package`) to build wheel, sdist, executable `.pyz` zipapp, and `SHA256SUMS.txt` (with stdlib fallback), `scripts/install_cli.sh` with strict SHA-256 verification and BATS tests, `.github/workflows/release.yml` artifact publishing, and `docs/DEPLOYMENT.md` / `README.md` documentation.
+
 ### Changed
 
+- **Navbar Search Width & Profile Pill Cleanup (`C187`)**:
+  - Removed the redundant top-bar Profile pill and widened the Navbar search input for better desktop search ergonomics.
+- **Dependency Security Updates**:
+  - Updated `cross-spawn` (`>=7.1.1`), `minimatch` (`>=11.0.8`), `tar` (`>=8.0.2`), `dompurify` (`^3.5.0`), and `ws` in root and `frontend/` manifests/lockfiles (`0` `npm audit` vulnerabilities).
+
 ### Fixed
+
+- **v1.3.0 Review Remediation & LOD/Driver Hardening (`C185`)**:
+  - Addressed `v1.3.0` code review findings across LOD linking, deep graph traversal, and database/driver hardening.
 
 ## [1.3.0] - TBD
 

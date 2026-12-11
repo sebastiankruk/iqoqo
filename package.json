@@ -23,7 +23,8 @@
     "source-map-js": "^1.2.2",
     "postcss-selector-parser": "^7.1.6",
     "re2js": ">=2.8.7",
-    "minimatch": ">=11.0.1"
+    "minimatch": ">=11.0.8",
+    "cross-spawn": ">=7.1.1"
   },
   "repository": {
     "type": "git",
