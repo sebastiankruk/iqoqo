@@ -39,6 +39,10 @@ def _catalog_schema() -> str | None:
     return None
 
 
+def _source_index_name(schema: str | None) -> str:
+    return "ix_catalog_raw_metadata_snapshots_source" if schema else "ix_raw_metadata_snapshots_source"
+
+
 def upgrade() -> None:
     """Create catalog.raw_metadata_snapshots table and deduplication/lookup indexes."""
     schema = _catalog_schema()
@@ -70,7 +74,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("source", "external_id", "payload_sha256", name="uq_raw_metadata_snapshot_dedup"),
         schema=schema,
     )
-    op.create_index("ix_raw_metadata_snapshots_source", "raw_metadata_snapshots", ["source"], unique=False, schema=schema)
+    op.create_index(_source_index_name(schema), "raw_metadata_snapshots", ["source"], unique=False, schema=schema)
     op.create_index(
         "ix_raw_metadata_snapshots_identifier_norm",
         "raw_metadata_snapshots",
@@ -100,5 +104,5 @@ def downgrade() -> None:
     op.drop_index("ix_raw_metadata_snapshots_work_id", table_name="raw_metadata_snapshots", schema=schema)
     op.drop_index("ix_raw_metadata_snapshots_manifestation_id", table_name="raw_metadata_snapshots", schema=schema)
     op.drop_index("ix_raw_metadata_snapshots_identifier_norm", table_name="raw_metadata_snapshots", schema=schema)
-    op.drop_index("ix_raw_metadata_snapshots_source", table_name="raw_metadata_snapshots", schema=schema)
+    op.drop_index(_source_index_name(schema), table_name="raw_metadata_snapshots", schema=schema)
     op.drop_table("raw_metadata_snapshots", schema=schema)
