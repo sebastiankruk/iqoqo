@@ -264,5 +264,10 @@ def test_build_cli_package_outputs_and_zipapp_smoke(tmp_path: Path) -> None:
     assert init_proc.returncode == 0, init_proc.stderr
     assert (inst_dir / ".env").exists()
     assert (inst_dir / "docker-compose.prebuilt.yml").exists()
+    assert (inst_dir / "docker-compose.yml").exists()
+    assert (inst_dir / "docker-compose.monitoring.yml").exists()
+    assert (inst_dir / "deploy" / "otel-collector-local.yaml").exists()
     assert (inst_dir / ".env.example").exists()
+    assert (inst_dir / "exports").is_dir()
+    assert (inst_dir / "data" / "keys").is_dir()
     assert stat.S_IMODE(os.stat(inst_dir / ".env").st_mode) == 0o600

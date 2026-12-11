@@ -265,6 +265,69 @@ def check_production_upgrade_guard(
     return True
 
 
+_CORE_TEMPLATES: tuple[str, ...] = ("docker-compose.prebuilt.yml", ".env.example")
+_COMPOSE_SUPPORT_FILES: tuple[str, ...] = (
+    "docker-compose.yml",
+    "docker-compose.monitoring.yml",
+    "deploy/otel-collector-local.yaml",
+    "deploy/nginx.conf",
+    "docs/ontology/iqoqo.ttl",
+    "docs/ontology/iqoqo-shapes.ttl",
+)
+_RUNTIME_DIRS: tuple[str, ...] = (
+    "exports",
+    "app/static/covers",
+    "app/static/gallery",
+    "app/static/uploads/raw_covers",
+    "data/keys",
+    "docs/ontology",
+)
+
+
+def _stage_single_file(
+    instance_dir: Path,
+    rel_path: str,
+    *,
+    template_dir: Path | None,
+    cwd_dir: Path,
+    offline: bool,
+    raw_base_url: str,
+    required: bool,
+) -> None:
+    dest = instance_dir / rel_path
+    if dest.exists():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if template_dir and (template_dir / rel_path).is_file():
+        shutil.copy2(template_dir / rel_path, dest)
+        return
+    if (cwd_dir / rel_path).is_file():
+        shutil.copy2(cwd_dir / rel_path, dest)
+        return
+    try:
+        bundled = importlib.resources.files("iqoqo_cli").joinpath("_templates", *rel_path.split("/"))
+        if bundled.is_file():
+            dest.write_bytes(bundled.read_bytes())
+            return
+    except (FileNotFoundError, ModuleNotFoundError, TypeError, OSError):
+        pass
+    if offline or not required:
+        if required:
+            raise RuntimeError(
+                f"Missing {rel_path} in {instance_dir} (offline mode). Provide --template-dir with local templates."
+            )
+        return
+    url = f"{raw_base_url.rstrip('/')}/{rel_path}"
+    req = urllib.request.Request(url, headers={"User-Agent": "iqoqo-cli/1.3.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"HTTP {resp.status} fetching {url}")
+            dest.write_bytes(resp.read())
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Failed to download {rel_path} from {url}: {exc}") from exc
+
+
 def stage_instance_files(
     instance_dir: Path,
     *,
@@ -272,37 +335,31 @@ def stage_instance_files(
     offline: bool = False,
     raw_base_url: str = DEFAULT_RAW_BASE_URL,
 ) -> None:
-    """Ensure docker-compose.prebuilt.yml and .env.example exist inside instance_dir."""
+    """Ensure Compose manifests, templates, configs, and runtime dirs exist inside instance_dir."""
     instance_dir.mkdir(parents=True, exist_ok=True)
-    needed = ("docker-compose.prebuilt.yml", ".env.example")
+    for rel_dir in _RUNTIME_DIRS:
+        (instance_dir / rel_dir).mkdir(parents=True, exist_ok=True)
+
     cwd_dir = Path.cwd()
-    for filename in needed:
-        dest = instance_dir / filename
-        if dest.exists():
-            continue
-        if template_dir and (template_dir / filename).is_file():
-            shutil.copy2(template_dir / filename, dest)
-            continue
-        if (cwd_dir / filename).is_file():
-            shutil.copy2(cwd_dir / filename, dest)
-            continue
-        try:
-            bundled = importlib.resources.files("iqoqo_cli").joinpath("_templates", filename)
-            if bundled.is_file():
-                dest.write_bytes(bundled.read_bytes())
-                continue
-        except (FileNotFoundError, ModuleNotFoundError, TypeError, OSError):
-            pass
-        if offline:
-            raise RuntimeError(
-                f"Missing {filename} in {instance_dir} (offline mode). Provide --template-dir with local templates."
-            )
-        url = f"{raw_base_url.rstrip('/')}/{filename}"
-        req = urllib.request.Request(url, headers={"User-Agent": "iqoqo-cli/1.3.1"})
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                if resp.status != 200:
-                    raise RuntimeError(f"HTTP {resp.status} fetching {url}")
-                dest.write_bytes(resp.read())
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"Failed to download {filename} from {url}: {exc}") from exc
+    for rel_path in _CORE_TEMPLATES:
+        _stage_single_file(
+            instance_dir,
+            rel_path,
+            template_dir=template_dir,
+            cwd_dir=cwd_dir,
+            offline=offline,
+            raw_base_url=raw_base_url,
+            required=True,
+        )
+    # Stage Compose includes & bind-mounted configs (skipping HTTPS download if an explicit mock template_dir is used)
+    allow_download = template_dir is None
+    for rel_path in _COMPOSE_SUPPORT_FILES:
+        _stage_single_file(
+            instance_dir,
+            rel_path,
+            template_dir=template_dir,
+            cwd_dir=cwd_dir,
+            offline=offline or not allow_download,
+            raw_base_url=raw_base_url,
+            required=False,
+        )

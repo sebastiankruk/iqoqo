@@ -20,4 +20,4 @@ where = ["."]
 include = ["iqoqo_cli*"]
 
 [tool.setuptools.package-data]
-iqoqo_cli = ["_templates/*", "_templates/.*"]
+iqoqo_cli = ["_templates/*", "_templates/**/*", "_templates/.*"]

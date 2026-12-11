@@ -142,13 +142,23 @@ def _run_build_meta(cli_dir: Path, func_name: str, out_dir: Path, version: str) 
 
 
 def _bundle_repo_templates(repo_root: Path, pkg_dest: Path) -> None:
-    """Copy docker-compose.prebuilt.yml and .env.example into staged iqoqo_cli/_templates/ when present."""
+    """Copy compose manifests, .env.example, and runtime configs into staged iqoqo_cli/_templates/."""
     templates_dir = pkg_dest / "_templates"
-    for filename in ("docker-compose.prebuilt.yml", ".env.example"):
-        src = repo_root / filename
+    for rel_path in (
+        "docker-compose.prebuilt.yml",
+        "docker-compose.yml",
+        "docker-compose.monitoring.yml",
+        ".env.example",
+        "deploy/otel-collector-local.yaml",
+        "deploy/nginx.conf",
+        "docs/ontology/iqoqo.ttl",
+        "docs/ontology/iqoqo-shapes.ttl",
+    ):
+        src = repo_root / rel_path
         if src.is_file():
-            templates_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, templates_dir / filename)
+            dest = templates_dir / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
 
 
 def build_zipapp(cli_dir: Path, out_dir: Path, version: str) -> Path:
