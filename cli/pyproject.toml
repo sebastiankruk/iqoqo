@@ -18,3 +18,6 @@ iqopresync = "iqoqo_cli.main:presync_main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["iqoqo_cli*"]
+
+[tool.setuptools.package-data]
+iqoqo_cli = ["_templates/*", "_templates/.*"]

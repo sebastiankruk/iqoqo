@@ -326,3 +326,29 @@ def test_facet_counts_refresh_after_item_deletion(client, app, facet_setup):
         after = client.get("/api/stats/facets?scope=user&view=items", headers=headers).get_json()["data"]
 
     assert after["status_counts"]["available"] == 1
+
+
+def test_invalidate_facets_cache_sweeps_redis_keys(app):
+    """RedisCache backends sweep user and global keys via scan_iter + delete."""
+    from unittest.mock import MagicMock
+
+    from app.core.cache import cache
+
+    fake_client = MagicMock()
+    fake_client.scan_iter.side_effect = [
+        [b"flask_cache_stats_facets:v2:u1:abc"],
+        [b"flask_cache_stats_facets:v2:global:def"],
+    ]
+    fake_backend = MagicMock(spec=["_write_client", "key_prefix"])
+    fake_backend._write_client = fake_client
+    fake_backend.key_prefix = "flask_cache_"
+
+    with app.app_context():
+        orig = app.extensions["cache"][cache]
+        app.extensions["cache"][cache] = fake_backend
+        try:
+            invalidate_facets_cache("u1")
+        finally:
+            app.extensions["cache"][cache] = orig
+
+    assert fake_client.delete.call_count == 2

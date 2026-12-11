@@ -457,6 +457,18 @@ export function SuccessCard({
                     >
                       View in Collection
                     </Button>
+                    {policy !== "wishlist" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="flex-1 min-w-[140px] h-12 rounded-xl"
+                        disabled={adding}
+                        data-testid="duplicate-confirm-add"
+                        onClick={() => handleAdd(policy === "catalog" ? "catalog" : "available", true)}
+                      >
+                        {adding ? t("successCard.adding") : t("successCard.addAnotherCopy")}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       className="flex-1 min-w-[140px] h-12 rounded-xl"

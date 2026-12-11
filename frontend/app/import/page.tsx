@@ -60,6 +60,7 @@ interface ImportTaskStatus {
   task_id: string;
   state: string;
   status?: string;
+  error?: string | null;
   processed?: number;
   total?: number;
   percentage?: number;
@@ -159,23 +160,40 @@ export default function ImportPage() {
 
   useEffect(() => {
     if (step !== 3 || !taskId) return;
-    if (taskStatus?.state === "SUCCESS" || taskStatus?.state === "FAILURE" || taskStatus?.status === "completed") {
+    if (
+      taskStatus?.state === "SUCCESS" ||
+      taskStatus?.state === "FAILURE" ||
+      taskStatus?.status === "completed" ||
+      taskStatus?.status === "expired" ||
+      Boolean(taskStatus?.error)
+    ) {
       return;
     }
 
-    const timer = setInterval(async () => {
+    const pollStatus = async () => {
       try {
         const res = await apiClient.get<ApiResponse<ImportTaskStatus>>(`/imports/tasks/${taskId}`);
         if (res.data?.data) {
-          setTaskStatus(res.data.data);
+          setTaskStatus({
+            ...res.data.data,
+            error: res.data.data.error || res.data.error || null,
+          });
+        } else if (res.data?.success === false && res.data.error) {
+          setTaskStatus(prev => ({
+            task_id: taskId,
+            state: prev?.state || "FAILURE",
+            status: "expired",
+            error: res.data.error,
+          }));
         }
       } catch {
         // Retry on next poll
       }
-    }, 1500);
+    };
 
+    const timer = setInterval(pollStatus, 1500);
     return () => clearInterval(timer);
-  }, [step, taskId, taskStatus?.state, taskStatus?.status]);
+  }, [step, taskId, taskStatus?.error, taskStatus?.state, taskStatus?.status]);
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
@@ -208,8 +226,10 @@ export default function ImportPage() {
                       type="button"
                       data-testid={`import-source-${opt}`}
                       onClick={() => setSource(opt)}
-                      className={`rounded-xl border p-3 text-left text-xs font-medium transition-colors ${
-                        source === opt ? "border-accent bg-accent/10 text-foreground" : "hover:bg-muted"
+                      className={`rounded-xl border p-3 text-left text-xs transition-colors ${
+                        source === opt
+                          ? "border-foreground bg-muted text-foreground font-semibold ring-1 ring-foreground/20"
+                          : "font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                       }`}
                     >
                       {t(`sources.${opt}`)}
@@ -378,37 +398,61 @@ export default function ImportPage() {
           <Card data-testid="import-progress-card">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                {taskStatus.state === "SUCCESS" || taskStatus.status === "completed" ? (
+                {taskStatus.status === "expired" || taskStatus.state === "FAILURE" || Boolean(taskStatus.error) ? (
+                  <AlertTriangle className="h-5 w-5 text-destructive" />
+                ) : taskStatus.state === "SUCCESS" || taskStatus.status === "completed" ? (
                   <CheckCircle2 className="h-5 w-5 text-emerald-500" />
                 ) : (
-                  <Loader2 className="h-5 w-5 animate-spin text-accent" />
+                  <Loader2 className="h-5 w-5 animate-spin text-foreground" />
                 )}
                 {t("step3Title")}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+              {taskStatus.status === "expired" || taskStatus.state === "FAILURE" || Boolean(taskStatus.error) ? (
                 <div
-                  className="h-full bg-accent transition-all"
-                  style={{
-                    width: `${taskStatus.state === "SUCCESS" || taskStatus.status === "completed" ? 100 : (taskStatus.percentage ?? 10)}%`,
-                  }}
-                />
-              </div>
-
-              {(taskStatus.state === "SUCCESS" || taskStatus.status === "completed") && (
-                <div className="space-y-3">
-                  <p className="text-sm">
-                    {t("completedSummary", {
-                      items: taskStatus.created_items ?? 0,
-                      wishlist: taskStatus.created_wishlist ?? 0,
-                      skipped: taskStatus.skipped_owned ?? 0,
-                    })}
-                  </p>
-                  <Button asChild>
-                    <Link href="/collection">{t("viewCollection")}</Link>
+                  data-testid="import-error-alert"
+                  className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 space-y-3 text-sm"
+                >
+                  <p className="text-destructive font-medium">{taskStatus.error || t("commitFailed")}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setTaskId(null);
+                      setTaskStatus(null);
+                      setStep(1);
+                    }}
+                  >
+                    {t("backButton")}
                   </Button>
                 </div>
+              ) : (
+                <>
+                  <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all"
+                      style={{
+                        width: `${taskStatus.state === "SUCCESS" || taskStatus.status === "completed" ? 100 : (taskStatus.percentage ?? 10)}%`,
+                      }}
+                    />
+                  </div>
+
+                  {(taskStatus.state === "SUCCESS" || taskStatus.status === "completed") && (
+                    <div className="space-y-3">
+                      <p className="text-sm">
+                        {t("completedSummary", {
+                          items: taskStatus.created_items ?? 0,
+                          wishlist: taskStatus.created_wishlist ?? 0,
+                          skipped: taskStatus.skipped_owned ?? 0,
+                        })}
+                      </p>
+                      <Button asChild>
+                        <Link href="/collection">{t("viewCollection")}</Link>
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>

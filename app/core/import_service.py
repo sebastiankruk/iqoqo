@@ -40,6 +40,7 @@ from app.db.models import (
     Item,
     ItemStatusLog,
     Manifestation,
+    RawMetadataSnapshot,
     SocialFeedback,
     UserWorkIntent,
     Work,
@@ -393,16 +394,28 @@ def preview_import_rows(
 
     preview_id = uuid.uuid4().hex
     cache_key = f"import:preview:{user_id}:{preview_id}"
+    preview_payload: dict[str, Any] = {
+        "source": source,
+        "rows": rows,
+        "skip_owned": skip_owned,
+        "import_to_read_as_wishlist": import_to_read_as_wishlist,
+    }
     cache.set(
         cache_key,
-        {
-            "source": source,
-            "rows": rows,
-            "skip_owned": skip_owned,
-            "import_to_read_as_wishlist": import_to_read_as_wishlist,
-        },
+        preview_payload,
         timeout=PREVIEW_TTL_SECONDS,
     )
+    # Persist durable copy in PostgreSQL Metadata Lake so separate Celery/Gunicorn workers never lose previews
+    try:
+        MetadataLakeService.record_snapshot(
+            source="import_preview",
+            external_id=f"{user_id}:{preview_id}",
+            payload=preview_payload,
+        )
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        logger.warning("Failed to persist import preview snapshot %s: %s", preview_id, exc)
 
     return {
         "preview_id": preview_id,
@@ -413,8 +426,29 @@ def preview_import_rows(
 
 
 def get_cached_preview(user_id: uuid.UUID, preview_id: str) -> dict[str, Any] | None:
-    """Retrieve a user-scoped import preview payload from Valkey/Redis."""
-    return cache.get(f"import:preview:{user_id}:{preview_id}")
+    """Retrieve a user-scoped import preview payload from Valkey/Redis or Metadata Lake fallback."""
+    cache_key = f"import:preview:{user_id}:{preview_id}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, dict):
+        return cached
+
+    snapshot = (
+        db.session.execute(
+            select(RawMetadataSnapshot)
+            .where(
+                RawMetadataSnapshot.source == "import_preview",
+                RawMetadataSnapshot.external_id == f"{user_id}:{preview_id}",
+            )
+            .order_by(RawMetadataSnapshot.id.desc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+    if snapshot is not None and isinstance(snapshot.payload, dict):
+        cache.set(cache_key, snapshot.payload, timeout=PREVIEW_TTL_SECONDS)
+        return snapshot.payload
+    return None
 
 
 def execute_import_rows(
@@ -528,20 +562,18 @@ def execute_import_rows(
                         )
                     )
                     created_wishlist += 1
+            elif skip_owned and (
+                db.session.execute(
+                    select(Item.id).where(
+                        Item.owner_id == user_id,
+                        Item.manifestation_id == manif.id,
+                        Item.collection_status != "wish_list",
+                    )
+                ).scalar_one_or_none()
+                is not None
+            ):
+                skipped_owned += 1
             else:
-                if skip_owned:
-                    already_owned = db.session.execute(
-                        select(Item.id).where(
-                            Item.owner_id == user_id,
-                            Item.manifestation_id == manif.id,
-                            Item.collection_status != "wish_list",
-                        )
-                    ).scalar_one_or_none()
-                    if already_owned is not None:
-                        skipped_owned += 1
-                        db.session.commit()
-                        continue
-
                 new_item = Item(
                     manifestation_id=manif.id,
                     owner_id=user_id,
@@ -591,7 +623,7 @@ def execute_import_rows(
             logger.warning("Import row %s failed: %s", row.get("row_index"), exc)
             failed += 1
 
-        if progress_cb:
+        if progress_cb and ((idx + 1) % 20 == 0 or (idx + 1) == total):
             progress_cb(idx + 1, total)
 
     return {

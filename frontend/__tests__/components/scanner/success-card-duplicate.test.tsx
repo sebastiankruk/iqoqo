@@ -103,4 +103,39 @@ describe("SuccessCard duplicate confirmation (C175)", () => {
       expect(pushMock).toHaveBeenCalledWith("/item/56");
     });
   });
+
+  it("allows adding another copy in single scan mode when meta.already_in_collection is true", async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { item_id: 102, manifestation_id: 10, action: "added_to_inventory" },
+      },
+    } as never);
+
+    render(
+      <SuccessCard
+        isbn="9788308001751"
+        meta={{
+          Title: "Solaris",
+          Authors: ["Stanislaw Lem"],
+          title: "Solaris",
+          isbn: "9788308001751",
+          manifestation_id: 10,
+          item_id: 55,
+          already_in_collection: true,
+        }}
+        policy="inventory"
+        onDismiss={vi.fn()}
+      />
+    );
+
+    const addAnotherBtn = screen.getByTestId("duplicate-confirm-add");
+    expect(addAnotherBtn).toBeInTheDocument();
+    fireEvent.click(addAnotherBtn);
+
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith("/scan", expect.objectContaining({ confirm_duplicate: true }));
+      expect(pushMock).toHaveBeenCalledWith("/item/102");
+    });
+  });
 });

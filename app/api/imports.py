@@ -158,6 +158,18 @@ def get_import_task_status(task_id: str) -> tuple[Response, int]:
     info = async_res.info if isinstance(async_res.info, dict) else {}
 
     if state == "SUCCESS" and isinstance(async_res.result, dict):
+        result_error = async_res.result.get("error")
+        if async_res.result.get("status") == "expired" or result_error:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "data": {"task_id": task_id, "state": state, **async_res.result},
+                        "error": result_error or "Import task failed",
+                    }
+                ),
+                200,
+            )
         return jsonify({"success": True, "data": {"task_id": task_id, "state": state, **async_res.result}, "error": None}), 200
     if state == "FAILURE":
         return jsonify({"success": False, "data": {"task_id": task_id, "state": state}, "error": str(async_res.info)}), 200

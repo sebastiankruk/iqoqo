@@ -110,4 +110,69 @@ describe("ImportPage wizard (C161)", () => {
       expect(screen.getByTestId("import-progress-card")).toBeInTheDocument();
     });
   });
+
+  it("renders selected import source without red accent styling and surfaces expired task errors", async () => {
+    vi.mocked(apiClient.post)
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            preview_id: "prev-exp",
+            source: "goodreads_csv",
+            counts: {
+              total: 1,
+              matched_existing: 0,
+              will_create_new: 1,
+              duplicate_already_owned: 0,
+              unresolvable: 0,
+            },
+            rows: [],
+          },
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { task_id: "task-exp" },
+        },
+      } as never);
+
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: {
+        success: false,
+        data: {
+          task_id: "task-exp",
+          state: "SUCCESS",
+          status: "expired",
+          error: "Import preview expired; please re-run preview",
+        },
+        error: "Import preview expired; please re-run preview",
+      },
+    } as never);
+
+    render(<ImportPage />);
+
+    const goodreadsBtn = screen.getByTestId("import-source-goodreads_csv");
+    expect(goodreadsBtn.className).not.toContain("bg-accent");
+    expect(goodreadsBtn.className).not.toContain("border-accent");
+
+    const fileInput = screen.getByTestId("import-csv-input");
+    const csvFile = new File(["Book Id,Title\n1,Dune\n"], "goodreads.csv", { type: "text/csv" });
+    fireEvent.change(fileInput, { target: { files: [csvFile] } });
+    fireEvent.click(screen.getByTestId("import-preview-button"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("import-preview-summary")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("import-commit-button"));
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("import-error-alert")).toBeInTheDocument();
+      },
+      { timeout: 2500 }
+    );
+    expect(screen.queryByText(/completedSummary/)).not.toBeInTheDocument();
+  });
 });

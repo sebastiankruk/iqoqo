@@ -235,3 +235,34 @@ def test_build_cli_package_outputs_and_zipapp_smoke(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0
     assert "Multi-instance CLI wrapper" in proc.stdout
+
+    # Built zipapp works offline in any empty --dir from outside repo root without --template-dir
+    inst_dir = tmp_path / "offline-zipapp-inst"
+    empty_cwd = tmp_path / "empty-cwd"
+    empty_cwd.mkdir()
+    init_proc = subprocess.run(
+        [
+            sys.executable,
+            str(out_dir / f"iqoqo-{version}.pyz"),
+            "init",
+            "--dir",
+            str(inst_dir),
+            "--project",
+            "test-inst",
+            "--domain",
+            "test.local",
+            "--mode",
+            "standard",
+            "--offline",
+            "--non-interactive",
+        ],
+        cwd=str(empty_cwd),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert init_proc.returncode == 0, init_proc.stderr
+    assert (inst_dir / ".env").exists()
+    assert (inst_dir / "docker-compose.prebuilt.yml").exists()
+    assert (inst_dir / ".env.example").exists()
+    assert stat.S_IMODE(os.stat(inst_dir / ".env").st_mode) == 0o600

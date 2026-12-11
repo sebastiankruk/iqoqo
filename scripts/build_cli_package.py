@@ -141,17 +141,30 @@ def _run_build_meta(cli_dir: Path, func_name: str, out_dir: Path, version: str) 
     return out_dir / filename
 
 
+def _bundle_repo_templates(repo_root: Path, pkg_dest: Path) -> None:
+    """Copy docker-compose.prebuilt.yml and .env.example into staged iqoqo_cli/_templates/ when present."""
+    templates_dir = pkg_dest / "_templates"
+    for filename in ("docker-compose.prebuilt.yml", ".env.example"):
+        src = repo_root / filename
+        if src.is_file():
+            templates_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, templates_dir / filename)
+
+
 def build_zipapp(cli_dir: Path, out_dir: Path, version: str) -> Path:
     """Build an executable .pyz zipapp for iqoqo-cli."""
     target = out_dir / f"iqoqo-{version}.pyz"
     with tempfile.TemporaryDirectory(prefix="iqoqo_zipapp_") as tmp_dir:
         stage_dir = Path(tmp_dir) / "stage"
         stage_dir.mkdir(parents=True, exist_ok=True)
+        pkg_dest = stage_dir / "iqoqo_cli"
         shutil.copytree(
             cli_dir / "iqoqo_cli",
-            stage_dir / "iqoqo_cli",
+            pkg_dest,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
         )
+        if not (pkg_dest / "_templates").exists():
+            _bundle_repo_templates(cli_dir.parent, pkg_dest)
         zipapp.create_archive(
             stage_dir,
             target=target,
@@ -187,15 +200,18 @@ def build_all(cli_dir: Path, out_dir: Path, zipapp_only: bool = False) -> list[P
             shutil.rmtree(stale)
 
     artifacts: list[Path] = []
-    if not zipapp_only:
-        artifacts.append(_run_build_meta(cli_dir, "build_wheel", out_dir, version))
-        artifacts.append(_run_build_meta(cli_dir, "build_sdist", out_dir, version))
-    artifacts.append(build_zipapp(cli_dir, out_dir, version))
-
-    # Remove intermediate *.egg-info created inside cli/ if any
-    for egg_info in cli_dir.glob("*.egg-info"):
-        if egg_info.is_dir():
-            shutil.rmtree(egg_info)
+    with tempfile.TemporaryDirectory(prefix="iqoqo_cli_stage_") as tmp_stage:
+        staged_cli = Path(tmp_stage) / "cli"
+        shutil.copytree(
+            cli_dir,
+            staged_cli,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "*.egg-info"),
+        )
+        _bundle_repo_templates(cli_dir.parent, staged_cli / "iqoqo_cli")
+        if not zipapp_only:
+            artifacts.append(_run_build_meta(staged_cli, "build_wheel", out_dir, version))
+            artifacts.append(_run_build_meta(staged_cli, "build_sdist", out_dir, version))
+        artifacts.append(build_zipapp(staged_cli, out_dir, version))
 
     sums_path = write_sha256sums(out_dir, artifacts)
     return [*artifacts, sums_path]

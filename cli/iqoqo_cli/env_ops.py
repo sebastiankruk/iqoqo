@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import importlib.resources
 import os
 import re
 import secrets
@@ -274,13 +275,24 @@ def stage_instance_files(
     """Ensure docker-compose.prebuilt.yml and .env.example exist inside instance_dir."""
     instance_dir.mkdir(parents=True, exist_ok=True)
     needed = ("docker-compose.prebuilt.yml", ".env.example")
+    cwd_dir = Path.cwd()
     for filename in needed:
         dest = instance_dir / filename
         if dest.exists():
             continue
-        if template_dir and (template_dir / filename).exists():
+        if template_dir and (template_dir / filename).is_file():
             shutil.copy2(template_dir / filename, dest)
             continue
+        if (cwd_dir / filename).is_file():
+            shutil.copy2(cwd_dir / filename, dest)
+            continue
+        try:
+            bundled = importlib.resources.files("iqoqo_cli").joinpath("_templates", filename)
+            if bundled.is_file():
+                dest.write_bytes(bundled.read_bytes())
+                continue
+        except (FileNotFoundError, ModuleNotFoundError, TypeError, OSError):
+            pass
         if offline:
             raise RuntimeError(
                 f"Missing {filename} in {instance_dir} (offline mode). Provide --template-dir with local templates."

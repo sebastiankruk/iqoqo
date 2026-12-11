@@ -182,3 +182,22 @@ def test_import_preview_commit_and_idempotency(app, client) -> None:
         vinyl_manif = db.session.execute(select(Manifestation).where(Manifestation.catalog_number == "CL 1355")).scalar_one_or_none()
         assert vinyl_manif is not None and vinyl_manif.format == "vinyl"
         assert db.session.execute(select(Work).where(Work.title == "Kind of Blue")).scalar_one_or_none() is not None
+
+
+def test_import_preview_survives_volatile_cache_miss_via_metadata_lake(app) -> None:
+    """Import previews remain retrievable across separate workers even if in-memory cache misses."""
+    from app.core.cache import cache
+    from app.core.import_service import get_cached_preview, preview_import_rows
+
+    with app.app_context():
+        user = _make_user("lake-preview@test.local")
+        rows = parse_goodreads_csv(GOODREADS_SAMPLE)
+        preview = preview_import_rows(user.id, "goodreads_csv", rows)
+        preview_id = preview["preview_id"]
+
+        # Simulate separate Gunicorn/Celery worker process with empty SimpleCache
+        cache.clear()
+        restored = get_cached_preview(user.id, preview_id)
+        assert restored is not None
+        assert restored["source"] == "goodreads_csv"
+        assert len(restored["rows"]) == 2

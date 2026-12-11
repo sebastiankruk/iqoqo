@@ -267,7 +267,10 @@ def create_app(config_class=Config, config_override=None):
 
     app.config.setdefault("RATELIMIT_HEADERS_ENABLED", True)
     limiter.init_app(app)
-    cache.init_app(app)
+    cache_config: dict[str, Any] = {"CACHE_TYPE": app.config["CACHE_TYPE"]}
+    if "CACHE_REDIS_URL" in app.config:
+        cache_config["CACHE_REDIS_URL"] = app.config["CACHE_REDIS_URL"]
+    cache.init_app(app, config=cache_config)
 
     from app.api.account import account_bp
     from app.api.docs import docs_bp
