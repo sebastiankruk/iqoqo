@@ -38,7 +38,7 @@ services:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: "no"
     command: >-
-      sh -c "python scripts/fix_alembic.py && flask db upgrade && env PYTHONPATH=. python scripts/sync_db_permissions.py && env PYTHONPATH=. python scripts/init_auth.py"
+      sh -c "env PYTHONPATH=. python scripts/fix_alembic.py && flask db upgrade && env PYTHONPATH=. python scripts/sync_db_permissions.py && env PYTHONPATH=. python scripts/init_auth.py"
     env_file:
       - ${ENV_FILE:-.env}
     environment:

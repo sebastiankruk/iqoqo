@@ -423,6 +423,33 @@ def test_json_extract_postgresql():
 # ── fix_alembic_version tests ─────────────────────────────────────────────
 
 
+def test_fix_alembic_imports_app_without_pythonpath(tmp_path):
+    """Running scripts/fix_alembic.py directly without PYTHONPATH must import app cleanly."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    clean_env = {"PATH": os.environ.get("PATH", "")}
+    proc = subprocess.run(
+        [sys.executable, str(repo_root / "scripts" / "fix_alembic.py")],
+        cwd=str(tmp_path),
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "ModuleNotFoundError" not in proc.stderr, proc.stderr
+    # Missing DATABASE_URL exits cleanly with code 1 after importing app.db.env
+    assert proc.returncode == 1
+
+    # Also verify compose definitions pass PYTHONPATH=. to fix_alembic.py
+    for compose_name in ("docker-compose.yml", "docker-compose.federation-preview.yml"):
+        compose_text = (repo_root / compose_name).read_text(encoding="utf-8")
+        assert "env PYTHONPATH=. python scripts/fix_alembic.py" in compose_text
+
+
 def test_fix_alembic_missing_database_url():
     """fix_alembic_version exits with 1 when DATABASE_URL is missing."""
     from scripts.fix_alembic import fix_alembic_version

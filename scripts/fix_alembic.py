@@ -22,7 +22,11 @@ import sys
 import psycopg
 from dotenv import load_dotenv
 
-from app.db.env import to_libpq_database_url
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from app.db.env import to_libpq_database_url  # noqa: E402
 
 
 def fix_alembic_version():
