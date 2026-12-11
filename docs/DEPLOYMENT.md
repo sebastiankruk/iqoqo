@@ -140,3 +140,49 @@ When placing an iqoqo instance behind Cloudflare on any domain or subdomain:
 2. **Unblock Google AI Fetchers in Cloudflare AI Crawl Control:** In Cloudflare **AI Crawl Control -> Settings -> AI Crawler and Agent access policies**, either toggle **Enable Bot Preference Sync** OFF (recommended so `frontend/public/robots.txt` is served unmodified) or set **Search**, **Training**, and **Agents** to `Allow (do not block)` so Cloudflare does not prepend `Google-Extended` / `GoogleOther` / `Google-CloudVertexBot` `Disallow: /` above `/robots.txt`.
 3. **Keep `/api/` Private from Crawlers:** `frontend/public/robots.txt` disallows `/api/`; crawler-facing share feeds live under `/share/<token>/catalog.jsonld` and `/share/<token>/feed.xml`.
 4. **Verify Live Edge Rules:** Run `bash scripts/verify_cloudflare_rules.sh https://<your-domain>` after DNS/proxy cutover.
+
+---
+
+## 7. Standalone Multi-Instance CLI (`iqoqo-cli`)
+
+For managing one or multiple iqoqo deployments (`--dir` / `-C`, `--project`) without cloning or running directly inside the source repository, use the zero-dependency `iqoqo-cli` package.
+
+### Installation Options
+
+1. **Verified `curl | sh` Bootstrap (recommended for servers):**
+
+   ```bash
+   curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
+   ```
+
+   Supports `--version <ver>`, `--prefix <dir>` (default `~/.local`), and `--dry-run`. Always verifies the `.pyz` against `SHA256SUMS.txt` before installing.
+
+2. **Direct `.pyz` Zipapp (Python 3.11+ only, zero dependencies):**
+
+   ```bash
+   curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.3.1.pyz
+   chmod +x iqoqo-1.3.1.pyz
+   ./iqoqo-1.3.1.pyz --help
+   ```
+
+3. **Via `pipx` from the Release Wheel:**
+
+   ```bash
+   pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.3.1-py3-none-any.whl
+   ```
+
+### Multi-Instance Operations
+
+```bash
+# Provision a new instance with 0600 .env secrets
+iqoqo init --dir /opt/iqoqo-prod --domain library.example.org --mode standard --non-interactive
+
+# Run iqopresync readiness check
+iqoqo presync --dir /opt/iqoqo-prod
+
+# Manage lifecycle for isolated instances
+iqoqo up --dir /opt/iqoqo-prod --project iqoqo-prod
+iqoqo status --dir /opt/iqoqo-prod --project iqoqo-prod
+iqoqo upgrade --dir /opt/iqoqo-prod --project iqoqo-prod
+iqoqo backup --dir /opt/iqoqo-prod --project iqoqo-prod
+```

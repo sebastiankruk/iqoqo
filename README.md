@@ -89,6 +89,20 @@ docker compose up -d
 
 For detailed installation, port configuration, and seed data initialization, see the **[Installation Guide](docs/INSTALL.md)**.
 
+### Standalone CLI (`iqoqo-cli`)
+
+Manage one or multiple iqoqo instances from anywhere using the standalone Python 3.11+ CLI:
+
+```bash
+# Verified bootstrap installer (SHA-256 checked)
+curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
+
+# Or install the release wheel with pipx
+pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.3.1-py3-none-any.whl
+```
+
+See **[Deployment Guide](docs/DEPLOYMENT.md#7-standalone-multi-instance-cli-iqoqo-cli)** for `.pyz` zipapp and multi-instance (`--dir`, `--project`) usage.
+
 ## 📦 Data & Artefact Management
 
 iqoqo provides comprehensive tools for managing your library's data and media assets:

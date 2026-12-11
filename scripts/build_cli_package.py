@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>
+#
+"""Build standalone iqoqo-cli distribution artifacts (wheel, sdist, zipapp, SHA256SUMS)."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipapp
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CLI_DIR = REPO_ROOT / "cli"
+DEFAULT_OUT_DIR = REPO_ROOT / "dist" / "cli"
+
+
+def read_cli_version(cli_dir: Path) -> str:
+    """Read the package version from cli/pyproject.toml."""
+    pyproject_path = cli_dir / "pyproject.toml"
+    with pyproject_path.open("rb") as handle:
+        data = tomllib.load(handle)
+    return str(data["project"]["version"])
+
+
+def _run_build_meta(cli_dir: Path, func_name: str, out_dir: Path) -> Path:
+    """Invoke a setuptools.build_meta PEP 517 hook in cli_dir."""
+    code = "import sys; import setuptools.build_meta as bm; " f"print(getattr(bm, {func_name!r})(sys.argv[1]))"
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(out_dir)],
+        cwd=str(cli_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"setuptools.build_meta.{func_name} failed:\n{proc.stdout}\n{proc.stderr}")
+    filename = proc.stdout.strip().splitlines()[-1].strip()
+    return out_dir / filename
+
+
+def build_zipapp(cli_dir: Path, out_dir: Path, version: str) -> Path:
+    """Build an executable .pyz zipapp for iqoqo-cli."""
+    target = out_dir / f"iqoqo-{version}.pyz"
+    with tempfile.TemporaryDirectory(prefix="iqoqo_zipapp_") as tmp_dir:
+        stage_dir = Path(tmp_dir) / "stage"
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(
+            cli_dir / "iqoqo_cli",
+            stage_dir / "iqoqo_cli",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        )
+        zipapp.create_archive(
+            stage_dir,
+            target=target,
+            interpreter="/usr/bin/env python3",
+            main="iqoqo_cli.main:main",
+            compressed=True,
+        )
+    os.chmod(target, 0o755)
+    return target
+
+
+def write_sha256sums(out_dir: Path, artifacts: list[Path]) -> Path:
+    """Write standard sha256sum-compatible SHA256SUMS.txt for artifacts."""
+    sums_path = out_dir / "SHA256SUMS.txt"
+    lines: list[str] = []
+    for artifact in sorted(artifacts, key=lambda p: p.name):
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        lines.append(f"{digest}  {artifact.name}")
+    sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return sums_path
+
+
+def build_all(cli_dir: Path, out_dir: Path) -> list[Path]:
+    """Build wheel, sdist, zipapp, and SHA256SUMS.txt into out_dir."""
+    version = read_cli_version(cli_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Clean stale build artifacts in out_dir for deterministic output
+    for stale in out_dir.iterdir():
+        if stale.is_file():
+            stale.unlink()
+        elif stale.is_dir():
+            shutil.rmtree(stale)
+
+    wheel_path = _run_build_meta(cli_dir, "build_wheel", out_dir)
+    sdist_path = _run_build_meta(cli_dir, "build_sdist", out_dir)
+    pyz_path = build_zipapp(cli_dir, out_dir, version)
+
+    # Remove intermediate *.egg-info created inside cli/ if any
+    for egg_info in cli_dir.glob("*.egg-info"):
+        if egg_info.is_dir():
+            shutil.rmtree(egg_info)
+
+    artifacts = [wheel_path, sdist_path, pyz_path]
+    sums_path = write_sha256sums(out_dir, artifacts)
+    return [*artifacts, sums_path]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for building iqoqo-cli release artifacts."""
+    parser = argparse.ArgumentParser(description="Build iqoqo-cli wheel, sdist, executable .pyz, and SHA256SUMS.txt.")
+    parser.add_argument(
+        "--cli-dir",
+        type=Path,
+        default=CLI_DIR,
+        help="Path to the cli package directory.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=DEFAULT_OUT_DIR,
+        help="Output directory for built artifacts.",
+    )
+    args = parser.parse_args(argv)
+
+    outputs = build_all(args.cli_dir.resolve(), args.out_dir.resolve())
+    ai_mode = os.environ.get("IQOQO_AI_MODE") == "1"
+    if ai_mode:
+        print(f"Built {len(outputs)} CLI artifacts in {args.out_dir}")
+    else:
+        for item in outputs:
+            print(f"Built: {item}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
