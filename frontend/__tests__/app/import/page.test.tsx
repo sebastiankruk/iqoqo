@@ -23,8 +23,8 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
-vi.mock("@/components/dashboard/navbar", () => ({
-  Navbar: () => null,
+vi.mock("@/components/dashboard/navbar-wrapper", () => ({
+  NavbarWithSuspense: () => null,
 }));
 
 vi.mock("@/components/dashboard/footer", () => ({
