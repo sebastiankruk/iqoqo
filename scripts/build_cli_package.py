@@ -91,7 +91,7 @@ def write_sha256sums(out_dir: Path, artifacts: list[Path]) -> Path:
     return sums_path
 
 
-def build_all(cli_dir: Path, out_dir: Path) -> list[Path]:
+def build_all(cli_dir: Path, out_dir: Path, zipapp_only: bool = False) -> list[Path]:
     """Build wheel, sdist, zipapp, and SHA256SUMS.txt into out_dir."""
     version = read_cli_version(cli_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -103,16 +103,17 @@ def build_all(cli_dir: Path, out_dir: Path) -> list[Path]:
         elif stale.is_dir():
             shutil.rmtree(stale)
 
-    wheel_path = _run_build_meta(cli_dir, "build_wheel", out_dir)
-    sdist_path = _run_build_meta(cli_dir, "build_sdist", out_dir)
-    pyz_path = build_zipapp(cli_dir, out_dir, version)
+    artifacts: list[Path] = []
+    if not zipapp_only:
+        artifacts.append(_run_build_meta(cli_dir, "build_wheel", out_dir))
+        artifacts.append(_run_build_meta(cli_dir, "build_sdist", out_dir))
+    artifacts.append(build_zipapp(cli_dir, out_dir, version))
 
     # Remove intermediate *.egg-info created inside cli/ if any
     for egg_info in cli_dir.glob("*.egg-info"):
         if egg_info.is_dir():
             shutil.rmtree(egg_info)
 
-    artifacts = [wheel_path, sdist_path, pyz_path]
     sums_path = write_sha256sums(out_dir, artifacts)
     return [*artifacts, sums_path]
 
@@ -132,9 +133,14 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_OUT_DIR,
         help="Output directory for built artifacts.",
     )
+    parser.add_argument(
+        "--zipapp-only",
+        action="store_true",
+        help="Build only the stdlib .pyz zipapp and SHA256SUMS.txt (no setuptools/wheel required).",
+    )
     args = parser.parse_args(argv)
 
-    outputs = build_all(args.cli_dir.resolve(), args.out_dir.resolve())
+    outputs = build_all(args.cli_dir.resolve(), args.out_dir.resolve(), zipapp_only=args.zipapp_only)
     ai_mode = os.environ.get("IQOQO_AI_MODE") == "1"
     if ai_mode:
         print(f"Built {len(outputs)} CLI artifacts in {args.out_dir}")

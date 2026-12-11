@@ -20,9 +20,7 @@ setup() {
     DIST_DIR="${TEST_TMPDIR}/dist"
     PREFIX_DIR="${TEST_TMPDIR}/prefix"
     mkdir -p "$DIST_DIR" "$PREFIX_DIR"
-    PYTHON_BIN=".venv/bin/python"
-    [ -x "$PYTHON_BIN" ] || PYTHON_BIN="python3"
-    "$PYTHON_BIN" scripts/build_cli_package.py --out-dir "$DIST_DIR"
+    python3 scripts/build_cli_package.py --out-dir "$DIST_DIR" --zipapp-only
 }
 
 teardown() {
