@@ -274,8 +274,7 @@ exit 0
         self.assertIn("build-android", jobs)
         self.assertEqual(jobs["build-android"].get("runs-on"), "ubuntu-latest")
 
-        self.assertIn("build-ios", jobs)
-        self.assertEqual(jobs["build-ios"].get("runs-on"), "macos-15")
+        self.assertNotIn("build-ios", jobs)
 
     def test_makefile_mobile_targets(self):
         makefile_content = (self.repo_root / "Makefile").read_text()
