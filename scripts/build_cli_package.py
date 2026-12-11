@@ -19,14 +19,19 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import importlib.util
+import io
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipapp
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -42,8 +47,86 @@ def read_cli_version(cli_dir: Path) -> str:
     return str(data["project"]["version"])
 
 
-def _run_build_meta(cli_dir: Path, func_name: str, out_dir: Path) -> Path:
-    """Invoke a setuptools.build_meta PEP 517 hook in cli_dir."""
+def _build_wheel_stdlib(cli_dir: Path, out_dir: Path, version: str) -> Path:
+    """Build a minimal PEP 427 pure-Python wheel using only the standard library."""
+    target = out_dir / f"iqoqo_cli-{version}-py3-none-any.whl"
+    dist_info = f"iqoqo_cli-{version}.dist-info"
+    records: list[str] = []
+
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        pkg_root = cli_dir / "iqoqo_cli"
+        for src in sorted(pkg_root.rglob("*")):
+            if not src.is_file() or "__pycache__" in src.parts or src.suffix in {".pyc", ".pyo"}:
+                continue
+            arcname = f"iqoqo_cli/{src.relative_to(pkg_root).as_posix()}"
+            data = src.read_bytes()
+            zf.writestr(arcname, data)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+            records.append(f"{arcname},sha256={digest},{len(data)}")
+
+        metadata_files = {
+            f"{dist_info}/METADATA": (
+                f"Metadata-Version: 2.1\n"
+                f"Name: iqoqo-cli\n"
+                f"Version: {version}\n"
+                f"Summary: Standalone multi-instance CLI wrapper for iqoqo deployments\n"
+                f"Requires-Python: >=3.11\n"
+                f"License: AGPL-3.0-or-later\n"
+            ),
+            f"{dist_info}/WHEEL": ("Wheel-Version: 1.0\n" "Generator: iqoqo-build-cli\n" "Root-Is-Purelib: true\n" "Tag: py3-none-any\n"),
+            f"{dist_info}/entry_points.txt": (
+                "[console_scripts]\n"
+                "iqoqo = iqoqo_cli.main:main\n"
+                "iqoqo-installer = iqoqo_cli.main:installer_main\n"
+                "iqopresync = iqoqo_cli.main:presync_main\n"
+            ),
+        }
+        for arcname, text in metadata_files.items():
+            data = text.encode("utf-8")
+            zf.writestr(arcname, data)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+            records.append(f"{arcname},sha256={digest},{len(data)}")
+
+        records.append(f"{dist_info}/RECORD,,")
+        zf.writestr(f"{dist_info}/RECORD", ("\n".join(records) + "\n").encode("utf-8"))
+
+    return target
+
+
+def _build_sdist_stdlib(cli_dir: Path, out_dir: Path, version: str) -> Path:
+    """Build a minimal PEP 517 source tarball using only the standard library."""
+    prefix = f"iqoqo_cli-{version}"
+    target = out_dir / f"{prefix}.tar.gz"
+    with tarfile.open(target, "w:gz") as tf:
+        pyproject = cli_dir / "pyproject.toml"
+        tf.add(pyproject, arcname=f"{prefix}/pyproject.toml")
+
+        pkg_info = (
+            f"Metadata-Version: 2.1\n"
+            f"Name: iqoqo-cli\n"
+            f"Version: {version}\n"
+            f"Summary: Standalone multi-instance CLI wrapper for iqoqo deployments\n"
+        ).encode()
+        info = tarfile.TarInfo(name=f"{prefix}/PKG-INFO")
+        info.size = len(pkg_info)
+        tf.addfile(info, io.BytesIO(pkg_info))
+
+        pkg_root = cli_dir / "iqoqo_cli"
+        for src in sorted(pkg_root.rglob("*")):
+            if not src.is_file() or "__pycache__" in src.parts or src.suffix in {".pyc", ".pyo"}:
+                continue
+            tf.add(src, arcname=f"{prefix}/iqoqo_cli/{src.relative_to(pkg_root).as_posix()}")
+    return target
+
+
+def _run_build_meta(cli_dir: Path, func_name: str, out_dir: Path, version: str) -> Path:
+    """Invoke setuptools.build_meta when available, or fall back to stdlib packaging."""
+    if importlib.util.find_spec("setuptools") is None or importlib.util.find_spec("wheel") is None:
+        if func_name == "build_wheel":
+            return _build_wheel_stdlib(cli_dir, out_dir, version)
+        if func_name == "build_sdist":
+            return _build_sdist_stdlib(cli_dir, out_dir, version)
+
     code = "import sys; import setuptools.build_meta as bm; " f"print(getattr(bm, {func_name!r})(sys.argv[1]))"
     proc = subprocess.run(
         [sys.executable, "-c", code, str(out_dir)],
@@ -105,8 +188,8 @@ def build_all(cli_dir: Path, out_dir: Path, zipapp_only: bool = False) -> list[P
 
     artifacts: list[Path] = []
     if not zipapp_only:
-        artifacts.append(_run_build_meta(cli_dir, "build_wheel", out_dir))
-        artifacts.append(_run_build_meta(cli_dir, "build_sdist", out_dir))
+        artifacts.append(_run_build_meta(cli_dir, "build_wheel", out_dir, version))
+        artifacts.append(_run_build_meta(cli_dir, "build_sdist", out_dir, version))
     artifacts.append(build_zipapp(cli_dir, out_dir, version))
 
     # Remove intermediate *.egg-info created inside cli/ if any
