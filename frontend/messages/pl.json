@@ -11,6 +11,7 @@
     "publicProfile": "Profil publiczny",
     "profileSettings": "Ustawienia profilu",
     "manageCollections": "Zarządzaj kolekcjami",
+    "importCollection": "Importuj kolekcję",
     "helpDocs": "Pomoc i poradniki",
     "helpAndFeedback": "Zgłoszenia",
     "adminConfiguration": "Konfiguracja administratora",
@@ -32,6 +33,52 @@
     "barcodeViewAllCopies": "Zobacz wszystkie pasujące egzemplarze",
     "barcodeNotFound": "Nie znaleziono pasującego egzemplarza w Twojej bibliotece.",
     "barcodeAddOnScan": "Zeskanuj i dodaj do biblioteki"
+  },
+  "Import": {
+    "title": "Importuj kolekcję",
+    "subtitle": "Zaimportuj swoje książki z Goodreads lub płyty winylowe i CD z Discogs.",
+    "federationHeadNotice": "Węzeł federacji działa tylko do odczytu; import fizycznych egzemplarzy jest wyłączony.",
+    "step1Title": "1. Wybierz źródło i plik",
+    "step1Description": "Prześlij plik CSV z Goodreads lub Discogs (do 10 MB / 5000 wierszy) lub podaj nazwę użytkownika Discogs.",
+    "sources": {
+      "goodreads_csv": "Goodreads CSV",
+      "discogs_csv": "Discogs CSV",
+      "discogs_api": "Discogs API"
+    },
+    "discogsUsername": "Nazwa użytkownika Discogs",
+    "discogsToken": "Token dostępu (opcjonalnie)",
+    "csvFileLabel": "Plik eksportu CSV",
+    "skipOwned": "Pomiń egzemplarze, które już posiadam",
+    "importToReadAsWishlist": "Importuj półkę „to-read” jako listę życzeń",
+    "visibilityLabel": "Widoczność:",
+    "visibility": {
+      "private": "Prywatna",
+      "friends_only": "Tylko znajomi",
+      "public": "Publiczna"
+    },
+    "previewButton": "Podgląd importu",
+    "fileRequired": "Najpierw wybierz plik CSV.",
+    "previewFailed": "Nie udało się przygotować podglądu importu.",
+    "commitFailed": "Nie udało się uruchomić zadania importu.",
+    "step2Title": "2. Sprawdź podsumowanie próbne",
+    "step2Description": "Zweryfikuj dopasowanie wierszy przed zapisaniem w bibliotece.",
+    "counts": {
+      "total": "Wszystkie wiersze",
+      "matched": "Dopasowane w katalogu",
+      "new": "Nowe rekordy",
+      "owned": "Już posiadane",
+      "unresolvable": "Nierozpoznane"
+    },
+    "table": {
+      "title": "Tytuł",
+      "identifier": "Identyfikator",
+      "status": "Status"
+    },
+    "backButton": "Wstecz",
+    "commitButton": "Rozpocznij import",
+    "step3Title": "Postęp importu",
+    "completedSummary": "Zaimportowano {items} egzemplarzy i {wishlist} pozycji listy życzeń (pominięto {skipped} posiadanych).",
+    "viewCollection": "Przejdź do kolekcji"
   },
   "Dashboard": {
     "welcomeBack": "Witaj ponownie, {name}",

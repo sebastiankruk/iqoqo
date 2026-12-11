@@ -24,6 +24,7 @@ import {
   GitBranch,
   Loader2,
   Settings,
+  Upload,
   User,
   LogIn,
   LogOut,
@@ -306,6 +307,13 @@ export function Navbar() {
                       >
                         <Folder className="mr-2 h-4 w-4" /> {t("manageCollections")}
                       </DropdownMenuItem>
+                      {!isFederationHead && (
+                        <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
+                          <Link href="/import">
+                            <Upload className="mr-2 h-4 w-4" /> {t("importCollection")}
+                          </Link>
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
                         <Link href="/help">
                           <BookOpen className="mr-2 h-4 w-4" /> {t("helpDocs")}

@@ -1148,3 +1148,64 @@ def batch_fts_reindex(self=None) -> dict[str, Any]:
         "reindexed_count": len(reindexed_entities),
         "entities": reindexed_entities,
     }
+
+
+@celery.task(name="app.core.tasks.import_external_collection_task", bind=True, max_retries=1)
+def import_external_collection_task(
+    self,
+    user_id: str,
+    preview_id: str,
+    visibility: str = "private",
+    skip_owned: bool = True,
+    import_to_read_as_wishlist: bool = True,
+) -> dict[str, Any]:
+    """Asynchronously commit a previewed Goodreads/Discogs import into FRBR tiers (C161)."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                user_id=user_id,
+                preview_id=preview_id,
+                visibility=visibility,
+                skip_owned=skip_owned,
+                import_to_read_as_wishlist=import_to_read_as_wishlist,
+            )
+
+    import uuid as _uuid
+
+    from app.core.import_service import execute_import_rows, get_cached_preview
+
+    parsed_uid = _uuid.UUID(user_id)
+    cached = get_cached_preview(parsed_uid, preview_id)
+    if not cached:
+        return {"status": "expired", "error": "Import preview expired; please re-run preview"}
+
+    rows = cached.get("rows") or []
+    source = cached.get("source") or "goodreads_csv"
+
+    def _on_progress(processed: int, total: int) -> None:
+        try:
+            self.update_state(
+                state="PROGRESS",
+                meta={
+                    "processed": processed,
+                    "total": total,
+                    "percentage": round((processed / total) * 100, 1) if total > 0 else 100.0,
+                },
+            )
+        except (ValueError, AttributeError):
+            pass
+
+    summary = execute_import_rows(
+        parsed_uid,
+        source,
+        rows,
+        skip_owned=skip_owned,
+        import_to_read_as_wishlist=import_to_read_as_wishlist,
+        visibility=visibility,
+        progress_cb=_on_progress,
+    )
+    return {"status": "completed", **summary}

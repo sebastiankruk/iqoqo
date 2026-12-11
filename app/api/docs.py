@@ -944,6 +944,29 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Invalid barcode.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
+                elif openapi_path in ("/api/imports/preview", "/api/v1/imports/preview") and method == "post":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Non-mutating import preview classification.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid CSV or import parameters.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/imports/commit", "/api/v1/imports/commit") and method == "post":
+                    operation.setdefault("responses", {})["202"] = {
+                        "description": "Async collection import task queued.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["403"] = {
+                        "description": "Rejected in FEDERATION_HEAD_MODE or missing write:item permission.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/imports/tasks/{task_id}", "/api/v1/imports/tasks/{task_id}") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Async collection import task progress.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
                 elif openapi_path in ("/api/admin/metadata-lake", "/api/v1/admin/metadata-lake") and method == "get":
                     operation.setdefault("responses", {})["200"] = {
                         "description": "SQL-paginated list of Metadata Lake snapshots.",
