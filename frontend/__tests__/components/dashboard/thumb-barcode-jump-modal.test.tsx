@@ -71,4 +71,13 @@ describe("ThumbBarcodeJumpModal", () => {
     expect(onClose).toHaveBeenCalled();
     expect(onNavigate).toHaveBeenCalledWith("/item/2");
   });
+
+  it("closes cleanly when Escape key is pressed", () => {
+    const onClose = vi.fn();
+    const onNavigate = vi.fn();
+
+    render(<ThumbBarcodeJumpModal open={true} onClose={onClose} onNavigate={onNavigate} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

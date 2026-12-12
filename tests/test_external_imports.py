@@ -201,3 +201,166 @@ def test_import_preview_survives_volatile_cache_miss_via_metadata_lake(app) -> N
         assert restored is not None
         assert restored["source"] == "goodreads_csv"
         assert len(restored["rows"]) == 2
+
+
+def test_import_task_status_isolated_per_user(app, client) -> None:
+    """Another user cannot inspect a foreign import task status via GET /api/imports/tasks/<id>."""
+    with app.app_context():
+        user_a = _make_user("owner_a@iqoqo.org", with_write_item=True)
+        user_b = _make_user("other_b@iqoqo.org", with_write_item=True)
+        uid_a = str(user_a.id)
+        uid_b = str(user_b.id)
+
+    with (
+        patch("jwt.decode", return_value={"sub": uid_a, "jti": "c192-a", "exp": 9999999999}),
+        patch("app.api.decorators._is_token_revoked", return_value=False),
+    ):
+        r_prev = client.post(
+            "/api/imports/preview",
+            json={"source": "goodreads_csv", "csv_content": GOODREADS_SAMPLE},
+            headers={"Authorization": "Bearer mock-a"},
+        )
+        preview_id = r_prev.get_json()["data"]["preview_id"]
+        mock_task = MagicMock()
+        mock_task.id = "import-task-iso-192"
+        with patch("app.api.imports.import_external_collection_task.delay", return_value=mock_task):
+            r_commit = client.post(
+                "/api/imports/commit",
+                json={"preview_id": preview_id},
+                headers={"Authorization": "Bearer mock-a"},
+            )
+            assert r_commit.status_code == 202
+
+    fake_res = MagicMock(state="SUCCESS", info={}, result={"status": "completed", "owner_id": uid_a, "created_items": 1})
+    with (
+        patch("celery.result.AsyncResult", return_value=fake_res),
+        patch("jwt.decode", return_value={"sub": uid_b, "jti": "c192-b", "exp": 9999999999}),
+        patch("app.api.decorators._is_token_revoked", return_value=False),
+    ):
+        r_other = client.get("/api/imports/tasks/import-task-iso-192", headers={"Authorization": "Bearer mock-b"})
+        assert r_other.status_code == 404
+
+    with (
+        patch("celery.result.AsyncResult", return_value=fake_res),
+        patch("jwt.decode", return_value={"sub": uid_a, "jti": "c192-a2", "exp": 9999999999}),
+        patch("app.api.decorators._is_token_revoked", return_value=False),
+    ):
+        r_owner = client.get("/api/imports/tasks/import-task-iso-192", headers={"Authorization": "Bearer mock-a"})
+        assert r_owner.status_code == 200
+        assert "owner_id" not in r_owner.get_json()["data"]
+
+
+def test_discogs_api_pagination_and_upstream_error_mapping(app, client) -> None:
+    """Discogs API paginates past page 1 and maps Timeout/RequestException to 503/502."""
+    import requests as req_lib
+
+    from app.core.import_service import fetch_discogs_user_collection
+
+    page1 = MagicMock(status_code=200)
+    page1.json.return_value = {
+        "pagination": {"pages": 2},
+        "releases": [
+            {"id": i, "basic_information": {"title": f"Album {i}", "labels": [{"catno": "none", "name": "Lbl"}]}} for i in range(1, 101)
+        ],
+    }
+    page2 = MagicMock(status_code=200)
+    page2.json.return_value = {
+        "pagination": {"pages": 2},
+        "releases": [{"id": 101, "basic_information": {"title": "Album 101", "labels": [{"catno": "CAT-101", "name": "Lbl"}]}}],
+    }
+
+    with patch("app.core.import_service.requests.get", side_effect=[page1, page2]) as mock_get:
+        rows = fetch_discogs_user_collection("collector", max_rows=150)
+        assert len(rows) == 101
+        assert mock_get.call_count == 2
+        assert rows[0]["catalog_number"] is None  # "none" placeholder ignored
+        assert rows[100]["catalog_number"] == "CAT-101"
+
+    with app.app_context():
+        user = _make_user("discogs_err@iqoqo.org", with_write_item=True)
+        uid = str(user.id)
+
+    with (
+        patch("jwt.decode", return_value={"sub": uid, "jti": "c192-d", "exp": 9999999999}),
+        patch("app.api.decorators._is_token_revoked", return_value=False),
+        patch("app.core.import_service.requests.get", side_effect=req_lib.Timeout("timed out")),
+    ):
+        r_timeout = client.post(
+            "/api/imports/preview",
+            json={"source": "discogs_api", "username": "collector"},
+            headers={"Authorization": "Bearer mock-d"},
+        )
+        assert r_timeout.status_code == 503
+
+    with (
+        patch("jwt.decode", return_value={"sub": uid, "jti": "c192-d2", "exp": 9999999999}),
+        patch("app.api.decorators._is_token_revoked", return_value=False),
+        patch("app.core.import_service.requests.get", side_effect=req_lib.ConnectionError("dns fail")),
+    ):
+        r_conn = client.post(
+            "/api/imports/preview",
+            json={"source": "discogs_api", "username": "collector"},
+            headers={"Authorization": "Bearer mock-d"},
+        )
+        assert r_conn.status_code == 502
+
+
+def test_preview_batch_prefetch_none_catno_and_lake_cleanup(app, client) -> None:
+    """Preview uses bounded SQL queries, ignores 'none' catalog#, skips meta.publisher, and cleans up staging."""
+    from sqlalchemy import event
+
+    from app.core.import_service import preview_import_rows
+
+    with app.app_context():
+        user = _make_user("batch_perf@iqoqo.org", with_write_item=True)
+        uid = str(user.id)
+        dc_none_csv = "Catalog#,Artist,Title,Label,Format,Rating,Released,release_id,CollectionFolder\n" + "\n".join(
+            f"none,Artist {i},Unique Record {i},Indie,Vinyl,4,2020,{5000 + i},Main" for i in range(30)
+        )
+        rows = parse_discogs_csv(dc_none_csv)
+        assert all(r["catalog_number"] is None for r in rows)
+
+        select_count = 0
+
+        def _count_selects(_conn, _cursor, statement, _params, _ctx, _many):
+            nonlocal select_count
+            if statement.lstrip().upper().startswith("SELECT"):
+                select_count += 1
+
+        event.listen(db.engine, "before_cursor_execute", _count_selects)
+        try:
+            prev = preview_import_rows(user.id, "discogs_csv", rows)
+        finally:
+            event.remove(db.engine, "before_cursor_execute", _count_selects)
+
+        assert prev["counts"]["will_create_new"] == 30
+        assert select_count <= 6
+        preview_id = prev["preview_id"]
+
+        # Admin Metadata Lake listing hides transient import_preview blobs by default
+        assert (
+            db.session.execute(
+                select(RawMetadataSnapshot).where(
+                    RawMetadataSnapshot.source == "import_preview",
+                    RawMetadataSnapshot.external_id == f"{user.id}:{preview_id}",
+                )
+            ).scalar_one_or_none()
+            is not None
+        )
+
+        # Commit task purges import_preview snapshot and avoids Manifestation.meta["publisher"]
+        res = import_external_collection_task.run(user_id=uid, preview_id=preview_id)
+        assert res["status"] == "completed"
+        assert res["created_items"] == 30
+        assert (
+            db.session.execute(
+                select(RawMetadataSnapshot).where(
+                    RawMetadataSnapshot.source == "import_preview",
+                    RawMetadataSnapshot.external_id == f"{user.id}:{preview_id}",
+                )
+            ).scalar_one_or_none()
+            is None
+        )
+        sample_manif = db.session.execute(select(Manifestation).where(Manifestation.publisher == "Indie")).scalars().first()
+        assert sample_manif is not None
+        assert "publisher" not in (sample_manif.meta or {})

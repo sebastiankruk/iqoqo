@@ -120,8 +120,13 @@ def test_cli_compose_lifecycle_and_presync_ai_mode(tmp_path: Path, monkeypatch, 
         == 0
     )
 
-    with patch("iqoqo_cli.compose_ops.subprocess.run") as mock_run:
-        mock_run.return_value = MagicMock(returncode=0, stdout="-- sql dump\n", stderr="")
+    def _fake_run(*args, **kwargs):  # noqa: ANN002, ANN003
+        out_fh = kwargs.get("stdout")
+        if out_fh is not None and hasattr(out_fh, "write"):
+            out_fh.write(b"-- sql dump\n")
+        return MagicMock(returncode=0, stdout="", stderr=b"")
+
+    with patch("iqoqo_cli.compose_ops.subprocess.run", side_effect=_fake_run) as mock_run:
         assert main(["up", "--dir", str(inst_dir), "--project", "custom-proj"]) == 0
         cmd = mock_run.call_args.args[0]
         assert cmd[:5] == ["docker", "compose", "-p", "custom-proj", "-f"]
@@ -129,11 +134,12 @@ def test_cli_compose_lifecycle_and_presync_ai_mode(tmp_path: Path, monkeypatch, 
 
         assert main(["down", "--dir", str(inst_dir), "--project", "custom-proj"]) == 0
         assert main(["status", "--dir", str(inst_dir), "--project", "custom-proj"]) == 0
-        assert main(["logs", "--dir", str(inst_dir), "--project", "custom-proj", "--tail", "25", "backend"]) == 0
+        assert main(["logs", "--dir", str(inst_dir), "--project", "custom-proj", "--tail", "25", "web"]) == 0
 
         out_sql = inst_dir / "backups" / "manual.sql"
         assert main(["backup", "--dir", str(inst_dir), "--project", "custom-proj", "-o", str(out_sql)]) == 0
         assert out_sql.exists()
+        assert out_sql.read_text(encoding="utf-8") == "-- sql dump\n"
         assert stat.S_IMODE(os.stat(out_sql).st_mode) == 0o600
 
     monkeypatch.setenv("IQOQO_AI_MODE", "1")
@@ -180,8 +186,14 @@ def test_cli_production_upgrade_guard_blocks_and_allows_confirmed(tmp_path: Path
     mock_resp.__enter__ = MagicMock(return_value=mock_resp)
     mock_resp.__exit__ = MagicMock(return_value=False)
 
+    def _fake_upgrade_run(*args, **kwargs):  # noqa: ANN002, ANN003
+        out_fh = kwargs.get("stdout")
+        if out_fh is not None and hasattr(out_fh, "write"):
+            out_fh.write(b"-- dump\n")
+        return MagicMock(returncode=0, stdout="", stderr=b"")
+
     with (
-        patch("iqoqo_cli.compose_ops.subprocess.run", return_value=MagicMock(returncode=0, stdout="-- dump", stderr="")) as mock_run,
+        patch("iqoqo_cli.compose_ops.subprocess.run", side_effect=_fake_upgrade_run) as mock_run,
         patch("iqoqo_cli.compose_ops.urllib.request.urlopen", return_value=mock_resp),
     ):
         rc_ok = main(
@@ -201,6 +213,13 @@ def test_cli_production_upgrade_guard_blocks_and_allows_confirmed(tmp_path: Path
         )
         assert rc_ok == 0
         assert mock_run.call_count == 4  # pg_dump + pull + up + flask db upgrade
+        migrate_cmd = mock_run.call_args_list[3].args[0]
+        assert migrate_cmd[-6:] == ["exec", "-T", "web", "flask", "db", "upgrade"]
+        assert "backend" not in migrate_cmd
+
+    env_text = (prod_dir / ".env").read_text(encoding="utf-8")
+    assert 'APP_VERSION="1.3.1"\n' in env_text
+    assert "IQOQO_VERSION" not in env_text
 
 
 def test_build_cli_package_outputs_and_zipapp_smoke(tmp_path: Path) -> None:
@@ -271,3 +290,77 @@ def test_build_cli_package_outputs_and_zipapp_smoke(tmp_path: Path) -> None:
     assert (inst_dir / "exports").is_dir()
     assert (inst_dir / "data" / "keys").is_dir()
     assert stat.S_IMODE(os.stat(inst_dir / ".env").st_mode) == 0o600
+
+
+def test_cli_backup_failure_removes_partial_file_and_version_normalization(tmp_path: Path) -> None:
+    """Failed pg_dump unlinks partial backup file; normalize_app_version preserves channels and strips v-prefix."""
+    import pytest
+    from iqoqo_cli.compose_ops import backup_instance_db, normalize_app_version
+
+    assert normalize_app_version("v1.3.1") == "1.3.1"
+    assert normalize_app_version("V2.0.0") == "2.0.0"
+    assert normalize_app_version("1.3.1") == "1.3.1"
+    assert normalize_app_version("preview") == "preview"
+    assert normalize_app_version("latest") == "latest"
+    with pytest.raises(ValueError):
+        normalize_app_version(" ")
+
+    tpl = _stage_templates(tmp_path)
+    inst_dir = tmp_path / "fail-backup"
+    assert (
+        main(
+            [
+                "init",
+                "--dir",
+                str(inst_dir),
+                "--project",
+                "fail-proj",
+                "--domain",
+                "test.local",
+                "--mode",
+                "standard",
+                "--template-dir",
+                str(tpl),
+                "--offline",
+                "--non-interactive",
+            ]
+        )
+        == 0
+    )
+
+    out_sql = inst_dir / "backups" / "broken.sql"
+
+    def _fail_pg_dump(*args, **kwargs):  # noqa: ANN002, ANN003
+        out_fh = kwargs.get("stdout")
+        if out_fh is not None and hasattr(out_fh, "write"):
+            out_fh.write(b"-- partial\n")
+        return MagicMock(returncode=2, stderr=b"pg_dump: connection refused")
+
+    with patch("iqoqo_cli.compose_ops.subprocess.run", side_effect=_fail_pg_dump):
+        with pytest.raises(RuntimeError, match="connection refused"):
+            backup_instance_db(inst_dir, output_path=out_sql, project="fail-proj")
+
+    assert not out_sql.exists()
+
+
+def test_cli_compose_template_contract() -> None:
+    """Compose helpers reference real services and APP_VERSION from docker-compose templates."""
+    import yaml
+
+    class _ComposeSafeLoader(yaml.SafeLoader):
+        pass
+
+    _ComposeSafeLoader.add_multi_constructor("!", lambda _loader, _suffix, _node: None)
+
+    repo_root = Path(__file__).resolve().parents[2]
+    prebuilt = yaml.load((repo_root / "docker-compose.prebuilt.yml").read_text(encoding="utf-8"), Loader=_ComposeSafeLoader)
+    base = yaml.load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"), Loader=_ComposeSafeLoader)
+
+    prebuilt_services = prebuilt.get("services") or {}
+    base_services = base.get("services") or {}
+
+    assert "db" in base_services
+    assert "web" in base_services and "web" in prebuilt_services
+    for svc_name, svc_cfg in prebuilt_services.items():
+        image = svc_cfg.get("image", "")
+        assert "${APP_VERSION" in image, f"Expected APP_VERSION tag in prebuilt service {svc_name}: {image}"

@@ -178,11 +178,14 @@ export function ThumbBarcodeJumpModal({
         const reader = new BrowserMultiFormatReader(hints);
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d");
+        let lastDecodeAt = 0;
 
         const tick = () => {
           if (cancelled || !activeRef.current || !videoRef.current || !ctx) return;
+          const now = typeof performance !== "undefined" ? performance.now() : Date.now();
           const video = videoRef.current;
-          if (video.videoWidth > 0 && video.videoHeight > 0) {
+          if (now - lastDecodeAt >= 100 && video.videoWidth > 0 && video.videoHeight > 0) {
+            lastDecodeAt = now;
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -214,6 +217,18 @@ export function ThumbBarcodeJumpModal({
       stopCamera();
     };
   }, [open, resolveBarcode, stopCamera, t]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        stopCamera();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose, stopCamera]);
 
   if (!open) return null;
 

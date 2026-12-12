@@ -2755,6 +2755,8 @@ def list_metadata_lake_snapshots() -> tuple[Response, int]:
     filters = []
     if source:
         filters.append(RawMetadataSnapshot.source == source)
+    else:
+        filters.append(RawMetadataSnapshot.source != "import_preview")
     if identifier:
         filters.append(RawMetadataSnapshot.identifier_norm == identifier)
 

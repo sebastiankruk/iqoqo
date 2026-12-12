@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.1] - TBD
+## [1.3.1] - 2026-12-12
 
 ### Added
 
@@ -33,8 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **v1.3.0 Review Remediation & LOD/Driver Hardening (`C185`)**:
   - Addressed `v1.3.0` code review findings across LOD linking, deep graph traversal, and database/driver hardening.
+- **v1.3.1 Pre-Merge Review Remediation (`C191`, `C192`, `C193`)**:
+  - Fixed `iqoqo upgrade` `APP_VERSION` semver tag normalization and `web` Compose migration target, and streamed `pg_dump` backups directly to `0600` files in `O(1)` memory (`C191`).
+  - Hardened `C161` external imports with per-user `GET /api/imports/tasks/<task_id>` isolation, multi-page Discogs pagination with `502`/`503` upstream error handling, chunked SQL preview prefetching, `"none"` catalog# filtering, and automatic `import_preview` Metadata Lake cleanup (`C192`).
+  - Defaulted `scripts/replay_metadata_lake.py` to dry-run with `FLASK_ENV=production` database confirmation, dropped `meta["publisher"]` mirroring, and added 10fps throttling + `Escape` dismissal to `ThumbBarcodeJumpModal` (`C193`).
 
-## [1.3.0] - TBD
+## [1.3.0] - 2026-12-10
 
 ### Added
 

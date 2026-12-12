@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import urllib.request
 from datetime import datetime, timezone
@@ -95,6 +96,16 @@ def run_compose(
     return subprocess.run(cmd, cwd=str(instance_dir), check=False, text=True, capture_output=capture_output)
 
 
+def normalize_app_version(raw: str) -> str:
+    """Normalize semver tags (v1.3.1 -> 1.3.1) for GHCR tags while preserving channel names."""
+    cleaned = raw.strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"Invalid version tag: {raw!r}")
+    if re.match(r"^[vV]\d", cleaned):
+        return cleaned[1:]
+    return cleaned
+
+
 def backup_instance_db(
     instance_dir: Path,
     *,
@@ -124,10 +135,21 @@ def backup_instance_db(
         env_file=resolved_env,
         args=["exec", "-T", "db", "pg_dump", "-U", pg_user, pg_db],
     )
-    res = subprocess.run(cmd, cwd=str(instance_dir), check=False, text=True, capture_output=True)
+    fd = os.open(output_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out_fh:
+            res = subprocess.run(cmd, cwd=str(instance_dir), check=False, stdout=out_fh, stderr=subprocess.PIPE)
+    except Exception:
+        output_path.unlink(missing_ok=True)
+        raise
     if res.returncode != 0:
-        raise RuntimeError(f"Database backup failed (exit {res.returncode}): {res.stderr.strip()}")
-    output_path.write_text(res.stdout, encoding="utf-8")
+        output_path.unlink(missing_ok=True)
+        stderr_text = (
+            res.stderr.decode("utf-8", errors="replace").strip()
+            if isinstance(res.stderr, (bytes, bytearray))
+            else str(res.stderr or "").strip()
+        )
+        raise RuntimeError(f"Database backup failed (exit {res.returncode}): {stderr_text}")
     os.chmod(output_path, 0o600)
     return output_path
 
@@ -164,14 +186,15 @@ def upgrade_instance(
         log_msg(f"Pre-upgrade backup written to {backup_path}")
 
     if version and resolved_env.exists():
+        clean_version = normalize_app_version(version)
         lines, _ = parse_env_file(resolved_env)
-        lines = update_or_append_env_line(lines, "IQOQO_VERSION", version.strip())
+        lines = update_or_append_env_line(lines, "APP_VERSION", clean_version)
         write_env_file_safely(resolved_env, lines)
 
     for step_args in (
         ["pull"],
         ["up", "-d"],
-        ["exec", "-T", "backend", "flask", "db", "upgrade"],
+        ["exec", "-T", "web", "flask", "db", "upgrade"],
     ):
         res = run_compose(
             instance_dir,

@@ -253,10 +253,7 @@ def check_production_upgrade_guard(
         )
         return False
 
-    sys.stdout.write(
-        f"\nWARNING: {target_env_path} is a PRODUCTION deployment.\n"
-        f"Type '{expected}' to confirm upgrade: "
-    )
+    sys.stdout.write(f"\nWARNING: {target_env_path} is a PRODUCTION deployment.\n" f"Type '{expected}' to confirm upgrade: ")
     sys.stdout.flush()
     entered = sys.stdin.readline().strip()
     if entered != expected:
@@ -313,9 +310,7 @@ def _stage_single_file(
         pass
     if offline or not required:
         if required:
-            raise RuntimeError(
-                f"Missing {rel_path} in {instance_dir} (offline mode). Provide --template-dir with local templates."
-            )
+            raise RuntimeError(f"Missing {rel_path} in {instance_dir} (offline mode). Provide --template-dir with local templates.")
         return
     url = f"{raw_base_url.rstrip('/')}/{rel_path}"
     req = urllib.request.Request(url, headers={"User-Agent": "iqoqo-cli/1.3.1"})

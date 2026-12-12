@@ -953,6 +953,14 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Invalid CSV or import parameters.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
+                    operation["responses"]["502"] = {
+                        "description": "Upstream external import provider returned an invalid response.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                    operation["responses"]["503"] = {
+                        "description": "Upstream external import provider timed out or rate-limited the request.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                 elif openapi_path in ("/api/imports/commit", "/api/v1/imports/commit") and method == "post":
                     operation.setdefault("responses", {})["202"] = {
                         "description": "Async collection import task queued.",
@@ -966,6 +974,10 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                     operation.setdefault("responses", {})["200"] = {
                         "description": "Async collection import task progress.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["404"] = {
+                        "description": "Import task not found or owned by another user.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
                 elif openapi_path in ("/api/admin/metadata-lake", "/api/v1/admin/metadata-lake") and method == "get":
                     operation.setdefault("responses", {})["200"] = {

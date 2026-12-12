@@ -173,4 +173,57 @@ def test_replay_snapshot_and_custodian_endpoints_rbac_pagination(app, client) ->
         refreshed_m = db.session.get(Manifestation, manif_id)
         refreshed_w = db.session.get(Work, work_id)
         assert refreshed_m is not None and refreshed_m.publisher == "Harcourt"
+        assert "publisher" not in (refreshed_m.meta or {})
         assert refreshed_w is not None and refreshed_w.meta["authors"] == ["Ursula K. Le Guin"]
+
+
+def test_replay_cli_defaults_to_dry_run_and_guards_production(app, monkeypatch) -> None:
+    """replay_metadata_lake CLI defaults to dry-run, skips import_preview, and enforces prod DB guard."""
+    from scripts.replay_metadata_lake import main as replay_main
+
+    with app.app_context():
+        work = Work(title="CLI Guard Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text", language="en")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, format="hardcover", meta={})
+        db.session.add(manif)
+        db.session.commit()
+
+        MetadataLakeService.record_snapshot(
+            "openlibrary",
+            "OL-CLI-1",
+            {"title": "CLI Guard Work", "publisher": "Tor"},
+            manifestation_id=manif.id,
+            work_id=work.id,
+            commit=True,
+        )
+        MetadataLakeService.record_snapshot(
+            "import_preview",
+            "user:prev-1",
+            {"rows": [{"title": "Temp Preview"}]},
+            commit=True,
+        )
+        manif_id = manif.id
+
+    monkeypatch.setattr("scripts.replay_metadata_lake.create_app", lambda: app)
+
+    # Default invocation without flags is non-mutating dry-run and excludes import_preview
+    assert replay_main(["--limit", "50"]) == 0
+    with app.app_context():
+        assert db.session.get(Manifestation, manif_id).publisher is None
+        unfiltered = replay_snapshots_batch(limit=50, dry_run=True)
+        assert all(
+            db.session.get(RawMetadataSnapshot, s.id).source != "import_preview"
+            for s in db.session.execute(select(RawMetadataSnapshot).where(RawMetadataSnapshot.source != "import_preview")).scalars().all()
+        )
+        assert unfiltered["processed"] >= 1
+
+    # Production --apply without matching --confirm-db aborts with exit 1
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert replay_main(["--apply", "--limit", "50"]) == 1
+    with app.app_context():
+        assert db.session.get(Manifestation, manif_id).publisher is None

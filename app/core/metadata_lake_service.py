@@ -239,7 +239,6 @@ class MetadataLakeService:
                 updated_fields.append("manifestation.publisher")
                 if not dry_run:
                     manif.publisher = extracted["publisher"]
-                    manif_meta["publisher"] = extracted["publisher"]
                     manif_prov["publisher"] = snapshot.source
             if extracted["publication_year"] and not manif.publication_year:
                 updated_fields.append("manifestation.publication_year")

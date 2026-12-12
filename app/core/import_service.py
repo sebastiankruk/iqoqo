@@ -21,12 +21,12 @@ import io
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
 import requests
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache import cache
@@ -55,6 +55,23 @@ MAX_IMPORT_ROWS = 5000
 PREVIEW_TTL_SECONDS = 1800
 
 _FORMULA_PREFIX_CHARS = ("=", "+", "-", "@", "\t", "\r")
+_PLACEHOLDER_CATALOG_NUMBERS = frozenset({"none", "n/a", "na", "-", "null", "unknown"})
+
+
+class ExternalImportUpstreamError(RuntimeError):
+    """Raised when an external import upstream API fails or times out."""
+
+    def __init__(self, message: str, *, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _normalize_catalog_number(value: Any) -> str | None:
+    """Normalize Discogs catalog numbers, stripping placeholder values such as 'none' or 'n/a'."""
+    text = sanitize_csv_cell(value)
+    if not text or text.lower() in _PLACEHOLDER_CATALOG_NUMBERS:
+        return None
+    return text
 
 
 def sanitize_csv_cell(value: Any) -> str:
@@ -215,7 +232,7 @@ def parse_discogs_csv(csv_text: str) -> list[dict[str, Any]]:
         artist = sanitize_csv_cell(raw_row.get("Artist"))
         release_id = sanitize_csv_cell(raw_row.get("release_id")) or f"row-{idx + 1}"
         label = sanitize_csv_cell(raw_row.get("Label"))
-        catalog_number = sanitize_csv_cell(raw_row.get("Catalog#"))
+        catalog_number = _normalize_catalog_number(raw_row.get("Catalog#"))
         fmt = sanitize_csv_cell(raw_row.get("Format"))
         pub_year = _parse_int(raw_row.get("Released"))
         folder = sanitize_csv_cell(raw_row.get("CollectionFolder"))
@@ -251,25 +268,58 @@ def parse_discogs_csv(csv_text: str) -> list[dict[str, Any]]:
     return rows
 
 
-def fetch_discogs_user_collection(username: str, token: str | None = None, *, max_rows: int = 200) -> list[dict[str, Any]]:
+def fetch_discogs_user_collection(username: str, token: str | None = None, *, max_rows: int = 1000) -> list[dict[str, Any]]:
     """Fetch a user's Discogs collection via the public/authenticated Discogs API."""
     clean_user = sanitize_csv_cell(username)
     if not clean_user:
         raise ValueError("Discogs username is required")
 
-    url = f"https://api.discogs.com/users/{quote(clean_user, safe='')}/collection/folders/0/releases?per_page=100&page=1"
-    if not is_safe_url(url):
-        raise ValueError("Unsafe Discogs URL")
-
+    effective_max = max(1, min(max_rows, MAX_IMPORT_ROWS))
     headers = {"User-Agent": "iqoqo/1.3.1 (https://iqoqo.org; dev@kruk.me)"}
     if token:
         headers["Authorization"] = f"Discogs token={token.strip()}"
 
-    resp = requests.get(url, headers=headers, timeout=10.0)
-    if resp.status_code != 200:
-        raise ValueError(f"Discogs API returned HTTP {resp.status_code}")
+    releases: list[dict[str, Any]] = []
+    page = 1
+    total_pages = 1
+    while page <= total_pages and len(releases) < effective_max:
+        url = f"https://api.discogs.com/users/{quote(clean_user, safe='')}/collection/folders/0/releases?per_page=100&page={page}"
+        if not is_safe_url(url):
+            raise ValueError("Unsafe Discogs URL")
+        try:
+            resp = requests.get(url, headers=headers, timeout=10.0)
+        except requests.Timeout as exc:
+            raise ExternalImportUpstreamError("Discogs API request timed out", status_code=503) from exc
+        except requests.RequestException as exc:
+            raise ExternalImportUpstreamError(f"Discogs API request failed: {exc}", status_code=502) from exc
 
-    releases = (resp.json() or {}).get("releases", [])[:max_rows]
+        if resp.status_code == 429:
+            raise ExternalImportUpstreamError(
+                "Discogs API rate limit exceeded; retry later, add a personal token, or upload a CSV export",
+                status_code=503,
+            )
+        if resp.status_code >= 500:
+            raise ExternalImportUpstreamError(f"Discogs API returned HTTP {resp.status_code}", status_code=502)
+        if resp.status_code != 200:
+            raise ValueError(f"Discogs API returned HTTP {resp.status_code}")
+
+        try:
+            payload = resp.json() or {}
+        except ValueError as exc:
+            raise ExternalImportUpstreamError("Discogs API returned invalid JSON", status_code=502) from exc
+
+        page_releases = payload.get("releases") or []
+        releases.extend(page_releases)
+        pagination = payload.get("pagination") or {}
+        try:
+            total_pages = max(1, int(pagination.get("pages") or 1))
+        except (TypeError, ValueError):
+            total_pages = 1
+        if not page_releases:
+            break
+        page += 1
+
+    releases = releases[:effective_max]
     rows: list[dict[str, Any]] = []
     for idx, rel in enumerate(releases):
         info = rel.get("basic_information") or {}
@@ -277,7 +327,7 @@ def fetch_discogs_user_collection(username: str, token: str | None = None, *, ma
         artists = [sanitize_csv_cell(a.get("name")) for a in (info.get("artists") or []) if isinstance(a, dict) and a.get("name")]
         labels = info.get("labels") or []
         label_name = sanitize_csv_cell(labels[0].get("name")) if labels and isinstance(labels[0], dict) else None
-        catno = sanitize_csv_cell(labels[0].get("catno")) if labels and isinstance(labels[0], dict) else None
+        catno = _normalize_catalog_number(labels[0].get("catno")) if labels and isinstance(labels[0], dict) else None
         formats = info.get("formats") or []
         fmt_name = sanitize_csv_cell(formats[0].get("name")) if formats and isinstance(formats[0], dict) else "vinyl"
         release_id = str(rel.get("id") or info.get("id") or f"api-{idx + 1}")
@@ -311,7 +361,7 @@ def fetch_discogs_user_collection(username: str, token: str | None = None, *, ma
 def _find_matching_manifestation(row: dict[str, Any]) -> Manifestation | None:
     isbn13 = row.get("isbn13")
     isbn10 = row.get("isbn10")
-    catno = row.get("catalog_number")
+    catno = _normalize_catalog_number(row.get("catalog_number"))
     title = row.get("title")
 
     conditions = []
@@ -341,6 +391,47 @@ def _find_matching_manifestation(row: dict[str, Any]) -> Manifestation | None:
     return None
 
 
+def _chunked(values: list[str], size: int = 500) -> list[list[str]]:
+    return [values[idx : idx + size] for idx in range(0, len(values), size)]
+
+
+def _prefetch_preview_manifestations(
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, int], dict[str, int], dict[tuple[str, str | None], int]]:
+    """Batch-load matching Manifestation IDs for preview rows in chunked SQL IN queries."""
+    isbns = sorted({val for row in rows for val in (row.get("isbn13"), row.get("isbn10")) if val})
+    catnos = sorted({c for row in rows if (c := _normalize_catalog_number(row.get("catalog_number")))})
+    titles = sorted({t for row in rows if (t := row.get("title"))})
+
+    by_isbn: dict[str, int] = {}
+    for chunk in _chunked(isbns):
+        for mid, isbn_val in db.session.execute(
+            select(Manifestation.id, Manifestation.isbn13).where(Manifestation.isbn13.in_(chunk))
+        ).all():
+            if isbn_val:
+                by_isbn.setdefault(isbn_val, int(mid))
+
+    by_catno: dict[str, int] = {}
+    for chunk in _chunked(catnos):
+        for mid, catno_val in db.session.execute(
+            select(Manifestation.id, Manifestation.catalog_number).where(Manifestation.catalog_number.in_(chunk))
+        ).all():
+            if catno_val:
+                by_catno.setdefault(catno_val, int(mid))
+
+    by_title_fmt: dict[tuple[str, str | None], int] = {}
+    for chunk in _chunked(titles):
+        for mid, work_title, fmt in db.session.execute(
+            select(Manifestation.id, Work.title, Manifestation.format)
+            .join(Expression, Manifestation.expression_id == Expression.id)
+            .join(Work, Expression.work_id == Work.id)
+            .where(Work.title.in_(chunk))
+        ).all():
+            by_title_fmt.setdefault((work_title, fmt), int(mid))
+
+    return by_isbn, by_catno, by_title_fmt
+
+
 def preview_import_rows(
     user_id: uuid.UUID,
     source: str,
@@ -355,6 +446,7 @@ def preview_import_rows(
         .scalars()
         .all()
     )
+    by_isbn, by_catno, by_title_fmt = _prefetch_preview_manifestations(rows)
 
     counts = {
         "total": len(rows),
@@ -366,12 +458,19 @@ def preview_import_rows(
     classified_rows: list[dict[str, Any]] = []
 
     for row in rows:
-        if not row.get("title"):
+        title = row.get("title")
+        if not title:
             status_cls = "unresolvable"
         else:
-            existing_manif = _find_matching_manifestation(row)
-            if existing_manif is not None:
-                if skip_owned and existing_manif.id in owned_manif_ids:
+            catno = _normalize_catalog_number(row.get("catalog_number"))
+            existing_manif_id = (
+                by_isbn.get(str(row.get("isbn13") or ""))
+                or by_isbn.get(str(row.get("isbn10") or ""))
+                or (by_catno.get(catno) if catno else None)
+                or by_title_fmt.get((str(title), row.get("format")))
+            )
+            if existing_manif_id is not None:
+                if skip_owned and existing_manif_id in owned_manif_ids:
                     status_cls = "duplicate_already_owned"
                 else:
                     status_cls = "matched_existing"
@@ -451,6 +550,26 @@ def get_cached_preview(user_id: uuid.UUID, preview_id: str) -> dict[str, Any] | 
     return None
 
 
+def cleanup_import_preview(user_id: uuid.UUID, preview_id: str) -> None:
+    """Remove transient preview cache entry, snapshot blob, and expired import_preview rows."""
+    cache.delete(f"import:preview:{user_id}:{preview_id}")
+    cutoff = datetime.now(UTC) - timedelta(seconds=PREVIEW_TTL_SECONDS)
+    try:
+        db.session.execute(
+            delete(RawMetadataSnapshot).where(
+                RawMetadataSnapshot.source == "import_preview",
+                or_(
+                    RawMetadataSnapshot.external_id == f"{user_id}:{preview_id}",
+                    RawMetadataSnapshot.fetched_at < cutoff,
+                ),
+            )
+        )
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        logger.warning("Failed to purge import preview snapshot %s: %s", preview_id, exc)
+
+
 def execute_import_rows(
     user_id: uuid.UUID,
     source: str,
@@ -518,15 +637,12 @@ def execute_import_rows(
                 manif = Manifestation(
                     expression_id=expr.id,
                     isbn13=row.get("isbn13") or row.get("isbn10"),
-                    catalog_number=row.get("catalog_number"),
+                    catalog_number=_normalize_catalog_number(row.get("catalog_number")),
                     publisher=row.get("publisher"),
                     publication_year=row.get("publication_year"),
                     format=row.get("format") or MediaFormat.BOOK,
                     format_type=row.get("format") or MediaFormat.BOOK,
-                    meta={
-                        "title": title,
-                        **({"publisher": row["publisher"]} if row.get("publisher") else {}),
-                    },
+                    meta={"title": title},
                 )
                 db.session.add(manif)
                 db.session.flush()

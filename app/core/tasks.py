@@ -1176,12 +1176,12 @@ def import_external_collection_task(
 
     import uuid as _uuid
 
-    from app.core.import_service import execute_import_rows, get_cached_preview
+    from app.core.import_service import cleanup_import_preview, execute_import_rows, get_cached_preview
 
     parsed_uid = _uuid.UUID(user_id)
     cached = get_cached_preview(parsed_uid, preview_id)
     if not cached:
-        return {"status": "expired", "error": "Import preview expired; please re-run preview"}
+        return {"status": "expired", "owner_id": str(user_id), "error": "Import preview expired; please re-run preview"}
 
     rows = cached.get("rows") or []
     source = cached.get("source") or "goodreads_csv"
@@ -1191,6 +1191,7 @@ def import_external_collection_task(
             self.update_state(
                 state="PROGRESS",
                 meta={
+                    "owner_id": str(user_id),
                     "processed": processed,
                     "total": total,
                     "percentage": round((processed / total) * 100, 1) if total > 0 else 100.0,
@@ -1199,13 +1200,16 @@ def import_external_collection_task(
         except (ValueError, AttributeError):
             pass
 
-    summary = execute_import_rows(
-        parsed_uid,
-        source,
-        rows,
-        skip_owned=skip_owned,
-        import_to_read_as_wishlist=import_to_read_as_wishlist,
-        visibility=visibility,
-        progress_cb=_on_progress,
-    )
-    return {"status": "completed", **summary}
+    try:
+        summary = execute_import_rows(
+            parsed_uid,
+            source,
+            rows,
+            skip_owned=skip_owned,
+            import_to_read_as_wishlist=import_to_read_as_wishlist,
+            visibility=visibility,
+            progress_cb=_on_progress,
+        )
+    finally:
+        cleanup_import_preview(parsed_uid, preview_id)
+    return {"status": "completed", "owner_id": str(user_id), **summary}

@@ -21,9 +21,11 @@ from flask import Response, g, jsonify, request
 from app.api.core import api_bp
 from app.api.decorators import require_auth, require_permission
 from app.api.federation_guard import reject_if_federation_head_item_write
+from app.core.cache import cache
 from app.core.celery_app import celery
 from app.core.import_service import (
     MAX_IMPORT_BYTES,
+    ExternalImportUpstreamError,
     fetch_discogs_user_collection,
     get_cached_preview,
     parse_discogs_csv,
@@ -83,6 +85,8 @@ def preview_external_import() -> tuple[Response, int]:
             rows = fetch_discogs_user_collection(discogs_username, token=discogs_token)
         else:
             return jsonify({"success": False, "data": None, "error": f"Unsupported import source: {source}", "code": 400}), 400
+    except ExternalImportUpstreamError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": exc.status_code}), exc.status_code
     except ValueError as exc:
         status_code = 413 if "10 MB" in str(exc) else 400
         return jsonify({"success": False, "data": None, "error": str(exc), "code": status_code}), status_code
@@ -128,6 +132,7 @@ def commit_external_import() -> tuple[Response, int]:
             import_to_read_as_wishlist=import_to_read_as_wishlist,
         )
         task_id = str(task.id)
+        cache.set(f"import:task_owner:{task_id}", str(g.user_id), timeout=86400)
     except RuntimeError as exc:
         return (
             jsonify({"success": False, "data": None, "error": f"Task queue unavailable: {exc}", "code": 503}),
@@ -156,21 +161,29 @@ def get_import_task_status(task_id: str) -> tuple[Response, int]:
     async_res = AsyncResult(task_id, app=celery)
     state = async_res.state
     info = async_res.info if isinstance(async_res.info, dict) else {}
+    result_dict = async_res.result if isinstance(async_res.result, dict) else {}
 
-    if state == "SUCCESS" and isinstance(async_res.result, dict):
-        result_error = async_res.result.get("error")
-        if async_res.result.get("status") == "expired" or result_error:
+    expected_owner = cache.get(f"import:task_owner:{task_id}")
+    meta_owner = info.get("owner_id") or result_dict.get("owner_id")
+    owner_str = str(expected_owner or meta_owner or "").strip()
+    if not owner_str or owner_str != str(g.user_id):
+        return jsonify({"success": False, "data": None, "error": "Import task not found", "code": 404}), 404
+
+    if state == "SUCCESS" and result_dict:
+        clean_result = {k: v for k, v in result_dict.items() if k != "owner_id"}
+        result_error = clean_result.get("error")
+        if clean_result.get("status") == "expired" or result_error:
             return (
                 jsonify(
                     {
                         "success": False,
-                        "data": {"task_id": task_id, "state": state, **async_res.result},
+                        "data": {"task_id": task_id, "state": state, **clean_result},
                         "error": result_error or "Import task failed",
                     }
                 ),
                 200,
             )
-        return jsonify({"success": True, "data": {"task_id": task_id, "state": state, **async_res.result}, "error": None}), 200
+        return jsonify({"success": True, "data": {"task_id": task_id, "state": state, **clean_result}, "error": None}), 200
     if state == "FAILURE":
         return jsonify({"success": False, "data": {"task_id": task_id, "state": state}, "error": str(async_res.info)}), 200
 
