@@ -46,7 +46,9 @@ target_metadata = target_db.metadata
 
 
 def get_url():
-    return current_app.config["SQLALCHEMY_DATABASE_URI"].replace("%", "%%")
+    from app.db.env import normalize_sqlalchemy_database_url
+
+    return normalize_sqlalchemy_database_url(current_app.config["SQLALCHEMY_DATABASE_URI"]).replace("%", "%%")
 
 
 def include_object(object, name, type_, reflected, compare_to):

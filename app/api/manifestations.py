@@ -1812,6 +1812,10 @@ def trigger_manifestation_semantic_relink(manifestation_id: int) -> tuple[Respon
     inside instead of the outside. `write:metadata` matches the duplicate-review
     endpoints, which mutate the same catalog.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manif = db.session.get(Manifestation, manifestation_id)
     if not manif:
         return jsonify({"success": False, "data": None, "error": "Manifestation not found"}), 404
@@ -1868,6 +1872,10 @@ def update_manifestation_semantic_link(manifestation_id: int, link_id: int) -> t
 
     Requires `write:metadata`. Payload must specify `status: 'accepted' | 'rejected'`.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.db.core import EntityAuditLog, SemanticLink
 
     manif = db.session.get(Manifestation, manifestation_id)
@@ -1921,6 +1929,10 @@ def delete_manifestation_semantic_link(manifestation_id: int, link_id: int) -> t
     who can reach it can remove links the reconciler established from any
     manifestation, not only their own.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.db.core import EntityAuditLog, SemanticLink
 
     manif = db.session.get(Manifestation, manifestation_id)

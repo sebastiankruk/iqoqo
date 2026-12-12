@@ -225,7 +225,7 @@ describe("SemanticLinks Component", () => {
     const deleteButtons = screen.getAllByRole("button", { name: "Remove link" });
     expect(deleteButtons.length).toBe(2);
     fireEvent.click(deleteButtons[0]);
-    expect(mockDeleteMutate).toHaveBeenCalledWith(101, expect.any(Object));
+    expect(mockDeleteByIdMutate).toHaveBeenCalledWith(101, expect.any(Object));
   });
 
   it("renders compact borderless layout when compact=true", () => {
@@ -284,7 +284,7 @@ describe("SemanticLinks Component", () => {
 
     const deleteButtons = screen.getAllByRole("button", { name: "Remove link" });
     fireEvent.click(deleteButtons[0]);
-    expect(mockDeleteMutate).toHaveBeenCalledWith(201, expect.any(Object));
+    expect(mockDeleteByIdMutate).toHaveBeenCalledWith(201, expect.any(Object));
   });
 
   it("hides Add Link button when canEdit is false and submits formal or custom_url links when canEdit is true", async () => {
@@ -412,7 +412,7 @@ describe("SemanticLinks Component", () => {
 
     // Delete error & success callbacks execute cleanly
     fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
-    const deleteOpts = mockDeleteMutate.mock.calls[0][1];
+    const deleteOpts = mockDeleteByIdMutate.mock.calls[0][1];
     deleteOpts.onError();
     deleteOpts.onSuccess();
 

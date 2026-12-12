@@ -11,6 +11,7 @@
     "publicProfile": "Public Profile",
     "profileSettings": "Profile Settings",
     "manageCollections": "Manage Collections",
+    "importCollection": "Import Collection",
     "helpDocs": "Help & Guides",
     "helpAndFeedback": "Requests",
     "adminConfiguration": "Admin Configuration",
@@ -24,7 +25,60 @@
     "themeSubmenu": "Theme",
     "themeLight": "Light",
     "themeDark": "Dark",
-    "themeSystem": "System"
+    "themeSystem": "System",
+    "barcodeScan": "Barcode scan",
+    "barcodeManualPlaceholder": "Or type ISBN / barcode...",
+    "barcodeCameraUnavailable": "Camera unavailable — enter barcode below.",
+    "barcodeMultipleCopies": "Multiple copies found in your library:",
+    "barcodeViewAllCopies": "View all matching copies",
+    "barcodeNotFound": "No matching item found in your library.",
+    "barcodeAddOnScan": "Scan & add to library"
+  },
+  "Import": {
+    "title": "Import Collection",
+    "subtitle": "Import your owned books from Goodreads or vinyl and CD pressings from Discogs.",
+    "federationHeadNotice": "Federation Hub is read-only; physical item imports are disabled.",
+    "step1Title": "1. Select source and file",
+    "step1Description": "Upload a Goodreads or Discogs CSV export (up to 10 MB / 5,000 rows) or sync via Discogs username.",
+    "sources": {
+      "goodreads_csv": "Goodreads CSV",
+      "discogs_csv": "Discogs CSV",
+      "discogs_api": "Discogs API"
+    },
+    "discogsUsername": "Discogs username",
+    "discogsToken": "Personal access token (optional)",
+    "csvFileLabel": "CSV export file",
+    "skipOwned": "Skip items I already own",
+    "importToReadAsWishlist": "Import 'to-read' shelf as Wishlist",
+    "visibilityLabel": "Visibility:",
+    "visibility": {
+      "private": "Private",
+      "friends_only": "Friends only",
+      "public": "Public"
+    },
+    "previewButton": "Preview Import",
+    "fileRequired": "Please select a CSV file first.",
+    "previewFailed": "Failed to preview import.",
+    "commitFailed": "Failed to start import task.",
+    "step2Title": "2. Review dry-run summary",
+    "step2Description": "Verify how rows map to your library before committing.",
+    "counts": {
+      "total": "Total rows",
+      "matched": "Matched catalog",
+      "new": "New records",
+      "owned": "Already owned",
+      "unresolvable": "Unresolvable"
+    },
+    "table": {
+      "title": "Title",
+      "identifier": "Identifier",
+      "status": "Status"
+    },
+    "backButton": "Back",
+    "commitButton": "Start Import",
+    "step3Title": "Import progress",
+    "completedSummary": "Imported {items} items, {wishlist} wishlist entries (skipped {skipped} owned).",
+    "viewCollection": "View Collection"
   },
   "Dashboard": {
     "welcomeBack": "Welcome back, {name}",
@@ -594,7 +648,12 @@
       "wrongItemEnterManually": "Wrong item? Enter Manually",
       "addedToShelf": "\"{title}\" added to your library!",
       "addedToWishlist": "\"{title}\" added to your Wishlist!",
-      "addedToCatalog": "\"{title}\" added to Catalog!"
+      "addedToCatalog": "\"{title}\" added to Catalog!",
+      "duplicateManifestationWarning": "You already own this exact edition.",
+      "duplicateWorkWarning": "You already own another edition of this work.",
+      "openExistingItem": "Open existing item",
+      "addAnotherCopy": "Add another copy",
+      "skipDuplicate": "Skip"
     },
     "cameraCapture": {
       "snapCover": "Snap Cover",
@@ -675,7 +734,10 @@
       "recentScans": "Recent scans ({count})",
       "clearQueue": "Clear queue",
       "itemAddedToast": "Added \"{title}\" to collection",
-      "duplicateCooldown": "Barcode scanned recently, cooldown active"
+      "duplicateCooldown": "Barcode scanned recently, cooldown active",
+      "duplicateFoundTitle": "Duplicate copy detected",
+      "openExisting": "Open existing",
+      "addCopyAnyway": "Add copy anyway"
     },
     "unifiedLookup": {
       "placeholder": "Quick search title, code or barcode...",

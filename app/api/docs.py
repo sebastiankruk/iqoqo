@@ -900,6 +900,111 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 }
                             },
                         }
+                elif openapi_path in ("/api/items/by-barcode/{barcode}", "/api/v1/items/by-barcode/{barcode}") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Resolved barcode match for caller-owned Item(s) or catalog Manifestation.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {"type": "boolean"},
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "found": {"type": "boolean"},
+                                                "barcode": {"type": "string"},
+                                                "item_id": {"type": ["integer", "null"]},
+                                                "manifestation_id": {"type": ["integer", "null"]},
+                                                "route": {"type": ["string", "null"]},
+                                                "owned_count": {"type": "integer"},
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {"type": "integer"},
+                                                            "manifestation_id": {"type": "integer"},
+                                                            "title": {"type": ["string", "null"]},
+                                                            "physical_location": {"type": ["string", "null"]},
+                                                            "status": {"type": ["string", "null"]},
+                                                            "local_barcode": {"type": ["string", "null"]},
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                        "error": {"type": ["string", "null"]},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid barcode.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/imports/preview", "/api/v1/imports/preview") and method == "post":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Non-mutating import preview classification.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid CSV or import parameters.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                    operation["responses"]["502"] = {
+                        "description": "Upstream external import provider returned an invalid response.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                    operation["responses"]["503"] = {
+                        "description": "Upstream external import provider timed out or rate-limited the request.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/imports/commit", "/api/v1/imports/commit") and method == "post":
+                    operation.setdefault("responses", {})["202"] = {
+                        "description": "Async collection import task queued.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["403"] = {
+                        "description": "Rejected in FEDERATION_HEAD_MODE or missing write:item permission.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/imports/tasks/{task_id}", "/api/v1/imports/tasks/{task_id}") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Async collection import task progress.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["404"] = {
+                        "description": "Import task not found or owned by another user.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/admin/metadata-lake", "/api/v1/admin/metadata-lake") and method == "get":
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "SQL-paginated list of Metadata Lake snapshots.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["403"] = {
+                        "description": "Missing write:metadata permission.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif (
+                    openapi_path in ("/api/admin/metadata-lake/{snapshot_id}/replay", "/api/v1/admin/metadata-lake/{snapshot_id}/replay")
+                    and method == "post"
+                ):
+                    operation.setdefault("responses", {})["200"] = {
+                        "description": "Zero-egress snapshot normalization replay summary.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                    operation["responses"]["404"] = {
+                        "description": "Snapshot not found.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                elif openapi_path in ("/api/scan", "/api/v1/scan") and method == "post":
+                    operation.setdefault("responses", {})["409"] = {
+                        "description": "Caller already owns a matching Item; resend with confirm_duplicate=true to add another copy.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                 elif openapi_path == "/api/items/{item_id}/reading-sessions" and method == "post":
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {
@@ -1189,11 +1294,12 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                         "properties": {
                                             "manifestation_ids": {
                                                 "type": "array",
+                                                "maxItems": 5000,
                                                 "items": {"type": "integer", "minimum": 1},
                                             },
                                             "unlinked_only": {"type": "boolean", "default": True},
-                                            "throttle_delay": {"type": "number", "minimum": 0.0, "default": 0.5},
-                                            "chunk_size": {"type": "integer", "minimum": 1, "default": 10},
+                                            "throttle_delay": {"type": "number", "minimum": 0.0, "maximum": 10.0, "default": 0.5},
+                                            "chunk_size": {"type": "integer", "minimum": 1, "maximum": 500, "default": 10},
                                         },
                                     }
                                 }
@@ -1203,8 +1309,16 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "description": "Batch LOD reconciliation task queued.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
                     }
+                    operation["responses"]["400"] = {
+                        "description": "Invalid batch LOD reconciliation parameters.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
                     operation["responses"]["409"] = {
                         "description": "Another non-stale batch LOD reconciliation task is currently active.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
+                    }
+                    operation["responses"]["503"] = {
+                        "description": "Task queue unavailable; batch LOD reconciliation could not be scheduled.",
                         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}},
                     }
                 elif (

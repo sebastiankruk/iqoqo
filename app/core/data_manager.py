@@ -94,6 +94,19 @@ def normalize_facet_cache_key(params: dict[str, Any], owner_id: uuid.UUID | None
     return f"{FACETS_CACHE_PREFIX}:{owner_part}:{payload}"
 
 
+def _invalidate_redis_facets(backend: Any, prefixes: tuple[str, ...]) -> None:
+    """Sweep matching faceted-stats keys in Redis/Valkey backends."""
+    client = getattr(backend, "_write_client", None) or getattr(backend, "_client", None)
+    if client is None or not hasattr(client, "scan_iter"):
+        return
+    key_prefix = getattr(backend, "key_prefix", "") or ""
+    for prefix in prefixes:
+        pattern = f"{key_prefix}{prefix}*"
+        batch = list(client.scan_iter(match=pattern, count=200))
+        if batch:
+            client.delete(*batch)
+
+
 def invalidate_facets_cache(owner_id: uuid.UUID | str | None = None) -> None:
     """Invalidate cached faceted statistics.
 
@@ -107,18 +120,22 @@ def invalidate_facets_cache(owner_id: uuid.UUID | str | None = None) -> None:
     """
     from app.core.cache import cache
 
+    prefixes: list[str] = [f"{FACETS_CACHE_PREFIX}:global:"]
+    if owner_id is not None:
+        prefixes.insert(0, f"{FACETS_CACHE_PREFIX}:{owner_id}:")
+
     try:
-        if owner_id is not None:
-            owner_part = str(owner_id)
-            # User-scoped entries.
-            for key in list(cache.cache._cache.keys()):  # noqa: SLF001  # best-effort prefix sweep
-                if isinstance(key, str) and key.startswith(f"{FACETS_CACHE_PREFIX}:{owner_part}:"):
+        backend = getattr(cache, "cache", None)
+        if backend is None:
+            return
+        local_store = getattr(backend, "_cache", None)
+        if isinstance(local_store, dict):
+            for key in list(local_store.keys()):
+                if isinstance(key, str) and any(key.startswith(pfx) for pfx in prefixes):
                     cache.delete(key)
-        # Global/unscoped entries can never be attributed to a specific user.
-        for key in list(cache.cache._cache.keys()):  # noqa: SLF001  # best-effort prefix sweep
-            if isinstance(key, str) and key.startswith(f"{FACETS_CACHE_PREFIX}:global:"):
-                cache.delete(key)
-    except (AttributeError, TypeError, RuntimeError):
+        else:
+            _invalidate_redis_facets(backend, tuple(prefixes))
+    except (AttributeError, TypeError, RuntimeError, OSError):
         # Redis unavailable or a backend without key introspection: the TTL
         # remains the correctness backstop.
         return

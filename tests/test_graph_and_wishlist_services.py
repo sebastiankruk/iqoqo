@@ -376,3 +376,40 @@ def test_build_neighborhood_depth6_container_consent_and_edge_truncation(app) ->
         assert len(graph["edges"]) <= 3
         assert graph["meta"]["truncated"] is True
         assert graph["meta"]["truncated_reason"] == "edge_cap"
+
+
+def test_build_library_graph_mixed_tiers_omits_unanchored_lod_nodes(app) -> None:
+    """Mixed ?mode=library graph omits floating SemanticLink nodes not attached to present catalog nodes."""
+    from app.db.core import SemanticLink
+
+    with app.app_context():
+        work = Work(title="Connected Graph Work", meta={})
+        orphan_work = Work(title="Unfetched High-ID Work", meta={})
+        db.session.add_all([work, orphan_work])
+        db.session.flush()
+
+        connected_link = SemanticLink(
+            entity_type="work",
+            entity_id=work.id,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q1001",
+            status="accepted",
+        )
+        floating_link = SemanticLink(
+            entity_type="work",
+            entity_id=999999,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q999999",
+            status="accepted",
+        )
+        db.session.add_all([connected_link, floating_link])
+        db.session.commit()
+
+        mixed = GraphService.build_library_graph(entity_types={"work", "lod"}, max_nodes=20)
+        mixed_uris = {n.get("external_uri") for n in mixed["nodes"] if n.get("entity_type") == "lod"}
+        assert connected_link.external_uri in mixed_uris
+        assert floating_link.external_uri not in mixed_uris
+
+        lod_only = GraphService.build_library_graph(entity_types={"lod"}, max_nodes=20)
+        lod_only_uris = {n.get("external_uri") for n in lod_only["nodes"] if n.get("entity_type") == "lod"}
+        assert floating_link.external_uri in lod_only_uris

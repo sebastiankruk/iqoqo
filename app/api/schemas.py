@@ -379,6 +379,7 @@ class ScanBarcodeSchema(BaseModel):
     visibility: str | None = None
     is_hidden: bool | None = None
     is_public: bool | None = None
+    confirm_duplicate: bool = False
 
     @field_validator("policy")
     @classmethod

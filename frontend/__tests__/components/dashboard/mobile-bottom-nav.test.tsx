@@ -13,13 +13,23 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
-import { render, fireEvent, screen } from "@testing-library/react";
+import { render, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi, type Mock, beforeEach } from "vitest";
 import { Navbar } from "@/components/dashboard/navbar";
 import { useProfile, useAppConfig } from "@/lib/api/hooks";
 import { useMyEscalations } from "@/lib/api/escalations";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import { apiClient } from "@/lib/api/client";
+import { findOfflineDuplicate } from "@/lib/capacitor/offline-cache";
+
+vi.mock("@/lib/api/client", () => ({
+  apiClient: { get: vi.fn() },
+}));
+
+vi.mock("@/lib/capacitor/offline-cache", () => ({
+  findOfflineDuplicate: vi.fn(async () => null),
+}));
 
 vi.mock("@/components/collection/manage-collections-modal", () => ({
   ManageCollectionsModal: () => null,
@@ -208,5 +218,98 @@ describe("Mobile Bottom Navigation (C95)", () => {
     const html = renderToStaticMarkup(<Navbar />);
     expect(html).toContain('href="/login"');
     expect(html).not.toContain('href="/profile"');
+  });
+
+  it("opens barcode jump modal from thumb search and routes to owned item, multi-copy picker, offline fallback, and scan handoff", async () => {
+    const pushMock = vi.fn();
+    vi.mocked(useRouter).mockReturnValue({ push: pushMock, refresh: vi.fn() } as any);
+
+    render(<Navbar />);
+    const bottomNav = document.querySelector(".fixed.bottom-0");
+    const searchLink = bottomNav?.querySelector('a[href="/collection?focus=search"]');
+    fireEvent.click(searchLink!);
+
+    const scanBtn = screen.getByTestId("thumb-barcode-scan-button");
+    fireEvent.click(scanBtn);
+    expect(screen.getByTestId("thumb-barcode-modal")).toBeInTheDocument();
+
+    // 1. Single owned item jumps directly to /item/42
+    vi.mocked(apiClient.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          found: true,
+          barcode: "9780441172719",
+          item_id: 42,
+          manifestation_id: 10,
+          route: "/item/42",
+          owned_count: 1,
+          items: [{ id: 42, manifestation_id: 10, title: "Dune" }],
+        },
+      },
+    } as any);
+
+    const manualInput = screen.getByTestId("thumb-barcode-manual-input");
+    fireEvent.change(manualInput, { target: { value: "9780441172719" } });
+    fireEvent.submit(manualInput.closest("form")!);
+
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/item/42");
+    });
+
+    // 2. Offline fallback via findOfflineDuplicate
+    fireEvent.click(searchLink!);
+    fireEvent.click(screen.getByTestId("thumb-barcode-scan-button"));
+    vi.mocked(apiClient.get).mockRejectedValueOnce(new Error("Network Error"));
+    vi.mocked(findOfflineDuplicate).mockResolvedValueOnce({
+      matchType: "collection",
+      item: { id: 77 } as any,
+    });
+
+    const input2 = screen.getByTestId("thumb-barcode-manual-input");
+    fireEvent.change(input2, { target: { value: "9780441172719" } });
+    fireEvent.submit(input2.closest("form")!);
+
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith("/item/77");
+    });
+  });
+
+  it("hides /scan creation CTA in barcode miss state when FEDERATION_HEAD_MODE is active", async () => {
+    (useAppConfig as Mock).mockReturnValue({
+      data: { maintenance_mode: false, federation_head_mode: true },
+      isLoading: false,
+    });
+
+    render(<Navbar />);
+    const bottomNav = document.querySelector(".fixed.bottom-0");
+    const searchLink = bottomNav?.querySelector('a[href="/collection?focus=search"]');
+    expect(searchLink).not.toBeNull();
+    fireEvent.click(searchLink as Element);
+    fireEvent.click(screen.getByTestId("thumb-barcode-scan-button"));
+
+    vi.mocked(apiClient.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          found: false,
+          barcode: "9999999999999",
+          item_id: null,
+          manifestation_id: null,
+          route: null,
+          owned_count: 0,
+          items: [],
+        },
+      },
+    } as any);
+
+    const manualInput = screen.getByTestId("thumb-barcode-manual-input");
+    fireEvent.change(manualInput, { target: { value: "9999999999999" } });
+    fireEvent.submit(manualInput.closest("form")!);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("thumb-barcode-not-found")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("barcodeAddOnScan")).toBeNull();
   });
 });

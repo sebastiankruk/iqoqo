@@ -402,4 +402,32 @@ describe("Navbar", () => {
     const helpLink = screen.getByText("Help & Feedback").closest("a");
     expect(helpLink).toHaveAttribute("href", "/feedback");
   });
+
+  // ── 7. C187: No redundant top-bar Profile pill & expanded search width ──
+  it("omits redundant top-bar Profile pill while keeping Avatar menu and mobile bottom bar Profile links", async () => {
+    const user = userEvent.setup();
+    (useProfile as Mock).mockReturnValue({
+      data: { email: "user@example.com", display_name: "User", roles: ["user"] },
+      isLoading: false,
+    });
+
+    const { container } = render(<Navbar />);
+    const topNav = container.querySelector("nav");
+    expect(topNav).not.toBeNull();
+    const topBarProfileLinks = Array.from(topNav!.querySelectorAll('a[href="/profile"]'));
+    expect(topBarProfileLinks).toHaveLength(0);
+
+    // Search form has expanded responsive width classes
+    const searchForm = topNav!.querySelector("form");
+    expect(searchForm).not.toBeNull();
+    expect(searchForm!.className).toContain("min-w-0");
+    expect(searchForm!.className).toContain("sm:max-w-xl");
+    expect(searchForm!.className).toContain("lg:max-w-2xl");
+
+    // Avatar dropdown still contains Profile
+    await user.click(screen.getByLabelText("User menu"));
+    const menu = await screen.findByRole("menu");
+    const menuProfileLink = within(menu).getByText("Profile").closest("a");
+    expect(menuProfileLink).toHaveAttribute("href", "/profile");
+  });
 });

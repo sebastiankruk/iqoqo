@@ -1,402 +1,251 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
- Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
+  Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
 
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU Affero General Public License as published
- by the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
 
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU Affero General Public License for more details.
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
 
- You should have received a copy of the GNU Affero General Public License
- along with this program.  If not, see <https://www.gnu.org/licenses/>
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1050" width="1600" height="1050" role="img" aria-labelledby="bp1-title bp1-desc">
-  <title id="bp1-title">Blueprint 1 — High-Level System &amp; Container Topology (iqoqo v1.3.0)</title>
-  <desc id="bp1-desc">C4 container and infrastructure topology showing Zones Z1 through Z7, nodes N1 through N10, Valkey heartbeats, and native S3Service backups.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1100" width="1600" height="1100">
   <defs>
-    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#efeae1" stroke-width="1"/>
+    <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
     </pattern>
-    <filter id="shadow" x="-2%" y="-2%" width="104%" height="106%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1e293b" flood-opacity="0.06"/>
-    </filter>
-    <marker id="arr-navy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1e293b"/>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
     </marker>
-    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
     </marker>
-    <marker id="arr-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
     </marker>
-    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b91c1c"/>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
     </marker>
-    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f766e"/>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
     </marker>
+    <style>
+      .title { font: 700 22px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #0F172A; }
+      .subtitle { font: 500 13px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #475569; }
+      .badge { font: 700 11px 'JetBrains Mono', 'Fira Code', monospace; fill: #1E40AF; }
+      .zone-title { font: 700 12px 'JetBrains Mono', 'Fira Code', monospace; letter-spacing: 0.05em; }
+      .card-title { font: 700 13px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #0F172A; }
+      .card-sub { font: 600 11px 'JetBrains Mono', 'Fira Code', monospace; fill: #334155; }
+      .body-txt { font: 400 11px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #334155; }
+      .mono-txt { font: 500 10.5px 'JetBrains Mono', 'Fira Code', monospace; fill: #1E293B; }
+      .pill-txt { font: 700 10px 'JetBrains Mono', 'Fira Code', monospace; }
+    </style>
   </defs>
-  <style>
-    .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-    .title-main { font-size: 20px; font-weight: 700; fill: #1e293b; }
-    .subtitle { font-size: 12.5px; fill: #64748b; }
-    .zone-title { font-size: 13.5px; font-weight: 700; fill: #1e293b; }
-    .zone-sub { font-size: 10.5px; fill: #64748b; }
-    .card-title { font-size: 13px; font-weight: 700; fill: #0f172a; }
-    .card-tech { font-size: 10.5px; font-weight: 600; fill: #475569; }
-    .card-body { font-size: 10.5px; fill: #334155; }
-    .badge-text { font-size: 10px; font-weight: 700; fill: #ffffff; letter-spacing: 0.4px; }
-    .pill-text { font-size: 9.5px; font-weight: 600; fill: #334155; }
-    .edge-label { font-size: 9.5px; font-weight: 600; fill: #334155; }
-  </style>
-
-  <!-- Canvas Background -->
-  <rect width="1600" height="1050" fill="#fbf9f5"/>
-  <rect width="1600" height="1050" fill="url(#grid)"/>
+  <rect width="1600" height="1100" fill="#F8FAFC"/>
+  <rect width="1600" height="1100" fill="url(#dotGrid)"/>
 
   <!-- Header -->
-  <text x="36" y="42" class="font-sans title-main">Blueprint 1 — High-Level System &amp; Container Topology</text>
-  <text x="36" y="62" class="font-sans subtitle">C4 Container &amp; Infrastructure Topology • Trust Boundaries Z1–Z7 • Nodes N1–N10 • Loopback Host Bindings &amp; Isolated Execution</text>
-  <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
-  <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
-  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.0</text>
+  <rect x="24" y="20" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="44" y="50" class="title">iqoqo v1.3.1 — System &amp; Container Topology</text>
+  <text x="44" y="72" class="subtitle">Blueprint 1 of 12 • Docker Bridge Network (iqoqo_default), Operator CLI Entrypoint (C186), Shared Valkey RedisCache, &amp; Trust Boundaries</text>
+  <rect x="1374" y="34" width="182" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="1465" y="54" text-anchor="middle" class="badge">iqoqo v1.3.1 • C4 TOPO</text>
 
-  <!-- Z1: CLIENTS -->
-  <rect x="36" y="84" width="328" height="156" rx="12" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="48" y="94" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="64" y="107" text-anchor="middle" class="font-sans badge-text">Z1</text>
-  <text x="88" y="107" class="font-sans zone-title">Clients</text>
-  <text x="142" y="107" class="font-sans zone-sub">Untrusted Internet / Devices</text>
+  <!-- Z1: CLIENTS & OPERATOR ENTRYPOINT -->
+  <rect x="24" y="108" width="275" height="630" rx="12" fill="#F1F5F9" stroke="#64748B" stroke-width="1.8"/>
+  <text x="40" y="132" class="zone-title" fill="#1E293B">Z1: CLIENTS &amp; OPERATOR CLI</text>
 
-  <rect x="48" y="124" width="146" height="46" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="58" y="143" class="font-sans card-title" font-size="11.5">Browser SPA / SSR</text>
-  <text x="58" y="159" class="font-sans card-body" font-size="10">Desktop &amp; Mobile Web</text>
+  <rect x="40" y="148" width="243" height="92" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.4"/>
+  <text x="52" y="168" class="card-title">Browser SPA &amp; Mobile Web</text>
+  <text x="52" y="186" class="body-txt">Desktop &amp; mobile responsive UI,</text>
+  <text x="52" y="201" class="body-txt">C174 thumb-search barcode jump,</text>
+  <text x="52" y="216" class="body-txt">C187 clean Navbar, /graph, /import</text>
 
-  <rect x="204" y="124" width="148" height="46" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="214" y="143" class="font-sans card-title" font-size="11.5">Capacitor 7 Mobile</text>
-  <text x="214" y="159" class="font-sans card-body" font-size="10">Android &amp; iOS WebView</text>
+  <rect x="40" y="252" width="243" height="84" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.4"/>
+  <text x="52" y="272" class="card-title">Capacitor 7 Native Apps</text>
+  <text x="52" y="290" class="body-txt">iOS &amp; Android static export shell,</text>
+  <text x="52" y="305" class="body-txt">Multi-server registry, Keychain,</text>
+  <text x="52" y="320" class="body-txt">native camera/torch/haptics</text>
 
-  <rect x="48" y="180" width="146" height="46" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="58" y="199" class="font-sans card-title" font-size="11.5">ActivityPub Peers</text>
-  <text x="58" y="215" class="font-sans card-body" font-size="10">Federated S2S Instances</text>
+  <rect x="40" y="348" width="243" height="84" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.4"/>
+  <text x="52" y="368" class="card-title">ActivityPub &amp; AI Crawlers</text>
+  <text x="52" y="386" class="body-txt">S2S federated nodes (HTTP Sigs),</text>
+  <text x="52" y="401" class="body-txt">RDF/JSON-LD/TTL/RSS agents</text>
+  <text x="52" y="416" class="body-txt">(/.well-known/*, /share/*)</text>
 
-  <rect x="204" y="180" width="148" height="46" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="214" y="199" class="font-sans card-title" font-size="11.5">AI Agents &amp; Crawlers</text>
-  <text x="214" y="215" class="font-sans card-body" font-size="10">JSON-LD / RDF / Sitemap</text>
+  <!-- Operator Entrypoint Card (C186) -->
+  <rect x="40" y="446" width="243" height="274" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <rect x="52" y="458" width="142" height="18" rx="4" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
+  <text x="123" y="471" text-anchor="middle" class="pill-txt" fill="#1E40AF">UPDATED v1.3.1 • C186</text>
+  <text x="52" y="494" class="card-title">iqoqo-cli Operator Control</text>
+  <text x="52" y="512" class="mono-txt">Zero-dependency stdlib CLI</text>
+  <text x="52" y="528" class="mono-txt">(.pyz zipapp / .whl / pipx)</text>
+  <text x="52" y="548" class="body-txt">• Multi-instance --dir / --project</text>
+  <text x="52" y="564" class="body-txt">  orchestration over Docker</text>
+  <text x="52" y="579" class="body-txt">  Compose prebuilt/base/otel.</text>
+  <text x="52" y="598" class="mono-txt">• init, up, down, status, logs,</text>
+  <text x="52" y="614" class="mono-txt">  upgrade, backup, presync</text>
+  <text x="52" y="634" class="body-txt">• SHA-256 verified install_cli.sh</text>
+  <text x="52" y="650" class="body-txt">  + staged source-free DEPLOY_DIR</text>
+  <text x="52" y="666" class="body-txt">  (0600 .env, deploy/, ontology/).</text>
 
-  <!-- Z2: EDGE & CDN SECURITY -->
-  <rect x="420" y="84" width="276" height="156" rx="12" fill="#fcf3ec" stroke="#e5a97e" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="432" y="94" width="32" height="18" rx="4" fill="#c2410c"/>
-  <text x="448" y="107" text-anchor="middle" class="font-sans badge-text">Z2</text>
-  <text x="472" y="107" class="font-sans zone-title">Edge &amp; CDN Security</text>
+  <!-- Z2 & Z3: EDGE & NGINX DMZ -->
+  <rect x="318" y="108" width="250" height="630" rx="12" fill="#FFFBEB" fill-opacity="0.7" stroke="#D97706" stroke-width="1.8"/>
+  <text x="334" y="132" class="zone-title" fill="#B45309">Z2/Z3: EDGE &amp; NGINX DMZ</text>
 
-  <rect x="432" y="124" width="252" height="102" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow)"/>
-  <text x="444" y="145" class="font-sans card-title">Cloudflare WAF &amp; CDN</text>
-  <rect x="608" y="131" width="66" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="641" y="143" text-anchor="middle" class="font-sans pill-text">Optional Edge</text>
-  <text x="444" y="164" class="font-sans card-tech">TLS Termination • DDoS • WAF Rules</text>
-  <text x="444" y="183" class="font-sans card-body">• AI Crawl Control &amp; Bot Fight Skip rule</text>
-  <text x="444" y="200" class="font-sans card-body">• Protects /share/&lt;token&gt; &amp; /api/public/*</text>
+  <rect x="334" y="148" width="218" height="145" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+  <text x="346" y="168" class="card-title">Z2: Cloudflare WAF &amp; CDN</text>
+  <text x="346" y="186" class="body-txt">• Optional TLS edge (:443)</text>
+  <text x="346" y="202" class="body-txt">• WAF skip rules for Semantic</text>
+  <text x="346" y="217" class="body-txt">  Web &amp; ActivityPub endpoints</text>
+  <text x="346" y="233" class="body-txt">• AI Crawl Control unblocked</text>
+  <text x="346" y="249" class="body-txt">  for /share/* &amp; LOD feeds</text>
 
-  <!-- Z3: DMZ / REVERSE PROXY -->
-  <rect x="764" y="84" width="440" height="156" rx="12" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="776" y="94" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="792" y="107" text-anchor="middle" class="font-sans badge-text">Z3</text>
-  <text x="816" y="107" class="font-sans zone-title">DMZ / Reverse Proxy</text>
-  <text x="965" y="107" class="font-sans zone-sub">iqoqo_default network</text>
+  <path d="M 443 293 L 443 325" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmber)"/>
 
-  <rect x="776" y="124" width="416" height="102" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="788" y="134" width="30" height="18" rx="4" fill="#1e293b"/>
-  <text x="803" y="147" text-anchor="middle" class="font-sans badge-text">N1</text>
-  <text x="826" y="147" class="font-sans card-title">nginx Reverse Proxy</text>
-  <rect x="1088" y="133" width="92" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="1134" y="145" text-anchor="middle" class="font-sans pill-text">:8000 -&gt; :80</text>
-  <text x="788" y="168" class="font-sans card-tech">Custom Nginx + ngx_otel_module.so (deploy/nginx.conf)</text>
-  <text x="788" y="186" class="font-sans card-body">• Serves /covers/ &amp; /gallery/ RO volumes; blocks /metrics (404)</text>
-  <text x="788" y="203" class="font-sans card-body">• Routes /api/*, /.well-known/* -&gt; web; /rum/* -&gt; openobserve; UI -&gt; frontend</text>
+  <rect x="334" y="331" width="218" height="389" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+  <text x="346" y="352" class="card-title">N1: nginx (:8000 -&gt; :80)</text>
+  <text x="346" y="370" class="mono-txt">deploy/nginx.conf</text>
+  <text x="346" y="388" class="body-txt">• Custom ngx_otel_module.so</text>
+  <text x="346" y="403" class="body-txt">  (Layer 6 gRPC -&gt; :4317)</text>
+  <text x="346" y="423" class="body-txt">• Routes UI / &amp; /share/* -&gt; :3000</text>
+  <text x="346" y="441" class="body-txt">• Routes /api/* &amp; /.well-known/*</text>
+  <text x="346" y="456" class="body-txt">  -&gt; :5000 (Flask/Gunicorn)</text>
+  <text x="346" y="476" class="body-txt">• Routes /rum/* -&gt; :5080</text>
+  <text x="346" y="496" class="body-txt">• Serves /covers/ &amp; /gallery/</text>
+  <text x="346" y="511" class="body-txt">  from read-only static volumes</text>
+  <text x="346" y="531" class="body-txt">• Blocks external /metrics (404)</text>
+  <text x="346" y="549" class="body-txt">• Enforces upload body caps &amp;</text>
+  <text x="346" y="564" class="body-txt">  security response headers</text>
+
+  <path d="M 299 280 L 334 280" stroke="#475569" stroke-width="2" marker-end="url(#arrowSlate)"/>
 
   <!-- Z4: APPLICATION CORE -->
-  <rect x="36" y="294" width="1168" height="412" rx="14" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="50" y="306" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="66" y="319" text-anchor="middle" class="font-sans badge-text">Z4</text>
-  <text x="90" y="319" class="font-sans zone-title">Application Core</text>
-  <text x="210" y="319" class="font-sans zone-sub">Non-root UID 10001 / UID 10002 • Loopback Host Bindings (127.0.0.1)</text>
+  <rect x="588" y="108" width="460" height="630" rx="12" fill="#EFF6FF" fill-opacity="0.7" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="606" y="132" class="zone-title" fill="#1D4ED8">Z4: APPLICATION CORE (Docker Bridge iqoqo_default)</text>
 
-  <!-- N2: frontend -->
-  <rect x="50" y="338" width="316" height="148" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="64" y="349" width="30" height="18" rx="4" fill="#1e293b"/>
-  <text x="79" y="362" text-anchor="middle" class="font-sans badge-text">N2</text>
-  <text x="102" y="362" class="font-sans card-title">frontend</text>
-  <rect x="290" y="349" width="64" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="322" y="361" text-anchor="middle" class="font-sans pill-text">:3000</text>
-  <text x="64" y="383" class="font-sans card-tech">Next.js 16.4.6 App Router + React 19.2.8 + TS 5</text>
-  <text x="64" y="402" class="font-sans card-body">• Node runtime proxy.ts auth routing (120s, 60MB)</text>
-  <text x="64" y="420" class="font-sans card-body">• SSR + RSC + /share/&lt;token&gt;/* AI JSON-LD pages</text>
-  <text x="64" y="438" class="font-sans card-body">• /api/auth-exchange HttpOnly cookie BFF</text>
-  <text x="64" y="456" class="font-sans card-body">• Loopback 127.0.0.1:${FRONTEND_PORT:-3000}</text>
+  <!-- N2 frontend -->
+  <rect x="606" y="148" width="424" height="106" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="620" y="168" class="card-title">N2: frontend (127.0.0.1:3000)</text>
+  <text x="620" y="186" class="mono-txt">Next.js 16.4.6 • React 19.2.8 • proxy.ts (Node SSR)</text>
+  <text x="620" y="204" class="body-txt">• BFF /api/auth-exchange (SameSite HttpOnly JWT, Host allowlist)</text>
+  <text x="620" y="220" class="body-txt">• SSR Schema.org JSON-LD + C187 clean Navbar + C174 mobile scan jump</text>
+  <text x="620" y="236" class="body-txt">• Dual target: Docker Node SSR / Capacitor 7 static export</text>
 
-  <!-- N3: web -->
-  <rect x="484" y="338" width="346" height="148" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="498" y="349" width="30" height="18" rx="4" fill="#1e293b"/>
-  <text x="513" y="362" text-anchor="middle" class="font-sans badge-text">N3</text>
-  <text x="536" y="362" class="font-sans card-title">web (Flask REST &amp; Semantic API)</text>
-  <rect x="758" y="349" width="60" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="788" y="361" text-anchor="middle" class="font-sans pill-text">:5000</text>
-  <text x="498" y="383" class="font-sans card-tech">Python 3.14+ • Flask 3.1 • Gunicorn gthread (2x8)</text>
-  <text x="498" y="402" class="font-sans card-body">• SQLAlchemy 2.0 parameterized queries; 2.0 CPU / 2g</text>
-  <text x="498" y="420" class="font-sans card-body">• JWT Bearer, PAT (iqo_*), HTTP Signatures (S2S)</text>
-  <text x="498" y="438" class="font-sans card-body">• Content negotiation (JSON-LD, Turtle, NT, RDF/XML)</text>
-  <text x="498" y="456" class="font-sans card-body">• Loopback 127.0.0.1:${WEB_PORT:-5000}</text>
+  <!-- N3 web -->
+  <rect x="606" y="266" width="424" height="154" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="620" y="286" class="card-title">N3: web (127.0.0.1:5000)</text>
+  <text x="620" y="304" class="mono-txt">Python 3.14+ • Flask 3.1 • SQLAlchemy 2.0 • Gunicorn gthread (2x8)</text>
+  <text x="620" y="322" class="body-txt">• UID 10001 (appuser) • 2.0 CPU / 2G RAM • OpenAPI 3.1 contract</text>
+  <text x="620" y="340" class="body-txt">• Policy Enforcement Point: RBAC, 3-tier visibility, FEDERATION_HEAD_MODE</text>
+  <text x="620" y="358" class="body-txt">• C175 duplicate gate (409), C161 /api/imports/preview, C166 4-tier LOD</text>
+  <text x="620" y="376" class="body-txt">• Shared Valkey RedisCache (AppCache fix across multi-worker Gunicorn)</text>
+  <text x="620" y="394" class="body-txt">• OTel Layer 1/2/3 instrumentation (auth &amp; secrets redacted)</text>
 
-  <!-- N4: worker -->
-  <rect x="872" y="338" width="316" height="148" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="886" y="349" width="30" height="18" rx="4" fill="#c2410c"/>
-  <text x="901" y="362" text-anchor="middle" class="font-sans badge-text">N4</text>
-  <text x="924" y="362" class="font-sans card-title">worker (Celery + Beat)</text>
-  <rect x="1096" y="349" width="80" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="1136" y="361" text-anchor="middle" class="font-sans pill-text">threads x4</text>
-  <text x="886" y="383" class="font-sans card-tech">Queues: celery, federation (C166, C172)</text>
-  <text x="886" y="402" class="font-sans card-body">• 7-tier covers, 3-tier Vision/OCR, FTS reindex</text>
-  <text x="886" y="420" class="font-sans card-body">• Context-aware LOD + Valkey task heartbeats</text>
-  <text x="886" y="438" class="font-sans card-body">• Cross-media linking &amp; ActivityPub outbox</text>
-  <text x="886" y="456" class="font-sans card-body">• Native boto3 S3Service / rclone backups</text>
+  <!-- N4 worker -->
+  <rect x="606" y="432" width="424" height="162" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="620" y="452" class="card-title">N4: worker (Internal Celery • --pool=threads, c=4)</text>
+  <text x="620" y="470" class="mono-txt">Queues: celery, federation • Shares Valkey RedisCache w/ Gunicorn</text>
+  <text x="620" y="488" class="body-txt">• C161 import_external_collection_task (Goodreads/Discogs snapshots)</text>
+  <text x="620" y="506" class="body-txt">• C166/C172 context-aware LOD reconciliation + lod:active_task_meta:*</text>
+  <text x="620" y="522" class="body-txt">  Valkey heartbeats &amp; stale task recovery</text>
+  <text x="620" y="540" class="body-txt">• Covers (T1–T7), 3-tier Vision/OCR, cross-media linking, tsvector FTS</text>
+  <text x="620" y="558" class="body-txt">• ActivityPub S2S outbox delivery &amp; native boto3 S3Service backups</text>
 
-  <!-- N6: migration -->
-  <rect x="50" y="538" width="316" height="148" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <rect x="64" y="549" width="30" height="18" rx="4" fill="#475569"/>
-  <text x="79" y="562" text-anchor="middle" class="font-sans badge-text">N6</text>
-  <text x="102" y="562" class="font-sans card-title">migration (One-Shot Init)</text>
-  <rect x="248" y="549" width="106" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="301" y="561" text-anchor="middle" class="font-sans pill-text">init-complete</text>
-  <text x="64" y="583" class="font-sans card-tech">fix_alembic.py -&gt; flask db upgrade</text>
-  <text x="64" y="602" class="font-sans card-body">• sync_db_permissions.py -&gt; init_auth.py</text>
-  <text x="64" y="620" class="font-sans card-body">• Linear single-head Alembic DAG</text>
-  <text x="64" y="638" class="font-sans card-body">• Must exit 0 before web/worker start</text>
+  <!-- N5 sparql-runner & N6 migration -->
+  <rect x="606" y="606" width="236" height="114" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+  <text x="620" y="626" class="card-title">N5: sparql-runner (:5050)</text>
+  <text x="620" y="644" class="mono-txt">Internal-only • RDFLib sandbox</text>
+  <text x="620" y="660" class="body-txt">• 1.0 CPU / 512MB RAM / 64 PIDs</text>
+  <text x="620" y="676" class="body-txt">• HMAC-SHA256 signed requests</text>
+  <text x="620" y="692" class="body-txt">• RLIMIT_AS 2GB, 15s timeout</text>
 
-  <!-- N5: sparql-runner -->
-  <rect x="484" y="538" width="476" height="148" rx="8" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="4 3" filter="url(#shadow)"/>
-  <rect x="498" y="549" width="30" height="18" rx="4" fill="#b91c1c"/>
-  <text x="513" y="562" text-anchor="middle" class="font-sans badge-text">N5</text>
-  <text x="536" y="562" class="font-sans card-title">sparql-runner (Sandboxed)</text>
-  <rect x="720" y="549" width="152" height="18" rx="4" fill="#fee2e2" stroke="#fca5a5"/>
-  <text x="796" y="561" text-anchor="middle" class="font-sans pill-text" fill="#991b1b">UID 10002 • cap_drop ALL</text>
-  <rect x="880" y="549" width="68" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="914" y="561" text-anchor="middle" class="font-sans pill-text">:5050</text>
-  <text x="498" y="583" class="font-sans card-tech">Isolated RDFLib Process (deploy/Dockerfile.sparql) • Internal Only</text>
-  <text x="498" y="602" class="font-sans card-body">• Read-only rootfs, /tmp 64M noexec, no-new-privileges, 1.0 CPU / 512m / 64 PIDs</text>
-  <text x="498" y="620" class="font-sans card-body">• Verifies HMAC-SHA256 envelope (SPARQL_SERVICE_SECRET) + replay nonce</text>
-  <text x="498" y="638" class="font-sans card-body">• Forks killable child with Linux rlimit (15s timeout, 512MB, read-only SPARQL 1.1)</text>
+  <rect x="854" y="606" width="176" height="114" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+  <text x="866" y="626" class="card-title">N6: migration</text>
+  <text x="866" y="644" class="mono-txt">One-Shot Pre-Start</text>
+  <text x="866" y="660" class="body-txt">• Runs alembic</text>
+  <text x="866" y="676" class="body-txt">  upgrade head</text>
+  <text x="866" y="692" class="body-txt">• Gates web/worker</text>
 
-  <!-- Z5: STATE & DATA PLANE -->
-  <rect x="36" y="762" width="716" height="188" rx="12" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="50" y="774" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="66" y="787" text-anchor="middle" class="font-sans badge-text">Z5</text>
-  <text x="90" y="787" class="font-sans zone-title">State &amp; Data Plane</text>
-  <rect x="588" y="774" width="150" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="663" y="786" text-anchor="middle" class="font-sans pill-text">127.0.0.1 Host Bound</text>
+  <path d="M 552 210 L 606 210" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 552 360 L 606 360" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
-  <!-- N7: db -->
-  <rect x="50" y="806" width="338" height="128" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="64" y="817" width="30" height="18" rx="4" fill="#1e293b"/>
-  <text x="79" y="830" text-anchor="middle" class="font-sans badge-text">N7</text>
-  <text x="102" y="830" class="font-sans card-title">db (PostgreSQL 18)</text>
-  <rect x="316" y="817" width="60" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="346" y="829" text-anchor="middle" class="font-sans pill-text">:5432</text>
-  <text x="64" y="851" class="font-sans card-tech">postgres:18-alpine • volume postgres_data</text>
-  <text x="64" y="869" class="font-sans card-body">• Schemas: auth, catalog, inventory, social,</text>
-  <text x="72" y="885" class="font-sans card-body">federation, config, public</text>
-  <text x="64" y="903" class="font-sans card-body">• tsvector GIN FTS + JSONB GIN indexes</text>
+  <!-- Z5, Z6, Z7: DATA, OBSERVABILITY & EGRESS -->
+  <rect x="1068" y="108" width="508" height="630" rx="12" fill="#ECFDF5" fill-opacity="0.7" stroke="#059669" stroke-width="1.8"/>
+  <text x="1086" y="132" class="zone-title" fill="#047857">Z5: DATA PLANE • Z6: OBSERVABILITY • Z7: EXTERNAL EGRESS</text>
 
-  <!-- N8: redis (Valkey 8) -->
-  <rect x="404" y="806" width="334" height="128" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="418" y="817" width="30" height="18" rx="4" fill="#1e293b"/>
-  <text x="433" y="830" text-anchor="middle" class="font-sans badge-text">N8</text>
-  <text x="456" y="830" class="font-sans card-title">redis (Valkey 8-alpine)</text>
-  <rect x="666" y="817" width="60" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="696" y="829" text-anchor="middle" class="font-sans pill-text">:6379</text>
-  <text x="418" y="851" class="font-sans card-tech">valkey/valkey:8-alpine (BSD-3-Clause)</text>
-  <text x="418" y="869" class="font-sans card-body">• 256MB maxmemory, allkeys-lru policy</text>
-  <text x="418" y="887" class="font-sans card-body">• Celery broker, Flask-Limiter, facet cache</text>
-  <text x="418" y="905" class="font-sans card-body">• SSE pub/sub &amp; lod:active_task_meta:*</text>
+  <!-- N7 db -->
+  <rect x="1086" y="148" width="472" height="132" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="1100" y="168" class="card-title">Z5 / N7: db (postgres:18-alpine • 127.0.0.1:5432)</text>
+  <text x="1100" y="186" class="mono-txt">Schemas: auth, catalog, inventory, social, federation, config, public</text>
+  <text x="1100" y="204" class="body-txt">• C160/C161 catalog.raw_metadata_snapshots JSONB Metadata Lake</text>
+  <text x="1100" y="220" class="body-txt">• GIN tsvector FTS, Fernet-encrypted secrets, 20-FK FRBR merge safety</text>
+  <text x="1100" y="236" class="body-txt">• Persistent volume data/pgdata + pg_dump -Fc backups</text>
 
-  <!-- Z6: OBSERVABILITY PLANE -->
-  <rect x="800" y="762" width="764" height="188" rx="12" fill="#eef7f6" stroke="#8ec5be" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="814" y="774" width="32" height="18" rx="4" fill="#0f766e"/>
-  <text x="830" y="787" text-anchor="middle" class="font-sans badge-text">Z6</text>
-  <text x="854" y="787" class="font-sans zone-title">Observability Plane (8-Layer OTel)</text>
-  <rect x="1400" y="774" width="150" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="1475" y="786" text-anchor="middle" class="font-sans pill-text">127.0.0.1 Host Bound</text>
+  <!-- N8 redis / Valkey -->
+  <rect x="1086" y="292" width="472" height="142" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.8"/>
+  <rect x="1340" y="302" width="206" height="18" rx="4" fill="#D1FAE5" stroke="#10B981" stroke-width="1"/>
+  <text x="1443" y="315" text-anchor="middle" class="pill-txt" fill="#065F46">SHARED REDISCACHE (APPCACHE FIX)</text>
+  <text x="1100" y="316" class="card-title">Z5 / N8: redis (valkey:8-alpine • :6379)</text>
+  <text x="1100" y="336" class="body-txt">• Shared Valkey RedisCache across all Gunicorn workers + Celery</text>
+  <text x="1100" y="352" class="body-txt">  (eliminates per-worker in-memory AppCache drift on lookups/previews).</text>
+  <text x="1100" y="370" class="body-txt">• Celery broker &amp; result backend + SSE pub/sub progress streams.</text>
+  <text x="1100" y="388" class="body-txt">• Flask-Limiter rate limits + C172 lod:active_task_meta:* heartbeats.</text>
 
-  <!-- N9: otel-collector -->
-  <rect x="814" y="806" width="328" height="128" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="828" y="817" width="30" height="18" rx="4" fill="#0f766e"/>
-  <text x="843" y="830" text-anchor="middle" class="font-sans badge-text">N9</text>
-  <text x="866" y="830" class="font-sans card-title">otel-collector</text>
-  <rect x="1032" y="817" width="98" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="1081" y="829" text-anchor="middle" class="font-sans pill-text">:4317 / :4318</text>
-  <text x="828" y="851" class="font-sans card-tech">otel/opentelemetry-collector-contrib</text>
-  <text x="828" y="869" class="font-sans card-body">• OTLP gRPC (:4317) &amp; HTTP (:4318)</text>
-  <text x="828" y="887" class="font-sans card-body">• Scrapes Postgres, Valkey &amp; docker_stats</text>
-  <text x="828" y="905" class="font-sans card-body">• Scrubs Authorization headers [REDACTED]</text>
+  <!-- Z6 Observability -->
+  <rect x="1086" y="446" width="472" height="126" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+  <text x="1100" y="466" class="card-title">Z6: otel-collector (:4317/:4318) &amp; openobserve (:5080)</text>
+  <text x="1100" y="484" class="body-txt">• 8-layer zero-blind-spot telemetry (Nginx, Next.js RUM, Flask, Celery,</text>
+  <text x="1100" y="500" class="body-txt">  PostgreSQL, Valkey, host metrics) with automatic token/PII redaction.</text>
+  <text x="1100" y="518" class="body-txt">• Loopback-bound :5080 UI + Basic Auth managed via stdin reset.</text>
 
-  <!-- N10: openobserve -->
-  <rect x="1232" y="806" width="318" height="128" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow)"/>
-  <rect x="1246" y="817" width="30" height="18" rx="4" fill="#0f766e"/>
-  <text x="1261" y="830" text-anchor="middle" class="font-sans badge-text">N10</text>
-  <text x="1284" y="830" class="font-sans card-title">openobserve</text>
-  <rect x="1478" y="817" width="60" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="1508" y="829" text-anchor="middle" class="font-sans pill-text">:5080</text>
-  <text x="1246" y="851" class="font-sans card-tech">openobserve:v0.91.5 (Rust + Parquet)</text>
-  <text x="1246" y="869" class="font-sans card-body">• Traces, metrics, logs, _rumdata, _rumlog</text>
-  <text x="1246" y="887" class="font-sans card-body">• Browser RUM ingestion via Nginx /rum/*</text>
-  <text x="1246" y="905" class="font-sans card-body">• ANSI SQL REST API &amp; make status health</text>
+  <!-- Z7 External Egress -->
+  <rect x="1086" y="584" width="472" height="136" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+  <text x="1100" y="604" class="card-title">Z7: SSRF-Guarded External Egress &amp; Cloud Storage</text>
+  <text x="1100" y="622" class="mono-txt">http_client.py (IP-pinning) + s3_service.py (boto3 S3Service)</text>
+  <text x="1100" y="640" class="body-txt">• Metadata &amp; LOD: BN/Primo VE, OpenLibrary, Discogs, BGG, TMDB, Wikidata</text>
+  <text x="1100" y="656" class="body-txt">• AI &amp; OAuth: Gemini, Ollama, Google OAuth, Sign in with Apple</text>
+  <text x="1100" y="672" class="body-txt">• Backups: Native boto3 S3Service (S3_BUCKET_BACKUP / ARCHIVE) + rclone</text>
 
-  <!-- Z7: EXTERNAL EGRESS TARGETS -->
-  <rect x="1260" y="84" width="304" height="622" rx="12" fill="#fcf3ec" stroke="#e5a97e" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <rect x="1274" y="96" width="32" height="18" rx="4" fill="#c2410c"/>
-  <text x="1290" y="109" text-anchor="middle" class="font-sans badge-text">Z7</text>
-  <text x="1314" y="109" class="font-sans zone-title">External Egress Targets</text>
+  <path d="M 1030 220 L 1086 220" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 1030 355 L 1086 355" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 1030 505 L 1086 505" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrowViolet)"/>
+  <path d="M 1030 645 L 1086 645" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmber)"/>
 
-  <rect x="1274" y="130" width="276" height="114" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="1286" y="151" class="font-sans card-title">Metadata &amp; LOD Authorities</text>
-  <text x="1286" y="169" class="font-sans card-body">• Google Books, OpenLibrary, BN + Primo VE</text>
-  <text x="1286" y="186" class="font-sans card-body">• Crossref, Discogs, MusicBrainz, TMDB</text>
-  <text x="1286" y="203" class="font-sans card-body">• Rebrickable, BGG, IGDB, Allegro</text>
-  <text x="1286" y="220" class="font-sans card-body">• Wikidata, VIAF, DBpedia, OpenCollections</text>
+  <!-- Bottom Summary Strip -->
+  <rect x="24" y="756" width="1552" height="318" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="44" y="782" class="card-title">v1.3.1 Cross-Container State, Security &amp; Operational Invariants</text>
 
-  <rect x="1274" y="256" width="276" height="96" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="1286" y="277" class="font-sans card-title">AI &amp; Vision Backends</text>
-  <text x="1286" y="295" class="font-sans card-body">• Google Gemini 2.0 Flash / Imagen 3</text>
-  <text x="1286" y="312" class="font-sans card-body">• OpenAI DALL-E 3 (permission-gated)</text>
-  <text x="1286" y="329" class="font-sans card-body">• Local Ollama / Automatic1111 SD</text>
+  <rect x="44" y="798" width="485" height="256" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="58" y="820" class="card-sub" fill="#1D4ED8">1. Shared Valkey RedisCache Consistency</text>
+  <text x="58" y="840" class="body-txt">• Gunicorn runs 2x8 gthread workers alongside</text>
+  <text x="58" y="856" class="body-txt">  internal Celery threads.</text>
+  <text x="58" y="876" class="body-txt">• All AppCache entries (lookup responses, import</text>
+  <text x="58" y="892" class="body-txt">  previews, LOD task heartbeats, rate-limit counters)</text>
+  <text x="58" y="908" class="body-txt">  live in Valkey (:6379) rather than process-local</text>
+  <text x="58" y="924" class="body-txt">  memory, preventing cross-worker cache misses.</text>
 
-  <rect x="1274" y="364" width="276" height="96" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow)"/>
-  <text x="1286" y="385" class="font-sans card-title">Identity &amp; Federation Peers</text>
-  <text x="1286" y="403" class="font-sans card-body">• Google OAuth 2.0 &amp; Apple Sign-In JWKS</text>
-  <text x="1286" y="420" class="font-sans card-body">• Remote ActivityPub Inboxes (S2S)</text>
-  <text x="1286" y="437" class="font-sans card-body">• WebFinger &amp; NodeInfo 2.1 peers</text>
+  <rect x="554" y="798" width="490" height="256" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="568" y="820" class="card-sub" fill="#065F46">2. Network &amp; Process Isolation</text>
+  <text x="568" y="840" class="body-txt">• Only Nginx (:8000 / :443) faces public traffic;</text>
+  <text x="568" y="856" class="body-txt">  PostgreSQL, Valkey, and OpenObserve bind strictly</text>
+  <text x="568" y="872" class="body-txt">  to 127.0.0.1 on the host.</text>
+  <text x="568" y="892" class="body-txt">• sparql-runner (:5050) has zero host port mapping,</text>
+  <text x="568" y="908" class="body-txt">  HMAC-SHA256 request authentication, and strict</text>
+  <text x="568" y="924" class="body-txt">  512MB RAM / 64 PIDs cgroup containment.</text>
 
-  <rect x="1274" y="472" width="276" height="106" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow)"/>
-  <text x="1286" y="493" class="font-sans card-title">Cloud Backups &amp; Cold Archive</text>
-  <text x="1286" y="511" class="font-sans card-body">• Native boto3 S3Service (s3_service.py)</text>
-  <text x="1286" y="528" class="font-sans card-body">• S3_BUCKET_BACKUP &amp; S3_BUCKET_ARCHIVE</text>
-  <text x="1286" y="545" class="font-sans card-body">• Host rclone remotes (S3 / Glacier / Drive)</text>
-
-  <rect x="1274" y="590" width="276" height="96" rx="8" fill="#fee2e2" stroke="#fca5a5" stroke-width="1.2"/>
-  <text x="1286" y="611" class="font-sans card-title" fill="#991b1b">SSRF &amp; DNS Rebinding Guard</text>
-  <text x="1286" y="629" class="font-sans card-body" fill="#7f1d1d">• app/utils/http_client.py (safe_get)</text>
-  <text x="1286" y="646" class="font-sans card-body" fill="#7f1d1d">• _resolve_with_timeout + private IP block</text>
-  <text x="1286" y="663" class="font-sans card-body" fill="#7f1d1d">• Enforced on all outbound N3/N4 calls</text>
-
-  <!-- DIRECTED EDGES -->
-  <!-- Z1 -> Z2 -->
-  <path d="M 364 162 L 418 162" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr-navy)"/>
-  <rect x="372" y="143" width="38" height="16" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="391" y="154" text-anchor="middle" class="font-sans edge-label">HTTPS</text>
-
-  <!-- Z2 -> N1 -->
-  <path d="M 696 162 L 774 162" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr-navy)"/>
-  <rect x="706" y="143" width="60" height="16" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="736" y="154" text-anchor="middle" class="font-sans edge-label">443 / :8000</text>
-
-  <!-- N1 -> N2 -->
-  <path d="M 844 226 L 844 258 L 208 258 L 208 336" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr-navy)"/>
-  <rect x="424" y="248" width="144" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="496" y="260" text-anchor="middle" class="font-sans edge-label">HTTP :3000 (UI / SSR)</text>
-
-  <!-- N1 -> N3 -->
-  <path d="M 948 226 L 948 276 L 657 276 L 657 336" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr-navy)"/>
-  <rect x="716" y="266" width="194" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="813" y="278" text-anchor="middle" class="font-sans edge-label">HTTP :5000 (/api/*, .well-known)</text>
-
-  <!-- N2 -> N3 -->
-  <path d="M 366 412 L 482 412" fill="none" stroke="#1e293b" stroke-width="1.6" marker-end="url(#arr-navy)"/>
-  <rect x="374" y="384" width="100" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="424" y="398" text-anchor="middle" class="font-sans edge-label">FLASK_API_URL</text>
-
-  <!-- N3 -> N5 (SPARQL) -->
-  <path d="M 657 486 L 657 536" fill="none" stroke="#b91c1c" stroke-width="1.6" marker-end="url(#arr-red)"/>
-  <rect x="526" y="501" width="262" height="18" rx="4" fill="#fef2f2" stroke="#fca5a5"/>
-  <text x="657" y="513" text-anchor="middle" class="font-sans edge-label" fill="#991b1b">HMAC-SHA256 + RDF Snapshot (:5050)</text>
-
-  <!-- N6 -> N7 -->
-  <path d="M 150 686 L 150 804" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-slate)"/>
-  <rect x="98" y="726" width="104" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="150" y="738" text-anchor="middle" class="font-sans edge-label">alembic upgrade</text>
-
-  <!-- N3 -> N7 -->
-  <path d="M 484 452 L 414 452 L 414 720 L 270 720 L 270 804" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-slate)"/>
-  <rect x="388" y="592" width="90" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="433" y="606" text-anchor="middle" class="font-sans edge-label">TCP :5432</text>
-
-  <!-- N3 -> N8 -->
-  <path d="M 484 468 L 448 468 L 448 804" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-slate)"/>
-  <rect x="266" y="704" width="144" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="338" y="716" text-anchor="middle" class="font-sans edge-label">SQLAlchemy / Valkey</text>
-
-  <!-- N4 -> N7 -->
-  <path d="M 994 486 L 994 728 L 350 728 L 350 804" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-slate)"/>
-  <rect x="546" y="720" width="150" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="621" y="732" text-anchor="middle" class="font-sans edge-label">FRBR / FTS / Telemetry</text>
-
-  <!-- N4 -> N8 -->
-  <path d="M 1020 486 L 1020 714 L 748 714 L 748 746 L 648 746 L 648 804" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-slate)"/>
-  <rect x="748" y="704" width="160" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="828" y="716" text-anchor="middle" class="font-sans edge-label">Celery Broker + Heartbeat</text>
-
-  <!-- N3, N4 -> Z7 (Outbound HTTPS) -->
-  <path d="M 830 370 L 852 370 L 852 330 L 1218 330 L 1218 402 L 1258 402" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr-orange)"/>
-  <path d="M 1188 402 L 1218 402" fill="none" stroke="#c2410c" stroke-width="1.6"/>
-  <circle cx="1218" cy="402" r="3.5" fill="#c2410c"/>
-  <rect x="872" y="320" width="324" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="1034" y="332" text-anchor="middle" class="font-sans edge-label" fill="#9a3412">HTTPS Egress (http_client.py SSRF + s3_service.py)</text>
-
-  <!-- Telemetry to Z6 -->
-  <!-- N1 -> N9 (gRPC) & N10 (RUM) -->
-  <path d="M 1192 174 L 1244 174 L 1244 742 L 1106 742 L 1106 804" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-teal)"/>
-  <rect x="1080" y="250" width="124" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1142" y="262" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">OTLP gRPC :4317</text>
-
-  <path d="M 1192 202 L 1228 202 L 1228 730 L 1390 730 L 1390 804" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-teal)"/>
-  <rect x="1280" y="720" width="116" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1338" y="732" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">/rum/* -&gt; :5080</text>
-
-  <!-- Z4 -> N9 (OTLP HTTP) -->
-  <path d="M 1060 706 L 1060 804" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr-teal)"/>
-  <rect x="974" y="726" width="172" height="22" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1060" y="740" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">OTLP http/protobuf :4318</text>
-
-  <!-- N9 -> N10 -->
-  <path d="M 1142 870 L 1230 870" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr-teal)"/>
-  <rect x="1152" y="850" width="70" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1187" y="862" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">OTLP :5080</text>
-
-  <!-- N9 scrapes Z5 -->
-  <path d="M 814 888 L 740 888" fill="none" stroke="#475569" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arr-slate)"/>
-  <rect x="752" y="862" width="54" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="779" y="876" text-anchor="middle" class="font-sans edge-label">Scrape</text>
-
-  <!-- LEGEND FOOTER -->
-  <rect x="36" y="974" width="1528" height="44" rx="10" fill="#f3efe6" stroke="#d6cfc2"/>
-  <line x1="140" y1="996" x2="186" y2="996" stroke="#1e293b" stroke-width="2" marker-end="url(#arr-navy)"/>
-  <text x="198" y="1000" class="font-sans edge-label">Synchronous HTTP / Request Path</text>
-
-  <line x1="410" y1="996" x2="456" y2="996" stroke="#475569" stroke-width="2" marker-end="url(#arr-slate)"/>
-  <text x="468" y="1000" class="font-sans edge-label">Internal TCP / SQL / Valkey / Scrape</text>
-
-  <line x1="710" y1="996" x2="756" y2="996" stroke="#c2410c" stroke-width="2" marker-end="url(#arr-orange)"/>
-  <text x="768" y="1000" class="font-sans edge-label">SSRF-Guarded External HTTPS &amp; S3 Egress</text>
-
-  <line x1="1030" y1="996" x2="1076" y2="996" stroke="#b91c1c" stroke-width="2" marker-end="url(#arr-red)"/>
-  <text x="1088" y="1000" class="font-sans edge-label">HMAC-Signed Sandboxed SPARQL IPC</text>
-
-  <line x1="1310" y1="996" x2="1356" y2="996" stroke="#0f766e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-teal)"/>
-  <text x="1368" y="1000" class="font-sans edge-label">OpenTelemetry &amp; Browser RUM</text>
+  <rect x="1068" y="798" width="488" height="256" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="1082" y="820" class="card-sub" fill="#B45309">3. Source-Free Operator Control (iqoqo-cli)</text>
+  <text x="1082" y="840" class="body-txt">• Self-hosters operate one or multiple instances</text>
+  <text x="1082" y="856" class="body-txt">  using standalone zero-dependency iqoqo-cli</text>
+  <text x="1082" y="872" class="body-txt">  (--dir / --project) without cloning git source.</text>
+  <text x="1082" y="892" class="body-txt">• Guarantees atomic migration gating, 0600 .env</text>
+  <text x="1082" y="908" class="body-txt">  permissions, stdin-piped preview secret sync,</text>
+  <text x="1082" y="924" class="body-txt">  and verified S3/rclone disaster recovery.</text>
 </svg>

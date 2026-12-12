@@ -423,6 +423,33 @@ def test_json_extract_postgresql():
 # ── fix_alembic_version tests ─────────────────────────────────────────────
 
 
+def test_fix_alembic_imports_app_without_pythonpath(tmp_path):
+    """Running scripts/fix_alembic.py directly without PYTHONPATH must import app cleanly."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    clean_env = {"PATH": os.environ.get("PATH", "")}
+    proc = subprocess.run(
+        [sys.executable, str(repo_root / "scripts" / "fix_alembic.py")],
+        cwd=str(tmp_path),
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "ModuleNotFoundError" not in proc.stderr, proc.stderr
+    # Exits 1 when DATABASE_URL missing, or 0 if ambient .env triggers connection-refused tolerance
+    assert proc.returncode in (0, 1)
+
+    # Also verify compose definitions pass PYTHONPATH=. to fix_alembic.py
+    for compose_name in ("docker-compose.yml", "docker-compose.federation-preview.yml"):
+        compose_text = (repo_root / compose_name).read_text(encoding="utf-8")
+        assert "env PYTHONPATH=. python scripts/fix_alembic.py" in compose_text
+
+
 def test_fix_alembic_missing_database_url():
     """fix_alembic_version exits with 1 when DATABASE_URL is missing."""
     from scripts.fix_alembic import fix_alembic_version
@@ -450,12 +477,12 @@ def test_fix_alembic_creates_table_if_not_exists():
     mock_cur.fetchone.return_value = (False,)
 
     with (
-        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test:test@localhost:5432/test"}),
-        patch("psycopg2.connect", return_value=mock_conn),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql+psycopg://test:test@localhost:5432/test"}),
+        patch("psycopg.connect", return_value=mock_conn) as mock_connect,
     ):
         fix_alembic_version()
 
-    assert mock_conn.autocommit is True
+    mock_connect.assert_called_once_with("postgresql://test:test@localhost:5432/test", autocommit=True)
     # Verify CREATE TABLE query was executed
     executed_queries = [call[0][0] for call in mock_cur.execute.call_args_list]
     assert any("CREATE TABLE alembic_version" in q for q in executed_queries)
@@ -476,7 +503,7 @@ def test_fix_alembic_alters_column_if_exists():
 
     with (
         patch.dict("os.environ", {"DATABASE_URL": "postgresql://test:test@localhost:5432/test"}),
-        patch("psycopg2.connect", return_value=mock_conn),
+        patch("psycopg.connect", return_value=mock_conn),
     ):
         fix_alembic_version()
 
@@ -489,13 +516,13 @@ def test_fix_alembic_alters_column_if_exists():
 
 def test_fix_alembic_database_fatal_error():
     """fix_alembic_version exits with 1 on non-connection-refused database errors."""
-    import psycopg2
+    import psycopg
 
     from scripts.fix_alembic import fix_alembic_version
 
     with (
         patch.dict("os.environ", {"DATABASE_URL": "postgresql://test:test@localhost:5432/test"}),
-        patch("psycopg2.connect", side_effect=psycopg2.ProgrammingError("permission denied")),
+        patch("psycopg.connect", side_effect=psycopg.ProgrammingError("permission denied")),
         pytest.raises(SystemExit) as excinfo,
     ):
         fix_alembic_version()
@@ -505,13 +532,13 @@ def test_fix_alembic_database_fatal_error():
 
 def test_fix_alembic_database_connection_refused_tolerated():
     """fix_alembic_version tolerates connection refused without hard exiting."""
-    import psycopg2
+    import psycopg
 
     from scripts.fix_alembic import fix_alembic_version
 
     with (
         patch.dict("os.environ", {"DATABASE_URL": "postgresql://test:test@localhost:5432/test"}),
-        patch("psycopg2.connect", side_effect=psycopg2.OperationalError("Connection refused")),
+        patch("psycopg.connect", side_effect=psycopg.OperationalError("Connection refused")),
     ):
         # Should not raise SystemExit
         fix_alembic_version()

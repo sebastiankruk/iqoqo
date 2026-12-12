@@ -4,9 +4,42 @@ This document provides comprehensive instructions for setting up iqoqo for devel
 
 ## Quick Start (Docker)
 
-### One-Liner (Standalone Bootstrap)
+### Standalone Multi-Instance CLI (`iqoqo-cli`, Recommended `v1.3.1+`)
 
-To bootstrap, configure, and start an isolated iQoQo production deployment directory (source-free) without manually cloning the git repository:
+To install the zero-dependency standalone `iqoqo` CLI (requires only Python `3.11+` and Docker/Compose, no git clone required):
+
+```bash
+# 1. Install the SHA-256 verified CLI binary into ~/.local/bin/iqoqo
+curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
+
+# Alternative 1 (pipx):
+# pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.3.1-py3-none-any.whl
+
+# Alternative 2 (single-file .pyz zipapp):
+# curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.3.1.pyz && chmod +x iqoqo-1.3.1.pyz
+```
+
+Once installed, provision and manage one or multiple isolated instances (`--dir`, `--project`):
+
+```bash
+# 2. Stage docker-compose.prebuilt.yml + .env.example and generate 0600 secrets
+iqoqo init --dir /opt/iqoqo --project iqoqo --domain library.example.com --mode standard
+
+# 3. Start containers (migrations run automatically)
+iqoqo up --dir /opt/iqoqo --project iqoqo
+
+# 4. Run iqopresync readiness and health verification
+iqoqo presync --dir /opt/iqoqo
+```
+
+For co-located preview instances or guarded upgrades/backups, see **[Deployment Directory Guide (Section 7)](DEPLOYMENT.md#7-standalone-multi-instance-cli-iqoqo-cli)**.
+
+> [!NOTE]
+> The `releases/latest/download/...` URLs resolve once a release tag (`v1.3.1+`) is published to GitHub Releases. To test `iqoqo-cli` from an unreleased local checkout, build the artifacts locally with `make build-cli-package` and invoke `python3 dist/cli/iqoqo-*.pyz init --dir "$TMP_INST" --offline --non-interactive` (or `bash scripts/install_cli.sh --version 1.3.1 --dry-run`).
+
+### One-Liner (Directory Bootstrap via `scripts/install.sh`)
+
+To bootstrap, configure, and start an isolated iQoQo production deployment directory using `Makefile` targets without installing `iqoqo-cli`:
 
 ```bash
 # 1. Run bootstrap installer into target deployment directory (e.g., /opt/iqoqo or current directory)

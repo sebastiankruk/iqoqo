@@ -17,7 +17,8 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { Check, X, Plus, Disc, BookOpen, Film, Gamepad2, BookmarkPlus } from "lucide-react";
+import axios from "axios";
+import { AlertTriangle, Check, X, Plus, Disc, BookOpen, Film, Gamepad2, BookmarkPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -39,6 +40,17 @@ interface SuccessCardProps {
   onScanAnother?: () => void;
   snappedCover?: File | null;
   onShowManualForm?: (isbn?: string) => void;
+}
+
+interface DuplicatePromptState {
+  matchLevel: "manifestation" | "work";
+  existingItems: Array<{
+    id: number;
+    manifestation_id: number;
+    title?: string | null;
+    format?: string | null;
+    physical_location?: string | null;
+  }>;
 }
 
 /**
@@ -79,6 +91,7 @@ export function SuccessCard({
 
   const t = useTranslations("scanner");
   const [adding, setAdding] = useState(false);
+  const [duplicateWarning, setDuplicateWarning] = useState<DuplicatePromptState | null>(null);
   const [selectedFormat, setSelectedFormat] = useState(normalizeFormat(meta.format || meta.Format || "book"));
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -143,7 +156,7 @@ export function SuccessCard({
   if (isAudio) formatDisplay = "Audio Media";
   if (isGame) formatDisplay = "Board Game";
 
-  const handleAdd = async (collectionStatus: "available" | "wish_list" | "catalog") => {
+  const handleAdd = async (collectionStatus: "available" | "wish_list" | "catalog", confirmDuplicate = false) => {
     if (isMissingID) {
       toast.error("Standard barcode required to add to collection.");
       return;
@@ -160,6 +173,7 @@ export function SuccessCard({
         collection_status: payload_collection_status,
         policy: policy,
         meta: meta.data_source ? meta : undefined,
+        ...(confirmDuplicate ? { confirm_duplicate: true } : {}),
       });
 
       const responseData = res.data;
@@ -221,6 +235,22 @@ export function SuccessCard({
       }
     } catch (e) {
       await triggerErrorHaptic();
+      if (axios.isAxiosError(e) && e.response?.status === 409) {
+        const errPayload = e.response.data?.data as
+          | {
+              status?: string;
+              match_level?: "manifestation" | "work";
+              existing_items?: DuplicatePromptState["existingItems"];
+            }
+          | undefined;
+        if (errPayload?.status === "duplicate_item_confirmation_required") {
+          setDuplicateWarning({
+            matchLevel: errPayload.match_level === "work" ? "work" : "manifestation",
+            existingItems: errPayload.existing_items ?? [],
+          });
+          return;
+        }
+      }
       toast.error((e as Error).message ?? "Failed to add item");
     } finally {
       setAdding(false);
@@ -351,7 +381,63 @@ export function SuccessCard({
               )}
 
               <div className="flex flex-col sm:flex-row gap-3 mt-auto pt-6 flex-wrap">
-                {meta.already_in_collection ? (
+                {duplicateWarning ? (
+                  <div
+                    data-testid="scan-duplicate-warning"
+                    className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3"
+                  >
+                    <div className="flex items-start gap-2.5 text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
+                      <div className="text-xs space-y-1">
+                        <p className="font-semibold">
+                          {duplicateWarning.matchLevel === "work"
+                            ? t("successCard.duplicateWorkWarning")
+                            : t("successCard.duplicateManifestationWarning")}
+                        </p>
+                        {duplicateWarning.existingItems[0] && (
+                          <p className="text-muted-foreground">
+                            {duplicateWarning.existingItems[0].title || title}
+                            {duplicateWarning.existingItems[0].physical_location
+                              ? ` · ${duplicateWarning.existingItems[0].physical_location}`
+                              : ""}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      {duplicateWarning.existingItems[0] && (
+                        <Button
+                          type="button"
+                          variant="default"
+                          className="flex-1 h-10 rounded-xl"
+                          data-testid="duplicate-open-existing"
+                          onClick={() => router.push(`/item/${duplicateWarning.existingItems[0].id}`)}
+                        >
+                          {t("successCard.openExistingItem")}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="flex-1 h-10 rounded-xl"
+                        disabled={adding}
+                        data-testid="duplicate-confirm-add"
+                        onClick={() => handleAdd("available", true)}
+                      >
+                        {adding ? t("successCard.adding") : t("successCard.addAnotherCopy")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-10 rounded-xl"
+                        data-testid="duplicate-skip"
+                        onClick={onScanAnother ?? onDismiss}
+                      >
+                        {t("successCard.skipDuplicate")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : meta.already_in_collection ? (
                   <>
                     <Button
                       className="flex-1 min-w-[140px] h-12 rounded-xl shadow-lg shadow-primary/20"
@@ -371,6 +457,18 @@ export function SuccessCard({
                     >
                       View in Collection
                     </Button>
+                    {policy !== "wishlist" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="flex-1 min-w-[140px] h-12 rounded-xl"
+                        disabled={adding}
+                        data-testid="duplicate-confirm-add"
+                        onClick={() => handleAdd(policy === "catalog" ? "catalog" : "available", true)}
+                      >
+                        {adding ? t("successCard.adding") : t("successCard.addAnotherCopy")}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       className="flex-1 min-w-[140px] h-12 rounded-xl"

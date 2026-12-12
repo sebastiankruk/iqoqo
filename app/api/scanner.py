@@ -821,6 +821,85 @@ def _scan_to_library(
     is_new_manifestation = context.is_new_manifestation
     default_progress = context.default_progress
     user_id = context.user_id
+
+    if (
+        not payload.confirm_duplicate
+        and (payload.policy or "inventory") == "inventory"
+        and collection_status != "wish_list"
+        and user_id is not None
+        and isinstance(manifestation.id, int)
+    ):
+        existing_items: list[Item] = []
+        match_level = "manifestation"
+        existing_manif_items = (
+            db.session.execute(
+                select(Item)
+                .where(
+                    Item.owner_id == user_id,
+                    Item.collection_status != "wish_list",
+                    Item.manifestation_id == manifestation.id,
+                )
+                .order_by(Item.id.asc())
+                .limit(10)
+            )
+            .scalars()
+            .all()
+        )
+        if existing_manif_items:
+            existing_items = list(existing_manif_items)
+            match_level = "manifestation"
+        elif manifestation.expression and isinstance(getattr(manifestation.expression, "work_id", None), int):
+            work_id = manifestation.expression.work_id
+            existing_work_items = (
+                db.session.execute(
+                    select(Item)
+                    .join(Manifestation, Item.manifestation_id == Manifestation.id)
+                    .join(Expression, Manifestation.expression_id == Expression.id)
+                    .where(
+                        Item.owner_id == user_id,
+                        Item.collection_status != "wish_list",
+                        Expression.work_id == work_id,
+                    )
+                    .order_by(Item.id.asc())
+                    .limit(10)
+                )
+                .scalars()
+                .all()
+            )
+            if existing_work_items:
+                existing_items = list(existing_work_items)
+                match_level = "work"
+
+        if existing_items:
+            existing_payload = [
+                {
+                    "id": it.id,
+                    "manifestation_id": it.manifestation_id,
+                    "title": it.manifestation.title if it.manifestation else manifestation.title,
+                    "format": it.manifestation.format if it.manifestation else manifestation.format,
+                    "physical_location": it.physical_location,
+                    "status": it.status,
+                    "collection_status": it.collection_status,
+                }
+                for it in existing_items
+            ]
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": "You already own a copy of this item",
+                        "code": 409,
+                        "data": {
+                            "status": "duplicate_item_confirmation_required",
+                            "match_level": match_level,
+                            "manifestation_id": manifestation.id,
+                            "existing_items": existing_payload,
+                        },
+                    }
+                ),
+                409,
+            )
+
     user = db.session.get(User, user_id) if user_id else None
     user_default_visibility = getattr(user, "default_item_visibility", "private") if user else "private"
     if payload.visibility is not None:

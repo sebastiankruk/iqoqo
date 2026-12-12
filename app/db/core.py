@@ -31,7 +31,7 @@ import os
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, select
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import foreign
 
 from app.core.iri import canonical_frbr_iri
@@ -544,6 +544,16 @@ class Expression(db.Model):  # type: ignore[name-defined]
     notes = db.relationship(
         "SocialNote", foreign_keys="SocialNote.expression_id", backref="expression", lazy="dynamic", cascade="all, delete-orphan"
     )
+    semantic_links = db.relationship(
+        "SemanticLink",
+        primaryjoin=lambda: and_(
+            Expression.id == foreign(SemanticLink.entity_id),
+            SemanticLink.entity_type == "expression",
+        ),
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        overlaps="semantic_links",
+    )
 
     @property
     def iri(self) -> str:
@@ -709,17 +719,7 @@ class Manifestation(db.Model):  # type: ignore[name-defined]
         """
         links = list(self.semantic_links)
         if include_work and self.expression:
-            if self.expression_id is not None:
-                links.extend(
-                    db.session.execute(
-                        select(SemanticLink).where(
-                            SemanticLink.entity_type == "expression",
-                            SemanticLink.entity_id == self.expression_id,
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
+            links.extend(self.expression.semantic_links)
             if self.expression.work:
                 links.extend(self.expression.work.semantic_links)
 
@@ -1361,3 +1361,61 @@ class MetadataRefetchLog(db.Model):  # type: ignore[name-defined]
     iqoqo_version = db.Column(db.String(50), nullable=False)
     found_fields = db.Column(db.JSON, nullable=True)
     error = db.Column(db.Text, nullable=True)
+
+
+class RawMetadataSnapshot(db.Model):  # type: ignore[name-defined]
+    """Staging table for raw external provider payloads (C160 Metadata Lake).
+
+    Captures sanitized provider responses (JSONB on PostgreSQL, JSON on SQLite)
+    keyed by ``(source, external_id, payload_sha256)`` for replayable FRBR
+    normalization and provenance tracking.
+    """
+
+    __tablename__ = "raw_metadata_snapshots"
+    __table_args__: tuple = (
+        db.UniqueConstraint("source", "external_id", "payload_sha256", name="uq_raw_metadata_snapshot_dedup"),
+        db.Index("ix_raw_metadata_snapshots_identifier_norm", "identifier_norm"),
+        db.Index("ix_raw_metadata_snapshots_manifestation_id", "manifestation_id"),
+        db.Index("ix_raw_metadata_snapshots_work_id", "work_id"),
+        *(({"schema": _CATALOG},) if _CATALOG else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    source = db.Column(db.String(64), nullable=False, index=True)
+    external_id = db.Column(db.String(255), nullable=False)
+    identifier_norm = db.Column(db.String(64), nullable=True)
+    media_category = db.Column(db.String(64), nullable=True)
+    schema_version = db.Column(db.String(16), nullable=False, default="1.0")
+    payload = db.Column(db.JSON().with_variant(JSONB, "postgresql"), nullable=False)
+    payload_sha256 = db.Column(db.String(64), nullable=False)
+    fetched_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    last_seen_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    manifestation_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_CATALOG_PFX}manifestations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    work_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_CATALOG_PFX}works.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    def to_dict(self, *, include_payload: bool = False) -> dict:
+        """Serialize snapshot metadata (and optionally raw payload) for custodian APIs."""
+        data = {
+            "id": self.id,
+            "source": self.source,
+            "external_id": self.external_id,
+            "identifier_norm": self.identifier_norm,
+            "media_category": self.media_category,
+            "schema_version": self.schema_version,
+            "payload_sha256": self.payload_sha256,
+            "fetched_at": self.fetched_at.isoformat() if self.fetched_at else None,
+            "last_seen_at": self.last_seen_at.isoformat() if self.last_seen_at else None,
+            "manifestation_id": self.manifestation_id,
+            "work_id": self.work_id,
+        }
+        if include_payload:
+            data["payload"] = self.payload
+        return data

@@ -11,6 +11,7 @@
     "publicProfile": "Profil publiczny",
     "profileSettings": "Ustawienia profilu",
     "manageCollections": "Zarządzaj kolekcjami",
+    "importCollection": "Importuj kolekcję",
     "helpDocs": "Pomoc i poradniki",
     "helpAndFeedback": "Zgłoszenia",
     "adminConfiguration": "Konfiguracja administratora",
@@ -24,7 +25,60 @@
     "themeSubmenu": "Motyw",
     "themeLight": "Jasny",
     "themeDark": "Ciemny",
-    "themeSystem": "System"
+    "themeSystem": "System",
+    "barcodeScan": "Skanuj kod kreskowy",
+    "barcodeManualPlaceholder": "Lub wpisz ISBN / kod kreskowy...",
+    "barcodeCameraUnavailable": "Kamera niedostępna — wpisz kod kreskowy poniżej.",
+    "barcodeMultipleCopies": "Znaleziono wiele egzemplarzy w Twojej bibliotece:",
+    "barcodeViewAllCopies": "Zobacz wszystkie pasujące egzemplarze",
+    "barcodeNotFound": "Nie znaleziono pasującego egzemplarza w Twojej bibliotece.",
+    "barcodeAddOnScan": "Zeskanuj i dodaj do biblioteki"
+  },
+  "Import": {
+    "title": "Importuj kolekcję",
+    "subtitle": "Zaimportuj swoje książki z Goodreads lub płyty winylowe i CD z Discogs.",
+    "federationHeadNotice": "Węzeł federacji działa tylko do odczytu; import fizycznych egzemplarzy jest wyłączony.",
+    "step1Title": "1. Wybierz źródło i plik",
+    "step1Description": "Prześlij plik CSV z Goodreads lub Discogs (do 10 MB / 5000 wierszy) lub podaj nazwę użytkownika Discogs.",
+    "sources": {
+      "goodreads_csv": "Goodreads CSV",
+      "discogs_csv": "Discogs CSV",
+      "discogs_api": "Discogs API"
+    },
+    "discogsUsername": "Nazwa użytkownika Discogs",
+    "discogsToken": "Token dostępu (opcjonalnie)",
+    "csvFileLabel": "Plik eksportu CSV",
+    "skipOwned": "Pomiń egzemplarze, które już posiadam",
+    "importToReadAsWishlist": "Importuj półkę „to-read” jako listę życzeń",
+    "visibilityLabel": "Widoczność:",
+    "visibility": {
+      "private": "Prywatna",
+      "friends_only": "Tylko znajomi",
+      "public": "Publiczna"
+    },
+    "previewButton": "Podgląd importu",
+    "fileRequired": "Najpierw wybierz plik CSV.",
+    "previewFailed": "Nie udało się przygotować podglądu importu.",
+    "commitFailed": "Nie udało się uruchomić zadania importu.",
+    "step2Title": "2. Sprawdź podsumowanie próbne",
+    "step2Description": "Zweryfikuj dopasowanie wierszy przed zapisaniem w bibliotece.",
+    "counts": {
+      "total": "Wszystkie wiersze",
+      "matched": "Dopasowane w katalogu",
+      "new": "Nowe rekordy",
+      "owned": "Już posiadane",
+      "unresolvable": "Nierozpoznane"
+    },
+    "table": {
+      "title": "Tytuł",
+      "identifier": "Identyfikator",
+      "status": "Status"
+    },
+    "backButton": "Wstecz",
+    "commitButton": "Rozpocznij import",
+    "step3Title": "Postęp importu",
+    "completedSummary": "Zaimportowano {items} egzemplarzy i {wishlist} pozycji listy życzeń (pominięto {skipped} posiadanych).",
+    "viewCollection": "Przejdź do kolekcji"
   },
   "Dashboard": {
     "welcomeBack": "Witaj ponownie, {name}",
@@ -594,7 +648,12 @@
       "wrongItemEnterManually": "Niewłaściwa pozycja? Wprowadź ręcznie",
       "addedToShelf": "„{title}” dodano do Twojej biblioteki!",
       "addedToWishlist": "„{title}” dodano do listy życzeń!",
-      "addedToCatalog": "„{title}” dodano do katalogu!"
+      "addedToCatalog": "„{title}” dodano do katalogu!",
+      "duplicateManifestationWarning": "Posiadasz już dokładnie to wydanie.",
+      "duplicateWorkWarning": "Posiadasz już inne wydanie tego dzieła.",
+      "openExistingItem": "Otwórz istniejący egzemplarz",
+      "addAnotherCopy": "Dodaj kolejny egzemplarz",
+      "skipDuplicate": "Pomiń"
     },
     "cameraCapture": {
       "snapCover": "Zrób zdjęcie okładki",
@@ -675,7 +734,10 @@
       "recentScans": "Ostatnie skany ({count})",
       "clearQueue": "Wyczyść kolejkę",
       "itemAddedToast": "Dodano „{title}” do kolekcji",
-      "duplicateCooldown": "Kod kreskowy niedawno zeskanowany, trwa odliczanie"
+      "duplicateCooldown": "Kod kreskowy niedawno zeskanowany, trwa odliczanie",
+      "duplicateFoundTitle": "Wykryto duplikat egzemplarza",
+      "openExisting": "Otwórz istniejący",
+      "addCopyAnyway": "Dodaj mimo to"
     },
     "unifiedLookup": {
       "placeholder": "Szybkie szukanie po tytule lub kodzie...",

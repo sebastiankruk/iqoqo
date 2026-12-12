@@ -541,7 +541,7 @@ def batch_link_catalog_lod_task(
             )
 
     from app.core.cache import cache
-    from app.core.lod_linking_service import resolve_manifestation_links
+    from app.core.lod_linking_service import preload_contributor_work_titles, resolve_manifestation_links
     from app.db import db
     from app.db.core import Expression, Manifestation, SemanticLink
     from app.db.models import InstanceSettings
@@ -666,6 +666,7 @@ def batch_link_catalog_lod_task(
 
         for i in range(0, total, chunk_size):
             chunk = manifestation_ids[i : i + chunk_size]
+            preloaded_titles = preload_contributor_work_titles(chunk)
             for mid in chunk:
                 # Check for cancellation: only cancel if explicitly requested for this task
                 # or if another task has been explicitly activated in cache or DB.
@@ -702,7 +703,14 @@ def batch_link_catalog_lod_task(
 
                 try:
                     is_fast = throttle_delay <= 0.2
-                    links = resolve_manifestation_links(mid, fast_mode=is_fast)
+                    if preloaded_titles:
+                        links = resolve_manifestation_links(
+                            mid,
+                            fast_mode=is_fast,
+                            preloaded_contributor_titles=preloaded_titles,
+                        )
+                    else:
+                        links = resolve_manifestation_links(mid, fast_mode=is_fast)
                     total_resolved += len(links)
                     for link in links:
                         auth = (link.authority or "").lower()
@@ -1140,3 +1148,68 @@ def batch_fts_reindex(self=None) -> dict[str, Any]:
         "reindexed_count": len(reindexed_entities),
         "entities": reindexed_entities,
     }
+
+
+@celery.task(name="app.core.tasks.import_external_collection_task", bind=True, max_retries=1)
+def import_external_collection_task(
+    self,
+    user_id: str,
+    preview_id: str,
+    visibility: str = "private",
+    skip_owned: bool = True,
+    import_to_read_as_wishlist: bool = True,
+) -> dict[str, Any]:
+    """Asynchronously commit a previewed Goodreads/Discogs import into FRBR tiers (C161)."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                user_id=user_id,
+                preview_id=preview_id,
+                visibility=visibility,
+                skip_owned=skip_owned,
+                import_to_read_as_wishlist=import_to_read_as_wishlist,
+            )
+
+    import uuid as _uuid
+
+    from app.core.import_service import cleanup_import_preview, execute_import_rows, get_cached_preview
+
+    parsed_uid = _uuid.UUID(user_id)
+    cached = get_cached_preview(parsed_uid, preview_id)
+    if not cached:
+        return {"status": "expired", "owner_id": str(user_id), "error": "Import preview expired; please re-run preview"}
+
+    rows = cached.get("rows") or []
+    source = cached.get("source") or "goodreads_csv"
+
+    def _on_progress(processed: int, total: int) -> None:
+        try:
+            self.update_state(
+                state="PROGRESS",
+                meta={
+                    "owner_id": str(user_id),
+                    "processed": processed,
+                    "total": total,
+                    "percentage": round((processed / total) * 100, 1) if total > 0 else 100.0,
+                },
+            )
+        except (ValueError, AttributeError):
+            pass
+
+    try:
+        summary = execute_import_rows(
+            parsed_uid,
+            source,
+            rows,
+            skip_owned=skip_owned,
+            import_to_read_as_wishlist=import_to_read_as_wishlist,
+            visibility=visibility,
+            progress_cb=_on_progress,
+        )
+    finally:
+        cleanup_import_preview(parsed_uid, preview_id)
+    return {"status": "completed", "owner_id": str(user_id), **summary}

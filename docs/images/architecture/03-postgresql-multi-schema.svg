@@ -1,316 +1,270 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
- Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
+  Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
 
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU Affero General Public License as published
- by the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
 
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU Affero General Public License for more details.
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
 
- You should have received a copy of the GNU Affero General Public License
- along with this program.  If not, see <https://www.gnu.org/licenses/>
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.0 Architecture Blueprint -->
-<svg id="svg-bp3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 940" width="1440" height="940" role="img" aria-labelledby="bp3-title bp3-desc">
-            <title id="bp3-title">03 · PostgreSQL 18 Multi-Schema Physical DB &amp; Merge Integrity — iqoqo v1.3.0</title>
-            <desc id="bp3-desc">Physical ER and schema boundary diagram for PostgreSQL 18 in iqoqo v1.3.0 showing all 7 schemas (auth, catalog, inventory, social, dedicated federation, config, public) and the frbr_merge.py consolidation map (20 Work, 8 Expression, 10 Manifestation ref-points).</desc>
-            <style>
-              .bg { fill: #FDFBF7; }
-              .title { font-family: Georgia, 'Merriweather', serif; font-size: 20px; font-weight: 700; fill: #2B3D4F; }
-              .sub { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 12.2px; font-weight: 500; fill: #5A6776; }
-              .ver-pill { fill: #2B3D4F; }
-              .ver-pill-txt { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 11px; font-weight: 700; fill: #FDFBF7; }
-              .ver-dot { fill: #D15400; }
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1120" width="1600" height="1120">
+  <defs>
+    <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
+    </pattern>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <style>
+      .title { font: 700 22px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #0F172A; }
+      .subtitle { font: 500 13px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #475569; }
+      .badge { font: 700 11px 'JetBrains Mono', 'Fira Code', monospace; fill: #1E40AF; }
+      .zone-title { font: 700 12px 'JetBrains Mono', 'Fira Code', monospace; letter-spacing: 0.05em; }
+      .card-title { font: 700 13px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #0F172A; }
+      .card-sub { font: 600 11px 'JetBrains Mono', 'Fira Code', monospace; fill: #334155; }
+      .body-txt { font: 400 11px 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #334155; }
+      .mono-txt { font: 500 10.5px 'JetBrains Mono', 'Fira Code', monospace; fill: #1E293B; }
+      .pill-txt { font: 700 10px 'JetBrains Mono', 'Fira Code', monospace; }
+    </style>
+  </defs>
+  <rect width="1600" height="1120" fill="#F8FAFC"/>
+  <rect width="1600" height="1120" fill="url(#dotGrid)"/>
 
-              .sch { fill: #F6F2EA; stroke: #CBC3B7; stroke-width: 1.5; stroke-dasharray: 6 4; }
-              .sch-indigo { fill: #F1F4F7; stroke: #8FA3B8; stroke-width: 1.5; stroke-dasharray: 6 4; }
-              .sch-teal { fill: #EFF8F6; stroke: #0F766E; stroke-width: 1.6; stroke-dasharray: 6 4; }
-              .sch-clay { fill: #FEF6F0; stroke: #D15400; stroke-width: 1.6; stroke-dasharray: 6 4; }
+  <!-- Header -->
+  <rect x="24" y="20" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="44" y="50" class="title">iqoqo v1.3.1 — PostgreSQL 18 Multi-Schema Physical Database &amp; Merge Integrity</text>
+  <text x="44" y="72" class="subtitle">Blueprint 3 of 12 • 7 Isolated PostgreSQL Schemas, JSONB Metadata Lake (C160/C161), &amp; FRBR Entity Merge Foreign-Key Graph</text>
+  <rect x="1390" y="34" width="166" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="1473" y="54" text-anchor="middle" class="badge">iqoqo v1.3.1 • PG 18</text>
 
-              .sch-title { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; fill: #2B3D4F; }
-              .sch-meta { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.6px; font-weight: 600; fill: #5A6776; }
+  <!-- Schema 1: catalog (Primary FRBR + Metadata Lake) -->
+  <rect x="24" y="108" width="980" height="530" rx="12" fill="#EFF6FF" fill-opacity="0.65" stroke="#3B82F6" stroke-width="1.8"/>
+  <text x="42" y="132" class="zone-title" fill="#1D4ED8">SCHEMA 1: catalog (FRBR Group 1–3 Entities, Semantic Links, &amp; JSONB Metadata Lake)</text>
 
-              .card { fill: #FFFDF9; stroke: #E6DFD3; stroke-width: 1.5; }
-              .card-indigo { fill: #FFFDF9; stroke: #2B3D4F; stroke-width: 1.6; }
-              .card-clay { fill: #FFFDF9; stroke: #D15400; stroke-width: 1.8; }
-              .card-teal { fill: #FFFDF9; stroke: #0F766E; stroke-width: 1.6; }
-              .card-sub { fill: #F6F2EA; stroke: #E6DFD3; stroke-width: 1; }
-              .card-crimson { fill: #FEF2F2; stroke: #B91C1C; stroke-width: 1.4; stroke-dasharray: 4 3; }
+  <!-- FRBR Core Cards inside catalog -->
+  <rect x="42" y="146" width="215" height="145" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="54" y="167" class="card-title">catalog.works (F1_Work)</text>
+  <text x="54" y="185" class="mono-txt">id PK, title, work_kind</text>
+  <text x="54" y="201" class="mono-txt">search_vector (tsvector GIN)</text>
+  <text x="54" y="217" class="mono-txt">meta JSONB (_provenance)</text>
+  <text x="54" y="233" class="body-txt">• work_series_memberships</text>
+  <text x="54" y="249" class="body-txt">• work_parts / work_relations</text>
+  <text x="54" y="265" class="body-txt">• reading_roadmaps / items</text>
 
-              .b-indigo { fill: #2B3D4F; }
-              .b-clay { fill: #D15400; }
-              .b-teal { fill: #0F766E; }
-              .b-crimson { fill: #B91C1C; }
-              .b-muted { fill: #64748B; }
-              .b-txt { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.8px; font-weight: 700; fill: #FFFFFF; }
+  <rect x="272" y="146" width="215" height="145" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="284" y="167" class="card-title">catalog.expressions (F2)</text>
+  <text x="284" y="185" class="mono-txt">id PK, work_id FK -&gt; works</text>
+  <text x="284" y="201" class="mono-txt">language, content_type</text>
+  <text x="284" y="217" class="mono-txt">meta JSONB (topics, perf)</text>
+  <text x="284" y="233" class="body-txt">• expression_contributions</text>
+  <text x="284" y="249" class="body-txt">• work_expansion_links</text>
+  <text x="284" y="265" class="body-txt">• C170 F2 strict ownership</text>
 
-              .c-title { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 12.6px; font-weight: 700; fill: #2B3D4F; }
-              .c-body { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 10.4px; font-weight: 400; fill: #475569; }
-              .c-mono { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.5px; font-weight: 500; fill: #2B3D4F; }
-              .c-clay { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.5px; font-weight: 700; fill: #D15400; }
-              .c-teal { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.5px; font-weight: 600; fill: #0F766E; }
-              .c-crimson { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.4px; font-weight: 600; fill: #B91C1C; }
+  <rect x="502" y="146" width="235" height="145" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="514" y="167" class="card-title">catalog.manifestations (F3)</text>
+  <text x="514" y="185" class="mono-txt">id PK, expression_id FK</text>
+  <text x="514" y="201" class="mono-txt">isbn, issn, ean, upc, format</text>
+  <text x="514" y="217" class="mono-txt">cover_url, publisher, meta JSONB</text>
+  <text x="514" y="233" class="body-txt">• manifestation_contributions</text>
+  <text x="514" y="249" class="body-txt">• image_scans (cover gallery)</text>
+  <text x="514" y="265" class="body-txt">• container_aggregations</text>
 
-              .pill { fill: #EEF2F6; stroke: #CBD5E1; stroke-width: 1; }
-              .pill-txt { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.2px; font-weight: 600; fill: #2B3D4F; }
-              .pill-clay { fill: #FFF3EB; stroke: #E5A073; stroke-width: 1; }
-              .pill-clay-txt { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 9.2px; font-weight: 700; fill: #B84700; }
+  <rect x="752" y="146" width="234" height="145" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="764" y="167" class="card-title">Authority, LOD &amp; Taxonomies</text>
+  <text x="764" y="185" class="mono-txt">catalog.contributors (F10/F11)</text>
+  <text x="764" y="201" class="mono-txt">catalog.semantic_links (4-tier)</text>
+  <text x="764" y="217" class="mono-txt">catalog.tags / map_attachments</text>
+  <text x="764" y="233" class="body-txt">• Work, Expression, Manifestation</text>
+  <text x="764" y="249" class="body-txt">  &amp; Contributor LOD (owl:sameAs</text>
+  <text x="764" y="265" class="body-txt">  vs rdfs:seeAlso custom_url)</text>
 
-              .edge-fk { fill: none; stroke: #2B3D4F; stroke-width: 1.8; stroke-linejoin: round; }
-              .edge-m { fill: none; stroke: #D15400; stroke-width: 2; stroke-linejoin: round; }
-              .mk-fk { fill: #2B3D4F; }
-              .mk-m { fill: #D15400; }
+  <!-- NEW C160 / C161 Metadata Lake Card inside catalog -->
+  <rect x="42" y="310" width="944" height="310" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="2.2"/>
+  <rect x="56" y="322" width="168" height="22" rx="6" fill="#D1FAE5" stroke="#10B981" stroke-width="1"/>
+  <text x="140" y="337" text-anchor="middle" class="pill-txt" fill="#065F46">NEW v1.3.1 • C160 / C161</text>
+  <text x="236" y="338" class="card-title">catalog.raw_metadata_snapshots — JSONB Metadata Lake Staging &amp; Replay Table</text>
 
-              .legend-bg { fill: #F6F2EA; stroke: #E6DFD3; stroke-width: 1.4; }
-              .legend-h { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; fill: #2B3D4F; }
-              .legend-t { font-family: system-ui, -apple-system, 'Inter', sans-serif; font-size: 11px; font-weight: 500; fill: #2B3D4F; }
-            </style>
-            <defs>
-              <pattern id="b3-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#E6DFD3" stroke-width="0.6" opacity="0.5"/>
-              </pattern>
-              <filter id="b3-sh" x="-6%" y="-6%" width="112%" height="118%">
-                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#2B3D4F" flood-opacity="0.08"/>
-              </filter>
-              <marker id="b3-mk-fk" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-fk"/></marker>
-              <marker id="b3-mk-m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9.5 5 L 0 8.8 z" class="mk-m"/></marker>
-            </defs>
+  <!-- Left column of Metadata Lake: Columns & Constraints -->
+  <rect x="56" y="354" width="445" height="250" rx="8" fill="#F0FDF4" stroke="#6EE7B7" stroke-width="1.2"/>
+  <text x="70" y="375" class="card-sub" fill="#065F46">Physical Columns, Deduplication &amp; Foreign Keys</text>
+  <text x="70" y="395" class="mono-txt">id                 SERIAL PRIMARY KEY</text>
+  <text x="70" y="412" class="mono-txt">source             VARCHAR(64) NOT NULL  -- isbn_bn, discogs, goodreads...</text>
+  <text x="70" y="429" class="mono-txt">external_id        VARCHAR(255)          -- provider record / release ID</text>
+  <text x="70" y="446" class="mono-txt">identifier_norm    VARCHAR(128) INDEXED  -- normalized ISBN/ISSN/EAN</text>
+  <text x="70" y="463" class="mono-txt">media_category     VARCHAR(32)           -- book, music, movie, game...</text>
+  <text x="70" y="480" class="mono-txt">payload            JSONB NOT NULL        -- raw provider / CSV payload</text>
+  <text x="70" y="497" class="mono-txt">payload_sha256     CHAR(64) NOT NULL     -- canonical JSON SHA-256</text>
+  <text x="70" y="514" class="mono-txt">UNIQUE (source, external_id, identifier_norm, payload_sha256)</text>
+  <text x="70" y="531" class="mono-txt">  CONSTRAINT uq_raw_metadata_snapshot_dedup</text>
+  <text x="70" y="552" class="mono-txt">manifestation_id   INT FK -&gt; catalog.manifestations(id) ON DELETE SET NULL</text>
+  <text x="70" y="569" class="mono-txt">work_id            INT FK -&gt; catalog.works(id) ON DELETE SET NULL</text>
+  <text x="70" y="586" class="mono-txt">captured_at        TIMESTAMPTZ DEFAULT now()</text>
 
-            <!-- Background -->
-            <rect x="0" y="0" width="1440" height="940" class="bg"/>
-            <rect x="0" y="0" width="1440" height="940" fill="url(#b3-grid)"/>
+  <!-- Right column of Metadata Lake: Flows & Consumers -->
+  <rect x="518" y="354" width="452" height="250" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.2"/>
+  <text x="532" y="375" class="card-sub" fill="#1E3A8A">Ingestion, Cross-Worker Persistence &amp; Deterministic Replay</text>
+  <text x="532" y="398" class="card-title">1. Provider Lookup &amp; Enrichment Capture (C160)</text>
+  <text x="532" y="415" class="body-txt">• Every external strategy response (BN, OpenLibrary, Discogs, BGG, TMDB,</text>
+  <text x="532" y="430" class="body-txt">  MusicBrainz, Rebrickable) upserts idempotent raw JSONB snapshots before</text>
+  <text x="532" y="445" class="body-txt">  mapping, deduplicated via uq_raw_metadata_snapshot_dedup.</text>
 
-            <!-- Header -->
-            <text x="32" y="34" class="title">03 · PostgreSQL 18 Multi-Schema Physical DB &amp; Merge Integrity</text>
-            <text x="32" y="55" class="sub">Blueprint 3 of 12  •  7 Schemas (auth, catalog, inventory, social, federation, config, public), GIN FTS &amp; frbr_merge.py</text>
-            <rect x="1256" y="16" width="152" height="32" rx="16" class="ver-pill"/>
-            <circle cx="1276" cy="32" r="4" class="ver-dot"/>
-            <text x="1338" y="36" text-anchor="middle" class="ver-pill-txt">iqoqo v1.3.0</text>
+  <text x="532" y="472" class="card-title">2. External Import Preview Persistence (C161)</text>
+  <text x="532" y="489" class="body-txt">• POST /api/imports/preview persists parsed Goodreads CSV, Discogs CSV,</text>
+  <text x="532" y="504" class="body-txt">  and Discogs API collection rows into raw_metadata_snapshots + Valkey</text>
+  <text x="532" y="519" class="body-txt">  RedisCache, enabling multi-worker Gunicorn &amp; async Celery commit replay.</text>
 
-            <!-- ==================== ROW 1: AUTH, CATALOG, INVENTORY ==================== -->
-            <!-- 1. auth (11 tables) -->
-            <rect x="32" y="74" width="340" height="278" rx="12" class="sch-indigo"/>
-            <rect x="44" y="84" width="44" height="18" rx="4" class="b-indigo"/>
-            <text x="66" y="96" text-anchor="middle" class="b-txt">auth</text>
-            <text x="96" y="97" class="sch-title">IDENTITY &amp; RBAC</text>
-            <text x="358" y="96" text-anchor="end" class="sch-meta">11 TABLES</text>
+  <text x="532" y="546" class="card-title">3. Re-Mapping &amp; FRBR Merge Reconciliation</text>
+  <text x="532" y="563" class="body-txt">• Enables zero-network re-extraction when FRBR mapping rules evolve.</text>
+  <text x="532" y="578" class="body-txt">• Included in frbr_merge.py FK repointing (work_id &amp; manifestation_id).</text>
 
-            <g filter="url(#b3-sh)">
-              <rect x="44" y="110" width="316" height="106" rx="8" class="card"/>
-              <text x="54" y="128" class="c-title">Core Accounts &amp; RBAC</text>
-              <text x="54" y="146" class="c-mono">users (Scrypt, apple_id, TOTP)</text>
-              <text x="54" y="163" class="c-mono">roles • permissions</text>
-              <text x="54" y="180" class="c-mono">user_roles • role_permissions</text>
-              <text x="54" y="201" class="c-teal">UUID PKs (users.id → owner_id FKs)</text>
+  <!-- Arrows from raw_metadata_snapshots to works & manifestations -->
+  <path d="M 160 310 L 160 295" stroke="#059669" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
+  <path d="M 615 310 L 615 295" stroke="#059669" stroke-width="1.8" marker-end="url(#arrowEmerald)"/>
 
-              <rect x="44" y="226" width="316" height="114" rx="8" class="card"/>
-              <text x="54" y="244" class="c-title">Tokens, Consent &amp; Friends</text>
-              <text x="54" y="262" class="c-mono">personal_access_tokens (iqo_ SHA-256)</text>
-              <text x="54" y="279" class="c-mono">token_blocklist • user_consents</text>
-              <text x="54" y="296" class="c-mono">account_action_tokens</text>
-              <text x="54" y="313" class="c-mono">oauth_exchange_codes</text>
-              <text x="54" y="330" class="c-mono">user_friendships (mutual accept)</text>
-            </g>
+  <!-- Schema 2: inventory -->
+  <rect x="1024" y="108" width="552" height="310" rx="12" fill="#ECFDF5" fill-opacity="0.75" stroke="#10B981" stroke-width="1.8"/>
+  <text x="1042" y="132" class="zone-title" fill="#047857">SCHEMA 2: inventory (F5 Physical Copies, Custody &amp; Curation)</text>
 
-            <!-- 2. catalog (18 tables) -->
-            <rect x="390" y="74" width="536" height="278" rx="12" class="sch"/>
-            <rect x="402" y="84" width="60" height="18" rx="4" class="b-indigo"/>
-            <text x="432" y="96" text-anchor="middle" class="b-txt">catalog</text>
-            <text x="470" y="97" class="sch-title">SHARED BIBLIOGRAPHIC GRAPH</text>
-            <text x="912" y="96" text-anchor="end" class="sch-meta">18 TABLES</text>
+  <rect x="1042" y="146" width="516" height="128" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="1056" y="167" class="card-title">inventory.items (F5_Item) &amp; Lifecycle Logs</text>
+  <text x="1056" y="185" class="mono-txt">id PK, user_id FK -&gt; auth.users, manifestation_id FK -&gt; catalog.manifestations</text>
+  <text x="1056" y="201" class="mono-txt">visibility (public|friends_only|private), physical_location, local_barcode</text>
+  <text x="1056" y="217" class="body-txt">• inventory.item_status_logs (custody/condition audit) • inventory.reading_sessions</text>
+  <text x="1056" y="233" class="body-txt">• inventory.user_work_intents (wishlist / to-read / owned intents)</text>
+  <text x="1056" y="249" class="body-txt">• inventory.loan_requests (CIDOC CRM E10 transfer of custody)</text>
 
-            <g filter="url(#b3-sh)">
-              <rect x="402" y="110" width="250" height="148" rx="8" class="card"/>
-              <text x="412" y="128" class="c-title">Core WEMI &amp; Relations</text>
-              <text x="412" y="146" class="c-mono">works • expressions • manifestations</text>
-              <text x="412" y="163" class="c-mono">contributors</text>
-              <text x="412" y="180" class="c-mono">work/expr/manif_contributions</text>
-              <text x="412" y="197" class="c-mono">work_parts • work_series_memberships</text>
-              <text x="412" y="214" class="c-mono">work_expansion_links</text>
-              <text x="412" y="233" class="c-clay">work_relations (v1.2.0 NEW)</text>
+  <rect x="1042" y="284" width="516" height="118" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="1056" y="305" class="card-title">Dedup, Work Links &amp; Custodian Queues (in inventory)</text>
+  <text x="1056" y="323" class="mono-txt">inventory.duplicate_candidates   inventory.work_link_candidates</text>
+  <text x="1056" y="339" class="mono-txt">inventory.entity_audit_logs      inventory.metadata_refetch_log</text>
+  <text x="1056" y="355" class="mono-txt">inventory.escalation_requests    inventory.media_type_requests</text>
+  <text x="1056" y="373" class="body-txt">• Cross-schema FKs to catalog.works / expressions / manifestations</text>
 
-              <rect x="662" y="110" width="252" height="148" rx="8" class="card"/>
-              <text x="672" y="128" class="c-title">Containers, Gallery &amp; Tags</text>
-              <text x="672" y="146" class="c-mono">boardgame_mechanics</text>
-              <text x="672" y="163" class="c-mono">container_aggregations</text>
-              <text x="672" y="180" class="c-mono">semantic_links (polymorphic LOD)</text>
-              <text x="672" y="197" class="c-teal">image_scans (cover gallery)</text>
-              <text x="672" y="214" class="c-mono">reading_roadmaps • roadmap_items</text>
-              <text x="672" y="233" class="c-mono">tags</text>
+  <!-- Schema 3: auth -->
+  <rect x="1024" y="434" width="268" height="204" rx="12" fill="#FEF3C7" fill-opacity="0.7" stroke="#F59E0B" stroke-width="1.8"/>
+  <text x="1040" y="458" class="zone-title" fill="#B45309">SCHEMA 3: auth</text>
+  <rect x="1040" y="470" width="236" height="154" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+  <text x="1052" y="490" class="card-title">Identity, RBAC &amp; Tokens</text>
+  <text x="1052" y="508" class="mono-txt">auth.users (TOTP, RSA keys)</text>
+  <text x="1052" y="524" class="mono-txt">auth.roles / user_roles</text>
+  <text x="1052" y="540" class="mono-txt">auth.friendships</text>
+  <text x="1052" y="556" class="mono-txt">auth.personal_access_tokens</text>
+  <text x="1052" y="572" class="mono-txt">auth.shared_collection_links</text>
+  <text x="1052" y="588" class="mono-txt">auth.oauth_accounts</text>
 
-              <rect x="402" y="268" width="512" height="72" rx="8" class="card-teal"/>
-              <text x="412" y="286" class="c-title">PostgreSQL 18 Full-Text &amp; JSONB Indexing</text>
-              <text x="412" y="305" class="c-teal">GIN FTS: ix_works_fts • ix_manifestations_fts • search_vector</text>
-              <text x="412" y="324" class="c-body">Immutable-by-default shared catalog decoupled from tenant inventory copies</text>
-            </g>
+  <!-- Schema 4: social -->
+  <rect x="1308" y="434" width="268" height="204" rx="12" fill="#F3E8FF" fill-opacity="0.75" stroke="#8B5CF6" stroke-width="1.8"/>
+  <text x="1324" y="458" class="zone-title" fill="#6D28D9">SCHEMA 4: social</text>
+  <rect x="1324" y="470" width="236" height="154" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+  <text x="1336" y="490" class="card-title">Ratings, Reviews &amp; Alerts</text>
+  <text x="1336" y="510" class="mono-txt">social.feedback_items</text>
+  <text x="1336" y="528" class="mono-txt">  (Work ratings &amp; reviews)</text>
+  <text x="1336" y="548" class="mono-txt">social.feedback_comments</text>
+  <text x="1336" y="568" class="mono-txt">social.notifications</text>
+  <text x="1336" y="592" class="body-txt">• Populated by manual UI &amp;</text>
+  <text x="1336" y="608" class="body-txt">  C161 Goodreads/Discogs import</text>
 
-            <!-- 3. inventory (19 tables) -->
-            <rect x="944" y="74" width="464" height="278" rx="12" class="sch-indigo"/>
-            <rect x="956" y="84" width="74" height="18" rx="4" class="b-indigo"/>
-            <text x="993" y="96" text-anchor="middle" class="b-txt">inventory</text>
-            <text x="1038" y="97" class="sch-title">TENANT COPIES &amp; QUEUES</text>
-            <text x="1394" y="96" text-anchor="end" class="sch-meta">19 TABLES</text>
+  <!-- Schema 5: federation -->
+  <rect x="24" y="656" width="500" height="186" rx="12" fill="#FCE7F3" fill-opacity="0.65" stroke="#EC4899" stroke-width="1.8"/>
+  <text x="42" y="680" class="zone-title" fill="#BE185D">SCHEMA 5: federation (ActivityPub S2S &amp; Consent)</text>
+  <rect x="42" y="692" width="464" height="136" rx="8" fill="#FFFFFF" stroke="#DB2777" stroke-width="1.4"/>
+  <text x="56" y="712" class="card-title">Federated Nodes, Actors, Followers &amp; Privacy Opt-In</text>
+  <text x="56" y="730" class="mono-txt">federation.federation_instances   federation.federation_actors</text>
+  <text x="56" y="746" class="mono-txt">federation.federation_followers   federation.federation_activities</text>
+  <text x="56" y="762" class="mono-txt">federation.federation_consents (federated_collection, remote_discovery)</text>
+  <text x="56" y="782" class="body-txt">• Enforces per-user opt-in across SPARQL snapshots, /graph traversal, &amp; S2S outbox</text>
+  <text x="56" y="798" class="body-txt">• Actor RSA-2048 private keys encrypted at rest via Fernet (SECRET_KEY)</text>
 
-            <g filter="url(#b3-sh)">
-              <rect x="956" y="110" width="440" height="106" rx="8" class="card"/>
-              <text x="966" y="128" class="c-title">Physical Copies &amp; Curation Ledgers</text>
-              <text x="966" y="146" class="c-clay">items (physical_location — v1.2.0 owner-gated)</text>
-              <text x="966" y="163" class="c-mono">item_status_logs • item_custody_events • entity_audit_logs</text>
-              <text x="966" y="180" class="c-mono">duplicate_candidates • escalation_requests • loan_requests</text>
-              <text x="966" y="197" class="c-clay">work_link_candidates (NEW) • metadata_refetch_logs</text>
+  <!-- Schema 6 & 7: config & public -->
+  <rect x="542" y="656" width="462" height="186" rx="12" fill="#F1F5F9" stroke="#64748B" stroke-width="1.8"/>
+  <text x="560" y="680" class="zone-title" fill="#334155">SCHEMA 6 &amp; 7: config &amp; public</text>
+  <rect x="560" y="692" width="426" height="136" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.4"/>
+  <text x="574" y="712" class="card-title">Runtime Settings &amp; Alembic Migration State</text>
+  <text x="574" y="732" class="mono-txt">config.instance_settings</text>
+  <text x="574" y="748" class="body-txt">• Fernet-encrypted API credentials (Discogs, BGG, Allegro, TMDB, LLM)</text>
+  <text x="574" y="764" class="body-txt">• Instance toggles: maintenance_mode, registration_enabled, fair_trade</text>
+  <text x="574" y="784" class="mono-txt">public.alembic_version</text>
+  <text x="574" y="800" class="body-txt">• Linear migration DAG enforced at startup by one-shot migration gate</text>
 
-              <rect x="956" y="226" width="440" height="114" rx="8" class="card"/>
-              <text x="966" y="244" class="c-title">Collections, Shares, Notes &amp; Telemetry</text>
-              <text x="966" y="262" class="c-mono">item_tags • user_collections • user_collection_items</text>
-              <text x="966" y="279" class="c-mono">user_work_intents • shared_collections • shared_collection_items</text>
-              <text x="966" y="296" class="c-mono">social_feedbacks • social_notes</text>
-              <text x="966" y="317" class="c-teal">llm_telemetry • scan_telemetry (AI &amp; Vision audit)</text>
-            </g>
+  <!-- FRBR Merge Integrity Box (app/core/frbr_merge.py) -->
+  <rect x="1024" y="656" width="552" height="186" rx="12" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.8"/>
+  <text x="1042" y="680" class="zone-title" fill="#1E3A8A">CROSS-SCHEMA FRBR MERGE INTEGRITY (app/core/frbr_merge.py)</text>
+  <rect x="1042" y="692" width="516" height="136" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.4"/>
+  <text x="1056" y="712" class="card-title">Transactional Deduplication &amp; Foreign-Key Repointing</text>
+  <text x="1056" y="730" class="mono-txt">Work -&gt; Work:         20 FKs across 14 tables (incl. raw_metadata_snapshots)</text>
+  <text x="1056" y="746" class="mono-txt">Manifestation -&gt; M.:  Repoints items, image_scans, raw_metadata_snapshots</text>
+  <text x="1056" y="762" class="mono-txt">Contributor -&gt; C.:    Repoints contributions + SemanticLink deduplication</text>
+  <text x="1056" y="782" class="body-txt">• Emits ActivityStreams Move tombstones &amp; owl:sameAs redirect provenance</text>
+  <text x="1056" y="798" class="body-txt">• Recomputes PostgreSQL tsvector FTS &amp; invalidates Valkey cache atomically</text>
 
-            <!-- Cross-schema FK hints -->
-            <path d="M 944 162 L 928 162" class="edge-fk" marker-end="url(#b3-mk-fk)"/>
-            <path d="M 390 162 L 374 162" class="edge-fk" marker-end="url(#b3-mk-fk)"/>
+  <!-- Bottom Pipeline Strip: Replay & Import Flow -->
+  <rect x="24" y="862" width="1552" height="232" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="44" y="888" class="card-title">C160 / C161 Metadata Lake &amp; Import Persistence Lifecycle (Cross-Worker Safe)</text>
 
-            <!-- ==================== ROW 2: SOCIAL, FEDERATION (NEW), CONFIG, PUBLIC ==================== -->
-            <!-- 4. social (3 tables) -->
-            <rect x="32" y="376" width="294" height="196" rx="12" class="sch"/>
-            <rect x="44" y="386" width="52" height="18" rx="4" class="b-indigo"/>
-            <text x="70" y="398" text-anchor="middle" class="b-txt">social</text>
-            <text x="104" y="399" class="sch-title">TICKETS &amp; ALERTS</text>
-            <text x="312" y="398" text-anchor="end" class="sch-meta">3 TABLES</text>
-            <g filter="url(#b3-sh)">
-              <rect x="44" y="414" width="270" height="144" rx="8" class="card"/>
-              <text x="54" y="434" class="c-title">In-App Feedback &amp; Bell</text>
-              <text x="54" y="456" class="c-mono">• feedback_items</text>
-              <text x="54" y="476" class="c-mono">• feedback_comments</text>
-              <text x="54" y="496" class="c-mono">• notifications</text>
-              <text x="54" y="524" class="c-body">Threaded ticket comments &amp;</text>
-              <text x="54" y="540" class="c-body">persistent notification center</text>
-            </g>
+  <rect x="44" y="904" width="330" height="168" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.3"/>
+  <text x="58" y="925" class="card-sub" fill="#1D4ED8">A. Capture &amp; Canonical Hashing</text>
+  <text x="58" y="945" class="body-txt">1. External API lookup (ISBN/ISSN/UPC/ID) or</text>
+  <text x="58" y="960" class="body-txt">   /import upload (Goodreads/Discogs) arrives.</text>
+  <text x="58" y="978" class="body-txt">2. Compute deterministic payload_sha256 over</text>
+  <text x="58" y="993" class="body-txt">   sorted JSON keys + identifier_norm.</text>
+  <text x="58" y="1011" class="body-txt">3. INSERT ... ON CONFLICT DO NOTHING on</text>
+  <text x="58" y="1026" class="mono-txt">   uq_raw_metadata_snapshot_dedup.</text>
+  <text x="58" y="1046" class="body-txt">4. Zero duplicate rows on repeated scans.</text>
 
-            <!-- 5. federation (NEW dedicated schema, 5 tables) -->
-            <rect x="344" y="376" width="412" height="196" rx="12" class="sch-teal"/>
-            <rect x="356" y="386" width="76" height="18" rx="4" class="b-teal"/>
-            <text x="394" y="398" text-anchor="middle" class="b-txt">federation</text>
-            <rect x="438" y="386" width="72" height="18" rx="4" class="b-clay"/>
-            <text x="474" y="398" text-anchor="middle" class="b-txt">NEW SCHEMA</text>
-            <text x="742" y="398" text-anchor="end" class="sch-meta">5 TABLES</text>
-            <g filter="url(#b3-sh)">
-              <rect x="356" y="414" width="388" height="144" rx="8" class="card-teal"/>
-              <text x="368" y="434" class="c-title">Dedicated ActivityPub S2S State Schema</text>
-              <text x="368" y="456" class="c-mono">• federation_instances (3-tier trust_level)</text>
-              <text x="368" y="474" class="c-mono">• federation_actors (RSA publicKeyPem)</text>
-              <text x="368" y="492" class="c-mono">• federation_followers</text>
-              <text x="368" y="510" class="c-mono">• federation_activities (Inbox/Outbox audit)</text>
-              <text x="368" y="528" class="c-mono">• federation_consents (opt-in privacy gates)</text>
-              <text x="368" y="548" class="c-teal">Cleanly isolated from social tickets in v1.2.0</text>
-            </g>
+  <path d="M 374 988 L 418 988" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
-            <!-- 6. config (1 table) -->
-            <rect x="774" y="376" width="282" height="196" rx="12" class="sch"/>
-            <rect x="786" y="386" width="54" height="18" rx="4" class="b-indigo"/>
-            <text x="813" y="398" text-anchor="middle" class="b-txt">config</text>
-            <text x="848" y="399" class="sch-title">SETTINGS</text>
-            <text x="1042" y="398" text-anchor="end" class="sch-meta">1 TABLE</text>
-            <g filter="url(#b3-sh)">
-              <rect x="786" y="414" width="258" height="144" rx="8" class="card"/>
-              <text x="796" y="434" class="c-title">instance_settings</text>
-              <text x="796" y="458" class="c-body">Fernet-encrypted operator</text>
-              <text x="796" y="474" class="c-body">configuration overrides</text>
-              <text x="796" y="490" class="c-body">keyed from SECRET_KEY.</text>
-              <text x="796" y="520" class="c-clay">Row keys masked in Admin UI</text>
-              <text x="796" y="540" class="c-mono">Drift checked by make status</text>
-            </g>
+  <rect x="424" y="904" width="350" height="168" rx="8" fill="#F0FDF4" stroke="#10B981" stroke-width="1.4"/>
+  <text x="438" y="925" class="card-sub" fill="#065F46">B. Cross-Worker Import Preview (C161)</text>
+  <text x="438" y="945" class="body-txt">1. POST /api/imports/preview stores normalized</text>
+  <text x="438" y="960" class="body-txt">   rows in catalog.raw_metadata_snapshots AND</text>
+  <text x="438" y="975" class="body-txt">   Valkey RedisCache (shared across Gunicorn).</text>
+  <text x="438" y="993" class="body-txt">2. Any Gunicorn worker can serve preview edits</text>
+  <text x="438" y="1008" class="body-txt">   and POST /api/imports/commit without sticky</text>
+  <text x="438" y="1023" class="body-txt">   sessions or in-memory worker drift.</text>
+  <text x="438" y="1043" class="body-txt">3. Celery import_external_collection_task</text>
+  <text x="438" y="1058" class="body-txt">   reads snapshot IDs directly from PostgreSQL.</text>
 
-            <!-- 7. public (1 table + SQLite note) -->
-            <rect x="1074" y="376" width="334" height="196" rx="12" class="sch"/>
-            <rect x="1086" y="386" width="52" height="18" rx="4" class="b-muted"/>
-            <text x="1112" y="398" text-anchor="middle" class="b-txt">public</text>
-            <text x="1146" y="399" class="sch-title">MIGRATIONS &amp; SQLITE</text>
-            <text x="1394" y="398" text-anchor="end" class="sch-meta">1 TABLE</text>
-            <g filter="url(#b3-sh)">
-              <rect x="1086" y="414" width="310" height="78" rx="8" class="card"/>
-              <text x="1096" y="432" class="c-title">public.alembic_version</text>
-              <text x="1096" y="450" class="c-body">Linear single-head DAG (len(rev) &lt;= 32)</text>
-              <text x="1096" y="470" class="c-clay">Head: v1_2_0_item_physical_location</text>
+  <path d="M 774 988 L 818 988" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmerald)"/>
 
-              <rect x="1086" y="500" width="310" height="58" rx="8" class="card-sub"/>
-              <text x="1096" y="518" class="c-title">SQLite Unit Test Collapse</text>
-              <text x="1096" y="536" class="c-mono">Non-postgresql DATABASE_URL → schema=None</text>
-            </g>
+  <rect x="824" y="904" width="350" height="168" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.4"/>
+  <text x="838" y="925" class="card-sub" fill="#1E40AF">C. FRBR Materialization &amp; FK Back-Link</text>
+  <text x="838" y="945" class="body-txt">1. Mapper creates/matches Work (F1), Expression</text>
+  <text x="838" y="960" class="body-txt">   (F2), Manifestation (F3), and Item (F5).</text>
+  <text x="838" y="978" class="body-txt">2. Updates raw_metadata_snapshots.work_id &amp;</text>
+  <text x="838" y="993" class="body-txt">   manifestation_id FKs for full lineage.</text>
+  <text x="838" y="1011" class="body-txt">3. Writes ItemStatusLog, SocialFeedback</text>
+  <text x="838" y="1026" class="body-txt">   (ratings/reviews), &amp; UserWorkIntent (wishlist).</text>
+  <text x="838" y="1046" class="body-txt">4. Triggers async tsvector FTS &amp; cover fetch.</text>
 
-            <!-- ==================== BOTTOM BAND: frbr_merge.py CONSOLIDATION MAP ==================== -->
-            <rect x="32" y="600" width="1376" height="270" rx="14" class="sch-clay"/>
-            <rect x="46" y="612" width="60" height="19" rx="5" class="b-clay"/>
-            <text x="76" y="625" text-anchor="middle" class="b-txt">MERGE</text>
-            <text x="116" y="626" class="sch-title">frbr_merge.py NON-DESTRUCTIVE CONSOLIDATION MAP (v1.2.0)</text>
-            <rect x="1056" y="611" width="336" height="20" rx="5" class="card-crimson"/>
-            <text x="1224" y="624" text-anchor="middle" class="c-crimson">CI Gate: make test-merge-integrity-pg (PostgreSQL FK)</text>
+  <path d="M 1174 988 L 1218 988" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrowViolet)"/>
 
-            <!-- Merge Card 1: Work -> Work -->
-            <g filter="url(#b3-sh)">
-              <rect x="46" y="644" width="438" height="210" rx="10" class="card-clay"/>
-              <text x="60" y="666" class="c-title">Work → Work</text>
-              <rect x="316" y="652" width="154" height="20" rx="5" class="pill-clay"/>
-              <text x="393" y="665" text-anchor="middle" class="pill-clay-txt">20 Total Ref-Points</text>
-              <text x="60" y="690" class="c-clay">19 real FKs across 13 tables + SemanticLink</text>
-              <text x="60" y="710" class="c-body">• Includes WorkRelation &amp; WorkLinkCandidate (v1.2.0)</text>
-              <text x="60" y="728" class="c-body">• Re-points BOTH ON DELETE CASCADE &amp; SET NULL</text>
-              <text x="60" y="746" class="c-body">• Collapses natural-key unique collisions onto survivor</text>
-              <text x="60" y="764" class="c-body">• Row-level SQL DELETE (never ORM cascade wipeout)</text>
-              <rect x="60" y="782" width="410" height="56" rx="7" class="card-sub"/>
-              <text x="70" y="801" class="c-mono">Retired Work IRI emits ActivityStreams Tombstone</text>
-              <text x="70" y="819" class="c-mono">&amp; HTTP 301 permanent redirect to surviving Work</text>
-            </g>
-
-            <!-- Merge Card 2: Expression -> Expression -->
-            <g filter="url(#b3-sh)">
-              <rect x="502" y="644" width="436" height="210" rx="10" class="card-indigo"/>
-              <text x="516" y="666" class="c-title">Expression → Expression</text>
-              <rect x="780" y="652" width="144" height="20" rx="5" class="pill"/>
-              <text x="852" y="665" text-anchor="middle" class="pill-txt">8 Total Ref-Points</text>
-              <text x="516" y="690" class="c-mono">7 real FKs across 7 tables + SemanticLink</text>
-              <text x="516" y="712" class="c-body">• Re-parents all child Manifestations atomically</text>
-              <text x="516" y="732" class="c-body">• Migrates UserWorkIntent wishlist bindings</text>
-              <text x="516" y="752" class="c-body">• Preserves ExpressionContribution performance credits</text>
-              <text x="516" y="772" class="c-body">• Re-points polymorphic SemanticLink (entity_type='expr')</text>
-              <rect x="516" y="792" width="408" height="46" rx="7" class="card-sub"/>
-              <text x="526" y="812" class="c-teal">Mechanical Coverage: tests/test_frbr_merge_coverage.py</text>
-              <text x="526" y="828" class="c-body">Fails build if any new FK column is unmapped</text>
-            </g>
-
-            <!-- Merge Card 3: Manifestation -> Manifestation -->
-            <g filter="url(#b3-sh)">
-              <rect x="956" y="644" width="436" height="210" rx="10" class="card-indigo"/>
-              <text x="970" y="666" class="c-title">Manifestation → Manifestation</text>
-              <rect x="1228" y="652" width="150" height="20" rx="5" class="pill"/>
-              <text x="1303" y="665" text-anchor="middle" class="pill-txt">10 Total Ref-Points</text>
-              <text x="970" y="690" class="c-mono">9 real FKs across 9 tables + SemanticLink</text>
-              <text x="970" y="712" class="c-body">• Guarantees zero orphaned physical Items</text>
-              <text x="970" y="732" class="c-body">• Preserves lending histories &amp; ItemCustodyEvents</text>
-              <text x="970" y="752" class="c-teal">• Migrates contributed ImageScan gallery records</text>
-              <text x="970" y="772" class="c-body">• Preserves UserWorkIntent wishlists &amp; reading roadmaps</text>
-              <rect x="970" y="792" width="408" height="46" rx="7" class="card-sub"/>
-              <text x="980" y="812" class="c-mono">Single Shared Map: Manual Merge + Duplicate Queue</text>
-              <text x="980" y="828" class="c-body">Eliminates drift between curator workflows</text>
-            </g>
-
-            <!-- Legend Bar -->
-            <rect x="32" y="886" width="1376" height="40" rx="10" class="legend-bg"/>
-            <text x="50" y="910" class="legend-h">LEGEND:</text>
-            <rect x="126" y="897" width="18" height="18" rx="4" class="b-indigo"/>
-            <text x="152" y="910" class="legend-t">PostgreSQL 18 Schema Boundary</text>
-            <rect x="394" y="897" width="18" height="18" rx="4" class="b-clay"/>
-            <text x="420" y="910" class="legend-t">v1.2.0 New Table / Schema / Merge Update</text>
-            <rect x="720" y="897" width="18" height="18" rx="4" class="b-teal"/>
-            <text x="746" y="910" class="legend-t">Dedicated Federation / GIN FTS / Gallery</text>
-            <line x1="1048" y1="906" x2="1092" y2="906" class="edge-fk" marker-end="url(#b3-mk-fk)"/>
-            <text x="1102" y="910" class="legend-t">Cross-Schema FK</text>
-            <rect x="1238" y="897" width="18" height="18" rx="4" class="b-crimson"/>
-            <text x="1264" y="910" class="legend-t">CI Integrity Gate</text>
-          </svg>
+  <rect x="1224" y="904" width="332" height="168" rx="8" fill="#FAF5FF" stroke="#8B5CF6" stroke-width="1.4"/>
+  <text x="1238" y="925" class="card-sub" fill="#6D28D9">D. Deterministic Offline Replay (C160)</text>
+  <text x="1238" y="945" class="body-txt">1. Custodians/operators replay stored JSONB</text>
+  <text x="1238" y="960" class="body-txt">   payloads without hitting rate-limited external</text>
+  <text x="1238" y="975" class="body-txt">   provider APIs.</text>
+  <text x="1238" y="993" class="body-txt">2. Backfills newly added FRBR fields (e.g.,</text>
+  <text x="1238" y="1008" class="body-txt">   series, F2 language/topics, combo carriers)</text>
+  <text x="1238" y="1023" class="body-txt">   while preserving user-curated overrides.</text>
+  <text x="1238" y="1043" class="body-txt">3. Full audit trail in entity_audit_logs.</text>
+</svg>

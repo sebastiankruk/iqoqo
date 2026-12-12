@@ -36,13 +36,42 @@ from app.utils.musicbrainz import fetch_audio_metadata
 from app.utils.tmdb import clean_video_title, fetch_video_metadata
 from app.utils.upc import resolve_physical_media
 
+#: Keys belonging exclusively to Manifestation/carrier tiers that must not leak into Work.meta.
+WORK_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"publisher"})
 #: Keys belonging exclusively to Work/Expression tiers that must not leak into Manifestation.meta.
-_MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+_MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = MANIFESTATION_DISALLOWED_META_KEYS
 
 
 def _strip_cross_tier_manifestation_keys(meta_dict: dict[str, Any]) -> dict[str, Any]:
     """Remove Work/Expression-tier keys from a Manifestation metadata dictionary."""
     return {k: v for k, v in meta_dict.items() if k not in _MANIFESTATION_DISALLOWED_META_KEYS}
+
+
+def _capture_lake_snapshot(
+    manifestation: Manifestation,
+    meta: dict[str, Any],
+    *,
+    identifier: str | None = None,
+    media_category: str | None = None,
+) -> None:
+    """Non-blocking Metadata Lake capture hook for external provider payloads (C160)."""
+    source_name = str(meta.get("data_source") or meta.get("source") or "").strip()
+    if not source_name:
+        return
+    from app.core.metadata_lake_service import MetadataLakeService
+
+    ext_id = str(identifier or meta.get("isbn") or meta.get("barcode") or meta.get("identifier") or manifestation.id)
+    work_id = manifestation.expression.work_id if manifestation.expression else None
+    MetadataLakeService.record_snapshot(
+        source=source_name,
+        external_id=ext_id,
+        payload=meta.get("raw_payload") or meta,
+        identifier_norm=identifier,
+        media_category=media_category,
+        manifestation_id=manifestation.id,
+        work_id=work_id,
+    )
 
 
 def _extract_genres(meta: dict) -> list[str]:
@@ -313,6 +342,13 @@ class IngestService:
             raw_payload=raw_payload,
         )
         db.session.add(manifestation)
+        db.session.flush()
+        _capture_lake_snapshot(
+            manifestation,
+            meta,
+            identifier=str(meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title),
+            media_category=content_type,
+        )
         db.session.commit()
 
         identifier = meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title
@@ -433,6 +469,8 @@ class IngestService:
             raw_payload=meta.get("raw_payload") or meta,
         )
         db.session.add(manifestation)
+        db.session.flush()
+        _capture_lake_snapshot(manifestation, meta, identifier=isbn, media_category="book")
         db.session.commit()
 
         # Trigger background processing to secure the cover natively

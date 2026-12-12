@@ -198,3 +198,56 @@ def test_clean_frbr_meta_drift_multi_batch_keyset_pagination(app) -> None:
             assert m is not None
             assert "Authors" not in (m.meta or {})
             assert "title" in (m.meta or {})
+
+
+def test_clean_frbr_meta_drift_cleans_orphaned_semantic_links(app) -> None:
+    """Orphaned SemanticLink rows for deleted entities are counted in dry-run and deleted in --apply."""
+    from app.db.contributions import Contributor
+    from app.db.core import SemanticLink
+
+    with app.app_context():
+        work = Work(title="Live Work", meta={})
+        db.session.add(work)
+        db.session.flush()
+        contrib = Contributor(name="Live Contributor", type="person")
+        db.session.add(contrib)
+        db.session.flush()
+
+        live_link = SemanticLink(
+            entity_type="work",
+            entity_id=work.id,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q1",
+            status="accepted",
+        )
+        orphan_expr_link = SemanticLink(
+            entity_type="expression",
+            entity_id=999999,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q2",
+            status="accepted",
+        )
+        orphan_contrib_link = SemanticLink(
+            entity_type="contributor",
+            entity_id=888888,
+            authority="dbpedia",
+            external_uri="http://dbpedia.org/resource/Orphan",
+            status="accepted",
+        )
+        db.session.add_all([live_link, orphan_expr_link, orphan_contrib_link])
+        db.session.commit()
+
+        live_id = live_link.id
+        orphan_ids = [orphan_expr_link.id, orphan_contrib_link.id]
+
+        dry_stats = clean_frbr_meta_drift(db.session, dry_run=True, batch_size=1)
+        assert dry_stats["orphaned_semantic_links_cleaned"] >= 2
+        for oid in orphan_ids:
+            assert db.session.get(SemanticLink, oid) is not None
+
+        apply_stats = clean_frbr_meta_drift(db.session, dry_run=False, batch_size=1)
+        assert apply_stats["orphaned_semantic_links_cleaned"] >= 2
+        db.session.expire_all()
+        assert db.session.get(SemanticLink, live_id) is not None
+        for oid in orphan_ids:
+            assert db.session.get(SemanticLink, oid) is None

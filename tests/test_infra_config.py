@@ -32,7 +32,7 @@ class TestRunScripts(unittest.TestCase):
         self.script_path.write_text(self.run_sh.read_text())
         self.script_path.chmod(0o755)
 
-        (self.work_dir / "pyproject.toml").write_text('[project]\nversion = "1.3.0"')
+        (self.work_dir / "pyproject.toml").write_text('[project]\nversion = "1.3.1"')
 
         # Create a mock bin directory to prevent actual execution of Docker/Flask
         self.bin_dir = self.work_dir / "bin"
@@ -274,8 +274,7 @@ exit 0
         self.assertIn("build-android", jobs)
         self.assertEqual(jobs["build-android"].get("runs-on"), "ubuntu-latest")
 
-        self.assertIn("build-ios", jobs)
-        self.assertEqual(jobs["build-ios"].get("runs-on"), "macos-15")
+        self.assertNotIn("build-ios", jobs)
 
     def test_makefile_mobile_targets(self):
         makefile_content = (self.repo_root / "Makefile").read_text()

@@ -92,6 +92,10 @@ def test_redis_success_configures_redis_cache():
         assert app.config["RATELIMIT_STORAGE_URI"] == test_redis_url
         assert app.config["CACHE_TYPE"] == "RedisCache"
         assert app.config["CACHE_REDIS_URL"] == test_redis_url
+        from app.core.cache import cache
+
+        with app.app_context():
+            assert type(cache.cache).__name__ == "RedisCache"
 
 
 def test_redis_missing_configures_memory_defaults():

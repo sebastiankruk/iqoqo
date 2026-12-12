@@ -18,11 +18,13 @@
 import Link from "next/link";
 import {
   Search,
+  ScanBarcode,
   ScanLine,
   Library,
   GitBranch,
   Loader2,
   Settings,
+  Upload,
   User,
   LogIn,
   LogOut,
@@ -63,6 +65,7 @@ import {
 import { useProfile, useAppConfig } from "@/lib/api/hooks";
 import { useMyEscalations } from "@/lib/api/escalations";
 import { ManageCollectionsModal } from "@/components/collection/manage-collections-modal";
+import { ThumbBarcodeJumpModal } from "@/components/dashboard/thumb-barcode-jump-modal";
 import { FeedbackModal } from "@/components/feedback/feedback-modal";
 import { NotificationCenter } from "@/components/dashboard/notification-center";
 import { setLocaleCookie } from "@/lib/locale-cookie";
@@ -85,6 +88,7 @@ export function Navbar() {
   const [manageCollOpen, setManageCollOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [searchPopupOpen, setSearchPopupOpen] = useState(false);
+  const [barcodeModalOpen, setBarcodeModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const { setTheme, theme } = useTheme();
@@ -175,7 +179,7 @@ export function Navbar() {
             {t("maintenanceMode")}
           </div>
         )}
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 sm:gap-4 px-6">
           {/* Brand */}
           <Link href="/" className="flex shrink-0 items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center">
@@ -200,8 +204,11 @@ export function Navbar() {
             )}
           </Link>
 
-          {/* Search – visible on all screens with max-width on mobile */}
-          <form onSubmit={handleSearch} className="relative mx-auto flex w-full max-w-[140px] sm:max-w-md flex-1">
+          {/* Search – visible on all screens with responsive width */}
+          <form
+            onSubmit={handleSearch}
+            className="relative mx-auto flex min-w-0 w-full max-w-[200px] sm:max-w-xl lg:max-w-2xl flex-1"
+          >
             <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
               <Search className="h-4 w-4 text-primary-foreground/50 dark:text-white/50" />
             </div>
@@ -230,15 +237,6 @@ export function Navbar() {
               <GitBranch className="h-3.5 w-3.5" />
               {t("graph")}
             </Link>
-            {mounted && profile && (
-              <Link
-                href="/profile"
-                className="hidden items-center gap-1.5 rounded-full border border-primary-foreground/20 px-3.5 py-1.5 text-xs font-medium text-primary-foreground/80 transition-colors hover:border-primary-foreground/40 hover:text-primary-foreground sm:flex dark:border-white/20 dark:text-white/90 dark:hover:text-white dark:hover:bg-transparent"
-              >
-                <User className="h-3.5 w-3.5" />
-                {t("profile")}
-              </Link>
-            )}
             {mounted && profile && !isFederationHead && (
               <div className="hidden sm:flex items-center gap-2">
                 <Link
@@ -309,6 +307,13 @@ export function Navbar() {
                       >
                         <Folder className="mr-2 h-4 w-4" /> {t("manageCollections")}
                       </DropdownMenuItem>
+                      {!isFederationHead && (
+                        <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
+                          <Link href="/import">
+                            <Upload className="mr-2 h-4 w-4" /> {t("importCollection")}
+                          </Link>
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
                         <Link href="/help">
                           <BookOpen className="mr-2 h-4 w-4" /> {t("helpDocs")}
@@ -557,6 +562,19 @@ export function Navbar() {
                 )}
               </div>
               <button
+                type="button"
+                onClick={() => {
+                  setSearchPopupOpen(false);
+                  setBarcodeModalOpen(true);
+                }}
+                data-testid="thumb-barcode-scan-button"
+                aria-label={t("barcodeScan")}
+                title={t("barcodeScan")}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-input text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95"
+              >
+                <ScanBarcode className="h-4 w-4" />
+              </button>
+              <button
                 type="submit"
                 className="flex h-10 items-center justify-center rounded-xl bg-accent px-3.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90 active:scale-95"
               >
@@ -573,6 +591,15 @@ export function Navbar() {
             </form>
           </div>
         </>
+      )}
+
+      {barcodeModalOpen && (
+        <ThumbBarcodeJumpModal
+          open={barcodeModalOpen}
+          isFederationHead={isFederationHead}
+          onClose={() => setBarcodeModalOpen(false)}
+          onNavigate={url => router.push(url)}
+        />
       )}
     </>
   );

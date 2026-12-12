@@ -36,16 +36,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.db.core import Manifestation, Work
-
-WORK_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"publisher"})
-MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
+from app.core.ingest import MANIFESTATION_DISALLOWED_META_KEYS, WORK_DISALLOWED_META_KEYS
+from app.db.contributions import Contributor
+from app.db.core import Expression, Manifestation, SemanticLink, Work
 
 
 def _clean_model_meta_batches(
@@ -86,13 +85,64 @@ def _clean_model_meta_batches(
     return inspected, cleaned
 
 
+def _clean_orphaned_semantic_links_batches(
+    session: Session,
+    *,
+    dry_run: bool = True,
+    batch_size: int = 500,
+) -> tuple[int, int]:
+    """Scan ``SemanticLink`` via keyset pagination and remove rows pointing to deleted entities."""
+    inspected = 0
+    cleaned = 0
+    last_id = 0
+
+    orphan_predicate = or_(
+        ~SemanticLink.entity_type.in_(("work", "expression", "manifestation", "contributor")),
+        (SemanticLink.entity_type == "work") & ~exists().where(Work.id == SemanticLink.entity_id),
+        (SemanticLink.entity_type == "expression") & ~exists().where(Expression.id == SemanticLink.entity_id),
+        (SemanticLink.entity_type == "manifestation") & ~exists().where(Manifestation.id == SemanticLink.entity_id),
+        (SemanticLink.entity_type == "contributor") & ~exists().where(Contributor.id == SemanticLink.entity_id),
+    )
+
+    while True:
+        stmt = select(SemanticLink.id).where(SemanticLink.id > last_id).order_by(SemanticLink.id.asc()).limit(batch_size)
+        batch_ids = list(session.execute(stmt).scalars().all())
+        if not batch_ids:
+            break
+
+        inspected += len(batch_ids)
+        first_id = int(batch_ids[0])
+        last_id = int(batch_ids[-1])
+
+        orphan_stmt = (
+            select(SemanticLink)
+            .where(
+                SemanticLink.id >= first_id,
+                SemanticLink.id <= last_id,
+                orphan_predicate,
+            )
+            .order_by(SemanticLink.id.asc())
+        )
+        orphans = list(session.execute(orphan_stmt).scalars().all())
+        if not orphans:
+            continue
+
+        cleaned += len(orphans)
+        if not dry_run:
+            for link in orphans:
+                session.delete(link)
+            session.commit()
+
+    return inspected, cleaned
+
+
 def clean_frbr_meta_drift(
     session: Session,
     *,
     dry_run: bool = True,
     batch_size: int = 500,
 ) -> dict[str, int]:
-    """Inspect and optionally strip legacy cross-tier keys from Work and Manifestation meta."""
+    """Inspect and optionally strip legacy cross-tier keys from Work/Manifestation meta and orphaned SemanticLinks."""
     works_inspected, works_cleaned = _clean_model_meta_batches(
         session,
         Work,
@@ -107,11 +157,18 @@ def clean_frbr_meta_drift(
         dry_run=dry_run,
         batch_size=batch_size,
     )
+    links_inspected, links_cleaned = _clean_orphaned_semantic_links_batches(
+        session,
+        dry_run=dry_run,
+        batch_size=batch_size,
+    )
     return {
         "works_inspected": works_inspected,
         "works_cleaned": works_cleaned,
         "manifestations_inspected": manifs_inspected,
         "manifestations_cleaned": manifs_cleaned,
+        "semantic_links_inspected": links_inspected,
+        "orphaned_semantic_links_cleaned": links_cleaned,
     }
 
 

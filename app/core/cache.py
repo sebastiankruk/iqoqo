@@ -41,7 +41,7 @@ class AppCache(Cache):
         client = None
         try:
             backend = getattr(self, "cache", None)
-            client = getattr(backend, "_client", None)
+            client = getattr(backend, "_write_client", None) or getattr(backend, "_client", None)
         except (AttributeError, RuntimeError):
             client = None
 

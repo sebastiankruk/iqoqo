@@ -21,6 +21,7 @@ Items are the physical layer of the FRBR model, so every endpoint here acts on
 an existing manifestation rather than creating bibliographic records."""
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -2225,3 +2226,128 @@ def get_item_qrcode(item_id: int) -> Response | tuple[Response, int]:
 
     img_io, mimetype = generate_item_qrcode(item_id, item_url, img_format=img_format)
     return send_file(img_io, mimetype=mimetype)
+
+
+@api_bp.route("/items/by-barcode/<string:barcode>", methods=["GET"])
+@optional_auth
+@limiter.limit("120 per minute")
+def get_item_by_barcode(barcode: str) -> tuple[Response, int]:
+    """Resolve a scanned barcode to caller-owned Item(s) or a catalog Manifestation.
+
+    Strictly scoped to the authenticated caller's own ``Item`` records; when
+    unauthenticated or when the caller owns no copy, falls back to catalog
+    ``Manifestation`` metadata without leaking other users' private items.
+    """
+    from urllib.parse import quote
+
+    from sqlalchemy import or_
+
+    clean_code = (barcode or "").strip()
+    if not clean_code or len(clean_code) > 64:
+        return jsonify({"success": False, "data": None, "error": "Invalid barcode", "code": 400}), 400
+
+    candidates: list[str] = [clean_code]
+    if re.fullmatch(r"[\dXx\-\s]+", clean_code):
+        compact = re.sub(r"[-\s]+", "", clean_code)
+        if compact and compact not in candidates:
+            candidates.append(compact)
+
+    manif_match_clause = or_(
+        Manifestation.isbn13.in_(candidates),
+        Manifestation.ean.in_(candidates),
+        Manifestation.upc.in_(candidates),
+        Manifestation.barcode.in_(candidates),
+        Manifestation.full_barcode.in_(candidates),
+    )
+
+    caller_id = getattr(g, "user_id", None)
+    if caller_id is not None:
+        owned_items = (
+            db.session.execute(
+                select(Item)
+                .outerjoin(Manifestation, Item.manifestation_id == Manifestation.id)
+                .options(selectinload(Item.manifestation).selectinload(Manifestation.expression).selectinload(Expression.work))
+                .where(
+                    Item.owner_id == caller_id,
+                    or_(Item.local_barcode.in_(candidates), manif_match_clause),
+                )
+                .order_by(Item.id.asc())
+                .limit(20)
+            )
+            .scalars()
+            .all()
+        )
+        if owned_items:
+            first = owned_items[0]
+            items_payload = [
+                {
+                    "id": it.id,
+                    "manifestation_id": it.manifestation_id,
+                    "title": it.manifestation.title if it.manifestation else None,
+                    "physical_location": it.physical_location,
+                    "status": it.status,
+                    "local_barcode": it.local_barcode,
+                }
+                for it in owned_items
+            ]
+            route = f"/item/{first.id}" if len(owned_items) == 1 else f"/collection?q={quote(clean_code, safe='')}"
+            return (
+                jsonify(
+                    {
+                        "success": True,
+                        "data": {
+                            "found": True,
+                            "barcode": clean_code,
+                            "item_id": first.id,
+                            "manifestation_id": first.manifestation_id,
+                            "route": route,
+                            "items": items_payload,
+                            "owned_count": len(owned_items),
+                        },
+                        "error": None,
+                    }
+                ),
+                200,
+            )
+
+    manif = db.session.execute(
+        select(Manifestation).where(manif_match_clause).order_by(Manifestation.id.asc()).limit(1)
+    ).scalar_one_or_none()
+    if manif is not None:
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "data": {
+                        "found": True,
+                        "barcode": clean_code,
+                        "item_id": None,
+                        "manifestation_id": manif.id,
+                        "route": f"/manifestation/{manif.id}",
+                        "items": [],
+                        "owned_count": 0,
+                    },
+                    "error": None,
+                }
+            ),
+            200,
+        )
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "found": False,
+                    "barcode": clean_code,
+                    "item_id": None,
+                    "manifestation_id": None,
+                    "route": None,
+                    "items": [],
+                    "owned_count": 0,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )

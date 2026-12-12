@@ -24,9 +24,9 @@ The reference maps below are exhaustive by construction and are checked against
 the database schema by ``tests/test_frbr_merge_coverage.py``.  Counts as of this
 writing:
 
-* Work: 19 foreign keys across 13 tables, plus ``SemanticLink``
+* Work: 20 foreign keys across 14 tables, plus ``SemanticLink``
 * Expression: 7 foreign keys across 7 tables, plus ``SemanticLink``
-* Manifestation: 9 foreign keys across 9 tables, plus ``SemanticLink``
+* Manifestation: 10 foreign keys across 10 tables, plus ``SemanticLink``
 
 A column may only be absent from its tier's map by appearing in that tier's
 ``ALLOWED_OMISSIONS`` tuple with a justification, because every omission is a
@@ -57,6 +57,7 @@ from app.db.core import (
     ImageScan,
     Item,
     Manifestation,
+    RawMetadataSnapshot,
     SemanticLink,
     UserWorkIntent,
     WorkExpansionLink,
@@ -129,6 +130,7 @@ _WORK_REFPOINTS: tuple[RefPoint, ...] = (
     RefPoint(SocialNote, "work_id"),
     RefPoint(RoadmapItem, "work_id"),
     RefPoint(EscalationRequest, "work_id"),
+    RefPoint(RawMetadataSnapshot, "work_id"),
     # Polymorphic: keyed by (entity_type, entity_id) rather than a real FK.
     RefPoint(SemanticLink, "entity_id", (), polymorphic=True),
 )
@@ -157,6 +159,7 @@ _MANIFESTATION_REFPOINTS: tuple[RefPoint, ...] = (
     RefPoint(RoadmapItem, "manifestation_id"),
     RefPoint(ScanTelemetry, "manifestation_id"),
     RefPoint(EscalationRequest, "manifestation_id"),
+    RefPoint(RawMetadataSnapshot, "manifestation_id"),
     # Polymorphic: keyed by (entity_type, entity_id) rather than a real FK.
     RefPoint(SemanticLink, "entity_id", (), polymorphic=True),
 )

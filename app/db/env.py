@@ -39,6 +39,25 @@ def resolve_database_url() -> str | None:
     return f"postgresql://{quote(pg_user, safe='')}:{quote(pg_password, safe='')}" f"@{pg_host}:{pg_port}/{quote(pg_db, safe='')}"
 
 
+def normalize_sqlalchemy_database_url(url: str) -> str:
+    """Normalize bare postgres(ql):// URLs to SQLAlchemy's psycopg v3 dialect."""
+    trimmed = (url or "").strip()
+    if trimmed.startswith("postgres://"):
+        return f"postgresql+psycopg://{trimmed[len('postgres://'):]}"
+    if trimmed.startswith("postgresql://"):
+        return f"postgresql+psycopg://{trimmed[len('postgresql://'):]}"
+    return trimmed
+
+
+def to_libpq_database_url(url: str) -> str:
+    """Convert SQLAlchemy psycopg/psycopg2 scheme prefixes into a standard libpq postgresql:// URI."""
+    trimmed = (url or "").strip()
+    for prefix in ("postgresql+psycopg://", "postgresql+psycopg2://", "postgres://"):
+        if trimmed.startswith(prefix):
+            return f"postgresql://{trimmed[len(prefix):]}"
+    return trimmed
+
+
 def ensure_database_url_env() -> str | None:
     """Populate os.environ['DATABASE_URL'] from POSTGRES_* when DATABASE_URL is unset."""
     resolved = resolve_database_url()

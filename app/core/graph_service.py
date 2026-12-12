@@ -787,7 +787,7 @@ class GraphService:
                     .scalars()
                     .all()
                 )
-            if len(lod_rows) < lod_quota:
+            if active_tiers == ["lod"] and len(lod_rows) < lod_quota:
                 seen_l = {sl.id for sl in lod_rows}
                 extra_l_stmt = (
                     select(SemanticLink)

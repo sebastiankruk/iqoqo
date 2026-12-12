@@ -1215,11 +1215,65 @@ def trigger_lod_reconciliation():
         else:
             clear_lod_active_task(active_task_id)
 
-    body = request.get_json(silent=True) or {}
-    manifestation_ids = body.get("manifestation_ids")
+    import math
+
+    body = request.get_json(silent=True)
+    if body is None:
+        body = {}
+    elif not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object", "data": None}), 400
+
+    raw_manifestation_ids = body.get("manifestation_ids")
+    manifestation_ids: list[int] | None = None
+    if raw_manifestation_ids is not None:
+        if not isinstance(raw_manifestation_ids, list) or len(raw_manifestation_ids) > 5000:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": "manifestation_ids must be a list of at most 5000 positive integers",
+                        "data": None,
+                    }
+                ),
+                400,
+            )
+        parsed_ids: list[int] = []
+        for mid in raw_manifestation_ids:
+            if isinstance(mid, bool) or not isinstance(mid, int) or mid < 1:
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": "manifestation_ids must contain only positive integers",
+                            "data": None,
+                        }
+                    ),
+                    400,
+                )
+            parsed_ids.append(mid)
+        manifestation_ids = parsed_ids
+
     unlinked_only = bool(body.get("unlinked_only", True))
-    throttle_delay = float(body.get("throttle_delay", 0.5))
-    chunk_size = int(body.get("chunk_size", 10))
+
+    raw_throttle = body.get("throttle_delay", 0.5)
+    if isinstance(raw_throttle, bool):
+        return jsonify({"success": False, "error": "throttle_delay must be a number between 0.0 and 10.0", "data": None}), 400
+    try:
+        throttle_delay = float(raw_throttle)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "throttle_delay must be a number between 0.0 and 10.0", "data": None}), 400
+    if not math.isfinite(throttle_delay) or throttle_delay < 0.0 or throttle_delay > 10.0:
+        return jsonify({"success": False, "error": "throttle_delay must be between 0.0 and 10.0", "data": None}), 400
+
+    raw_chunk = body.get("chunk_size", 10)
+    if isinstance(raw_chunk, bool) or isinstance(raw_chunk, float):
+        return jsonify({"success": False, "error": "chunk_size must be an integer between 1 and 500", "data": None}), 400
+    try:
+        chunk_size = int(raw_chunk)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "chunk_size must be an integer between 1 and 500", "data": None}), 400
+    if chunk_size < 1 or chunk_size > 500:
+        return jsonify({"success": False, "error": "chunk_size must be between 1 and 500", "data": None}), 400
 
     try:
         task = batch_link_catalog_lod_task.delay(
@@ -1232,8 +1286,17 @@ def trigger_lod_reconciliation():
         record_lod_task_dispatched(task_id)
     except Exception as exc:  # pylint: disable=broad-except
         current_app.logger.warning("Failed to dispatch batch LOD task: %s", exc)
-        task_id = "mock-batch-lod-task"
-        record_lod_task_dispatched(task_id)
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Task queue unavailable; batch LOD reconciliation could not be scheduled",
+                    "code": 503,
+                    "data": None,
+                }
+            ),
+            503,
+        )
 
     return (
         jsonify(
@@ -2663,3 +2726,80 @@ def delete_work_link_endpoint(relation_id: int) -> tuple[Response, int] | Respon
         return jsonify({"success": False, "error": str(exc), "code": 404}), 404
 
     return jsonify({"success": True})
+
+
+@admin_bp.route("/metadata-lake", methods=["GET"])
+@api_bp.route("/admin/metadata-lake", methods=["GET"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def list_metadata_lake_snapshots() -> tuple[Response, int]:
+    """List staged Metadata Lake snapshots using SQL-level LIMIT/OFFSET pagination (C160)."""
+    from sqlalchemy import func, select
+
+    from app.core.metadata_lake_service import normalize_identifier
+    from app.db.core import RawMetadataSnapshot
+
+    source = (request.args.get("source") or "").strip().lower()
+    identifier = normalize_identifier(request.args.get("identifier"))
+    include_payload = (request.args.get("include_payload") or "false").strip().lower() in {"1", "true", "yes"}
+
+    try:
+        limit = max(1, min(int(request.args.get("limit", 20)), 100))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        offset = max(0, int(request.args.get("offset", 0)))
+    except (TypeError, ValueError):
+        offset = 0
+
+    filters = []
+    if source:
+        filters.append(RawMetadataSnapshot.source == source)
+    else:
+        filters.append(RawMetadataSnapshot.source != "import_preview")
+    if identifier:
+        filters.append(RawMetadataSnapshot.identifier_norm == identifier)
+
+    count_stmt = select(func.count(RawMetadataSnapshot.id))  # pylint: disable=not-callable
+    list_stmt = select(RawMetadataSnapshot)
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+        list_stmt = list_stmt.where(*filters)
+
+    total = int(db.session.execute(count_stmt).scalar() or 0)
+    rows = db.session.execute(list_stmt.order_by(RawMetadataSnapshot.id.desc()).limit(limit).offset(offset)).scalars().all()
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "snapshots": [row.to_dict(include_payload=include_payload) for row in rows],
+                    "total": total,
+                    "limit": limit,
+                    "offset": offset,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )
+
+
+@admin_bp.route("/metadata-lake/<int:snapshot_id>/replay", methods=["POST"])
+@api_bp.route("/admin/metadata-lake/<int:snapshot_id>/replay", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
+    """Re-normalize a staged Metadata Lake snapshot offline without outbound HTTP requests (C160)."""
+    from app.core.metadata_lake_service import MetadataLakeService
+
+    body = request.get_json(silent=True) or {}
+    dry_run = bool(body.get("dry_run", False))
+
+    try:
+        summary = MetadataLakeService.replay_snapshot(snapshot_id, dry_run=dry_run)
+    except LookupError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc), "code": 404}), 404
+
+    return jsonify({"success": True, "data": summary, "error": None}), 200
