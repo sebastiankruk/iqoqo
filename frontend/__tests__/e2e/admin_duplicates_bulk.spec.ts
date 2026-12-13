@@ -44,7 +44,15 @@ test.describe("Admin Duplicates Bulk Review", () => {
       },
     ];
 
-    await page.route("**/api/v1/auth/me", async route => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
+    });
+
+    await page
+      .context()
+      .addCookies([{ name: "iqoqo_session", value: "mock-session-dup", domain: "localhost", path: "/" }]);
+
+    await page.route("**/api/profile**", async route => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -53,10 +61,19 @@ test.describe("Admin Duplicates Bulk Review", () => {
           data: {
             id: "admin-1",
             email: "admin@iqoqo.local",
+            display_name: "Admin User",
             roles: ["admin"],
             permissions: ["write:metadata", "read:metadata"],
           },
         }),
+      });
+    });
+
+    await page.route("**/api/config**", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { maintenance_mode: false } }),
       });
     });
 
