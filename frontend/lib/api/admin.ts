@@ -1520,3 +1520,40 @@ export async function getAdminBatchCoverRefetchStatus(
 export async function cancelAdminBatchCoverRefetch(taskId: string): Promise<void> {
   await apiClient.post(`/v1/admin/covers/refetch-ai/${encodeURIComponent(taskId)}/cancel`);
 }
+
+export interface BulkDuplicateResult {
+  dismissed?: number;
+  merged?: number;
+  succeeded_count: number;
+  failed: number;
+  failed_count: number;
+  errors: Array<{ candidate_id: number; error: string }>;
+}
+
+/**
+ * Bulk-dismiss up to 50 duplicate candidates (C177).
+ */
+export async function bulkDismissDuplicates(candidateIds: number[]): Promise<BulkDuplicateResult> {
+  const res = await apiClient.post<ApiResponse<BulkDuplicateResult>>("/v1/admin/duplicates/bulk-dismiss", {
+    candidate_ids: candidateIds,
+  });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Bulk dismiss failed");
+  }
+  return res.data.data;
+}
+
+/**
+ * Bulk-merge up to 50 duplicate candidates (C177).
+ */
+export async function bulkMergeDuplicates(
+  items: Array<{ candidate_id: number; primary_id: number }>
+): Promise<BulkDuplicateResult> {
+  const res = await apiClient.post<ApiResponse<BulkDuplicateResult>>("/v1/admin/duplicates/bulk-merge", {
+    items,
+  });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Bulk merge failed");
+  }
+  return res.data.data;
+}

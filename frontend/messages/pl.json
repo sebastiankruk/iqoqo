@@ -1525,5 +1525,13 @@
     "cancelBatch": "Anuluj",
     "batchQueued": "Dodano zbiorcze odświeżanie okładek do kolejki",
     "batchSummary": "Sprawdzono: {checked} · Zastąpiono: {replaced} · Zachowano: {kept} · Błędy: {errors}"
+  },
+  "AdminDuplicates": {
+    "selectAllVisible": "Zaznacz wszystkie widoczne",
+    "selectedCount": "Zaznaczono: {count}",
+    "bulkMergeSelected": "Scal zaznaczone zbiorczo",
+    "bulkDismissSelected": "Odrzuć zaznaczone zbiorczo",
+    "confirmBulkMerge": "Potwierdź zbiorcze scalenie",
+    "confirmBulkDismiss": "Potwierdź zbiorcze odrzucenie"
   }
 }

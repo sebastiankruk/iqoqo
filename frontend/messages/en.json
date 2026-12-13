@@ -1525,5 +1525,13 @@
     "cancelBatch": "Cancel",
     "batchQueued": "Batch cover recheck queued",
     "batchSummary": "Checked: {checked} · Replaced: {replaced} · Kept: {kept} · Errors: {errors}"
+  },
+  "AdminDuplicates": {
+    "selectAllVisible": "Select all visible",
+    "selectedCount": "{count} selected",
+    "bulkMergeSelected": "Bulk Merge Selected",
+    "bulkDismissSelected": "Bulk Dismiss Selected",
+    "confirmBulkMerge": "Confirm Bulk Merge",
+    "confirmBulkDismiss": "Confirm Bulk Dismiss"
   }
 }

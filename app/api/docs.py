@@ -1568,6 +1568,53 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path == "/api/v1/admin/duplicates/bulk-dismiss" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["candidate_ids"],
+                                    "properties": {
+                                        "candidate_ids": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "maxItems": 50,
+                                            "items": {"type": "integer", "minimum": 1},
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/duplicates/bulk-merge" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["items"],
+                                    "properties": {
+                                        "items": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "maxItems": 50,
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["candidate_id", "primary_id"],
+                                                "properties": {
+                                                    "candidate_id": {"type": "integer", "minimum": 1},
+                                                    "primary_id": {"type": "integer", "minimum": 1},
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
 
                 # Attach security scheme annotations if endpoint requires authentication
                 view_func = current_app.view_functions.get(rule.endpoint)

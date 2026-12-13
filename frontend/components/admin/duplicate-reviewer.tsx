@@ -32,6 +32,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
+  bulkDismissDuplicates,
+  bulkMergeDuplicates,
   dismissDuplicateCandidate,
   DuplicateCandidate,
   DuplicateSide,
@@ -253,6 +255,10 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
   const [isScanning, setIsScanning] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [pendingMerge, setPendingMerge] = useState<{ candidate: DuplicateCandidate; primaryId: number } | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [selectedPrimaryByCandidate, setSelectedPrimaryByCandidate] = useState<Record<number, number>>({});
+  const [bulkConfirmAction, setBulkConfirmAction] = useState<"merge" | "dismiss" | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const limit = 10;
   const pages = Math.max(1, Math.ceil(total / limit));
@@ -263,6 +269,7 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
       const res = await getDuplicateCandidates({ status: "pending", page, limit });
       setCandidates(res.data);
       setTotal(res.meta.total);
+      setSelectedIds(new Set());
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load duplicate candidates");
     } finally {
@@ -317,12 +324,83 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
     }
   };
 
+  const allVisibleSelected = candidates.length > 0 && candidates.every(candidate => selectedIds.has(candidate.id));
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    if (!checked) {
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds(new Set(candidates.slice(0, 50).map(c => c.id)));
+  };
+
+  const toggleSelectCandidate = (candidateId: number, checked: boolean) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (checked) {
+        if (next.size >= 50) {
+          toast.error("Maximum 50 candidates can be selected per bulk action");
+          return prev;
+        }
+        next.add(candidateId);
+      } else {
+        next.delete(candidateId);
+      }
+      return next;
+    });
+  };
+
+  const handleBulkConfirm = async () => {
+    if (!bulkConfirmAction || selectedIds.size === 0) return;
+    const action = bulkConfirmAction;
+    setBulkConfirmAction(null);
+    setBulkBusy(true);
+    try {
+      const ids = Array.from(selectedIds);
+      if (action === "dismiss") {
+        const res = await bulkDismissDuplicates(ids);
+        toast.success(
+          `Dismissed ${res.succeeded_count} candidate(s)${res.failed_count > 0 ? ` (${res.failed_count} failed)` : ""}`
+        );
+      } else {
+        const items = ids.map(cid => {
+          const candidate = candidates.find(c => c.id === cid);
+          const primaryId = selectedPrimaryByCandidate[cid] ?? candidate?.source_id ?? 0;
+          return { candidate_id: cid, primary_id: primaryId };
+        });
+        const res = await bulkMergeDuplicates(items);
+        toast.success(
+          `Merged ${res.succeeded_count} candidate(s)${res.failed_count > 0 ? ` (${res.failed_count} failed)` : ""}`
+        );
+      }
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bulk duplicate action failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground" data-testid="duplicate-total">
-          {total} candidate{total === 1 ? "" : "s"} awaiting review
-        </p>
+        <div className="flex items-center gap-4">
+          {canEdit && candidates.length > 0 && (
+            <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-input accent-primary"
+                checked={allVisibleSelected}
+                onChange={e => toggleSelectAllVisible(e.target.checked)}
+                data-testid="select-all-visible-duplicates"
+              />
+              <span>Select all visible</span>
+            </label>
+          )}
+          <p className="text-sm text-muted-foreground" data-testid="duplicate-total">
+            {total} candidate{total === 1 ? "" : "s"} awaiting review
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={isLoading}>
             <RefreshCw className={cn("mr-2 h-4 w-4", isLoading && "animate-spin")} />
@@ -357,6 +435,16 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  {canEdit && (
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-input accent-primary"
+                      aria-label={`Select candidate ${candidate.id}`}
+                      checked={selectedIds.has(candidate.id)}
+                      onChange={e => toggleSelectCandidate(candidate.id, e.target.checked)}
+                      data-testid={`select-duplicate-${candidate.id}`}
+                    />
+                  )}
                   <Badge variant="outline">{candidate.entity_tier}</Badge>
                   <ConfidenceBadge candidate={candidate} />
                 </div>
@@ -382,6 +470,9 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
               <DuplicateComparison
                 candidate={candidate}
                 canEdit={canEdit}
+                onPrimaryChange={primaryId =>
+                  setSelectedPrimaryByCandidate(prev => ({ ...prev, [candidate.id]: primaryId }))
+                }
                 onRequestMerge={(target, primaryId) => setPendingMerge({ candidate: target, primaryId })}
               />
             </li>
@@ -428,6 +519,60 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {canEdit && selectedIds.size > 0 && (
+        <div
+          className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 p-3 shadow-lg backdrop-blur"
+          data-testid="bulk-duplicate-toolbar"
+        >
+          <span className="text-sm font-medium">{selectedIds.size} selected</span>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())} disabled={bulkBusy}>
+              Clear
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => setBulkConfirmAction("dismiss")}
+              data-testid="bulk-dismiss-btn"
+            >
+              Bulk Dismiss Selected
+            </Button>
+            <Button
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => setBulkConfirmAction("merge")}
+              data-testid="bulk-merge-btn"
+            >
+              Bulk Merge Selected
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <AlertDialog open={bulkConfirmAction !== null} onOpenChange={open => !open && setBulkConfirmAction(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {bulkConfirmAction === "merge"
+                ? `Merge ${selectedIds.size} selected duplicate pair(s)?`
+                : `Dismiss ${selectedIds.size} selected duplicate pair(s)?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {bulkConfirmAction === "merge"
+                ? "Each selected pair will be merged permanently into its chosen primary entity in an isolated transaction."
+                : "Selected pairs will be marked as dismissed and excluded from future scans."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleBulkConfirm()} data-testid="confirm-bulk-duplicate-action">
+              {bulkConfirmAction === "merge" ? "Confirm Bulk Merge" : "Confirm Bulk Dismiss"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -444,13 +589,20 @@ export function DuplicateReviewer({ canEdit }: DuplicateReviewerProps) {
 function DuplicateComparison({
   candidate,
   canEdit,
+  onPrimaryChange,
   onRequestMerge,
 }: {
   candidate: DuplicateCandidate;
   canEdit: boolean;
+  onPrimaryChange?: (primaryId: number) => void;
   onRequestMerge: (candidate: DuplicateCandidate, primaryId: number) => void;
 }) {
   const [primaryId, setPrimaryId] = useState<number>(candidate.source_id);
+
+  const selectPrimary = (id: number) => {
+    setPrimaryId(id);
+    onPrimaryChange?.(id);
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -459,13 +611,13 @@ function DuplicateComparison({
           side={candidate.source}
           sideLabel="A"
           isPrimary={primaryId === candidate.source_id}
-          onSelectPrimary={() => setPrimaryId(candidate.source_id)}
+          onSelectPrimary={() => selectPrimary(candidate.source_id)}
         />
         <SidePanel
           side={candidate.target}
           sideLabel="B"
           isPrimary={primaryId === candidate.target_id}
-          onSelectPrimary={() => setPrimaryId(candidate.target_id)}
+          onSelectPrimary={() => selectPrimary(candidate.target_id)}
         />
       </div>
       {canEdit && (

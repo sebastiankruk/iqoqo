@@ -1949,6 +1949,114 @@ def merge_duplicate_candidate_endpoint(candidate_id: int):
     return jsonify({"success": True, "data": result})
 
 
+@admin_bp.route("/duplicates/bulk-dismiss", methods=["POST"])
+@require_auth
+@require_permission(_DUPLICATE_WRITE_PERMISSION)
+def bulk_dismiss_duplicate_candidates_endpoint():
+    """Bulk-dismiss up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
+
+    candidate_ids = body.get("candidate_ids")
+    if not isinstance(candidate_ids, list) or not candidate_ids or len(candidate_ids) > 50:
+        return jsonify({"success": False, "error": "candidate_ids must be a non-empty list of at most 50 IDs"}), 400
+
+    for cid in candidate_ids:
+        if isinstance(cid, bool) or not isinstance(cid, int) or cid < 1:
+            return jsonify({"success": False, "error": "candidate_ids must contain only positive integers"}), 400
+
+    user = _get_current_user()
+    actor_id = user.id if user else None
+    dismissed = 0
+    failed = 0
+    errors: list[dict[str, Any]] = []
+
+    for cid in candidate_ids:
+        candidate = db.session.get(DuplicateCandidate, cid)
+        if candidate is None:
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Candidate not found"})
+            continue
+        try:
+            duplicate_service.dismiss_candidate(candidate, actor_id)
+            dismissed += 1
+        except (duplicate_service.DuplicateServiceError, SQLAlchemyError, ValueError) as exc:
+            db.session.rollback()
+            failed += 1
+            errors.append({"candidate_id": cid, "error": str(exc)})
+
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "dismissed": dismissed,
+                "succeeded_count": dismissed,
+                "failed": failed,
+                "failed_count": failed,
+                "errors": errors,
+            },
+        }
+    )
+
+
+@admin_bp.route("/duplicates/bulk-merge", methods=["POST"])
+@require_auth
+@require_permission(_DUPLICATE_WRITE_PERMISSION)
+def bulk_merge_duplicate_candidates_endpoint():
+    """Bulk-merge up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
+
+    items = body.get("items")
+    if not isinstance(items, list) or not items or len(items) > 50:
+        return jsonify({"success": False, "error": "items must be a non-empty list of at most 50 entries"}), 400
+
+    parsed: list[tuple[int, int]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            return jsonify({"success": False, "error": "Each item must be a JSON object"}), 400
+        cid = entry.get("candidate_id")
+        pid = entry.get("primary_id")
+        if isinstance(cid, bool) or not isinstance(cid, int) or cid < 1 or isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+            return jsonify({"success": False, "error": "Each item requires positive integer candidate_id and primary_id"}), 400
+        parsed.append((cid, pid))
+
+    user = _get_current_user()
+    actor_id = user.id if user else None
+    merged = 0
+    failed = 0
+    errors: list[dict[str, Any]] = []
+
+    for cid, pid in parsed:
+        candidate = db.session.get(DuplicateCandidate, cid)
+        if candidate is None:
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Candidate not found"})
+            continue
+        try:
+            duplicate_service.resolve_candidate_merge(candidate, pid, actor_id)
+            merged += 1
+        except (duplicate_service.DuplicateServiceError, SQLAlchemyError, ValueError, RuntimeError, LookupError) as exc:
+            db.session.rollback()
+            failed += 1
+            errors.append({"candidate_id": cid, "error": str(exc)})
+
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "merged": merged,
+                "succeeded_count": merged,
+                "failed": failed,
+                "failed_count": failed,
+                "errors": errors,
+            },
+        }
+    )
+
+
 @admin_bp.route("/ownership/accounts", methods=["GET"])
 @require_auth
 @admin_or_custodian_required
