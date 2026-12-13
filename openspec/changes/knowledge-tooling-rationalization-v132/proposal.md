@@ -10,13 +10,13 @@ A pre-`v1.3.2` assessment (2026-12-12) of the AI knowledge tooling found:
 
 ## What Changes
 
-- **Archive old ai-memory versions**: add `scripts/archive_ai_memory.sh` (dry-run default, `--apply`) that packs each version folder older than the current and previous version into `ai-memory/archive/<version>.tar.gz`, verifies with `tar -tzf`, and only then removes the source folder. Also archive the unversioned bulk folder `agy` after confirming its writer. Add `make ai-memory-archive`. Extend `scripts/sync_version.py` so release bumps trigger archiving of the version that falls out of the retention window.
+- **Archive old ai-memory versions**: add `scripts/archive_ai_memory.sh` (dry-run default, `--apply`) that packs each version folder older than the current and previous version into `ai-memory/archive/<version>.tar.gz`, verifies with `tar -tzf`, and only then removes the source folder. Also archive **all non-version folders** (`agy`, `antigravity`, `gemini`, `opencode`, `agents`, `setup`, `2026`) under the same safety rules; only `archive/` (the output location) is exempt, and loose files stay. Add `make ai-memory-archive`. Extend `scripts/sync_version.py` so release bumps trigger archiving of the version that falls out of the retention window.
 - **Slim MemPalace scope**: restrict `.iqoqo-mempalace-scope.yaml` `convos_scopes` to the current version's folder only (archives and old versions excluded), keep `openspec/specs`, `docs`, and notes; add a documented prune and re-mine procedure.
-- **Graphify demotion**: keep only the latest `graphify-out/graph.json` and `GRAPH_REPORT.md` (stop daily snapshot dirs, prune existing ones), make Graphify opt-in, and downgrade the "strictly forbidden grep" rule to a preference.
+- **Graphify removal**: Graphify only produces `graph.json` and `GRAPH_REPORT.md` (no diagrams or other consumed artifacts) and is rarely queried, so it is removed: skill `iqoqo-graphify`, its Makefile targets, `.opencode/plugins/graphify.ts`, `.graphifyignore`, the Graphify rule block and references in rules/skills/workflows/docs, and the existing `graphify-out/` snapshots. `knowledge-sync` becomes CodeGraph only. (If a diagram-style use is ever identified, it would move to `knowledge-sync-full`; none exists today.)
 - **CodeGraph reliability**: resolve the binary deterministically (wrapper `scripts/codegraph.sh` preferring `.venv/bin/codegraph`, then PATH), fix docs and rules to match, and investigate the December usage drop.
 - **Rules cleanup**: update `.agents/rules/iqoqo-standards.md`, the three `iqoqo-*` skills, and `docs/MEMORY.md` accordingly.
 - **ADR note**: add a short "Fluree evaluated, not adopted; revisit triggers" paragraph to `docs/SPARQL_EXECUTION_SERVICE.md`.
-- **Trials (non-shipping, time-boxed)**: Archify on one architecture diagram vs `docs/images/architecture/`; shrink-anything in dry-run on a throwaway branch. Record outcomes in the design doc. Hindsight and Decepticon are explicitly out of scope.
+- **Trials (non-shipping, time-boxed)**: Archify on one architecture diagram vs `docs/images/architecture/`. Record the outcome in the design doc. **shrink-anything** is not run now: it is scheduled as a mandatory pre-`v1.4.0` step (entry added to `.context/notes/plan/1.4.x-release-plan.md`), dry-run on a throwaway branch. Hindsight and Decepticon are explicitly out of scope.
 
 ## Capabilities
 
@@ -24,16 +24,16 @@ A pre-`v1.3.2` assessment (2026-12-12) of the AI knowledge tooling found:
 - `knowledge-tooling-hygiene`: retention, archival, scope, and path-resolution requirements for AI knowledge tooling (ai-memory, MemPalace, Graphify, CodeGraph).
 
 ### Modified Capabilities
-- None (the path-determinism requirement in `semantic-memory-harness` is reused, not changed).
+- `semantic-memory-harness`: Graphify removed from path-resolution and routine-sync requirements (CodeGraph only).
 
 ## Non-Goals
 
 - Replacing `sparql-runner` with Fluree or Fuseki.
 - Adopting Hindsight (overlaps MemPalace) or Decepticon (offensive tooling; only ever against an isolated stack we own, never production or CI).
-- Deleting MemPalace or Graphify entirely (re-evaluate after `v1.3.2`).
+- Deleting MemPalace entirely (re-evaluate after `v1.3.2`).
 
 ## Impact
 
-- Files: `scripts/archive_ai_memory.sh` (new), `scripts/codegraph.sh` (new), `scripts/sync_version.py`, `Makefile`, `.iqoqo-mempalace-scope.yaml`, `.graphifyignore`, `.agents/rules/iqoqo-standards.md`, `.agents/skills/iqoqo-{codegraph,graphify,mempalace}/SKILL.md`, `docs/MEMORY.md`, `docs/SPARQL_EXECUTION_SERVICE.md`.
+- Files: `scripts/archive_ai_memory.sh` (new), `scripts/codegraph.sh` (new), `scripts/sync_version.py`, `Makefile`, `.iqoqo-mempalace-scope.yaml`, `.agents/rules/iqoqo-standards.md` and `.agent/rules/iqoqo-standards.md`, `.agents/skills/iqoqo-{codegraph,mempalace}/SKILL.md`, `.agents/skills/code-reviewer`, `.agents/skills/planning-expert`, `.agents/workflows/*`; removed: `.agents/skills/iqoqo-graphify/`, `.graphifyignore`, `.opencode/plugins/graphify.ts`, `tests/test_iqoqo_graphify.py`, `docs/MEMORY.md`, `docs/SPARQL_EXECUTION_SERVICE.md`.
 - Disk: about 1 GB Dropbox, about 2 GB `graphify-out`, several GB `~/.mempalace` after re-mine.
-- Risk: archived transcripts become unreadable to MemPalace re-mining and Graphify (acceptable; already indexed). Mitigated by verify-before-delete and keeping the two most recent versions plain.
+- Risk: archived transcripts become unreadable to MemPalace re-mining (acceptable; already indexed). Graphify removal drops `graphify query/path/explain`; CodeGraph and MemPalace cover symbol and rationale questions. Mitigated by verify-before-delete and keeping the two most recent versions plain.

@@ -5,10 +5,10 @@ See `proposal.md`. `.context/ai-memory` is a symlink into Dropbox, untracked by 
 ## Decisions
 
 1. **tar.gz per version, not per file.** One solid archive per version gives the best ratio and one Dropbox object instead of hundreds. `zstd -19` is better but adds a dependency; gzip is available everywhere. Output: `ai-memory/archive/<version>.tar.gz` (the existing `archive/` folder holds legacy notes; archives go in a `versions/` subfolder: `ai-memory/archive/versions/<version>.tar.gz`).
-2. **Retention window**: current and previous version stay plain. Older versions, plus bulk unversioned folders confirmed unused (`agy` after checking its writer), get archived. Small folders (`setup`, `agents`) are left alone.
+2. **Retention window**: current and previous version stay plain (anything newer than current also stays). Older versions **and every non-version folder** (`agy`, `antigravity`, `gemini`, `opencode`, `agents`, `setup`, `2026`) are archived as `archive/versions/<name>.tar.gz`; `archive/` itself is exempt. The 24 h mtime guard protects folders with active writers. Loose files are untouched. A re-run for a name that already has an archive merges nothing: it writes `<name>-<timestamp>.tar.gz` instead of overwriting.
 3. **Safety**: dry-run by default; `--apply` required. For each folder: create archive to a temp name, `tar -tzf` verify, compare file count, `mv` into place, and only then remove the source. Never touch a version that has been modified in the last 24 h. Abort on any failure for that folder; continue with others.
-4. **Indexers**: MemPalace scope changes to the current-version folder only, so compressed versions are never visited. Old content stays in the palace until the next intentional prune and re-mine. Graphify needs no change (current version only).
-5. **Graphify**: stop creating dated snapshot dirs; prune existing ones after confirming `graphify-out/graph.json` is current. Opt-in only; remove the strict rule. Re-evaluate after `v1.3.2` using query counts.
+4. **Indexers**: MemPalace scope changes to the current-version folder only, so compressed versions are never visited. Old content stays in the palace until the next intentional prune and re-mine.
+5. **Graphify: remove.** It emits only `graph.json` + `GRAPH_REPORT.md`; there is no diagram/HTML output consumed elsewhere (no `knowledge-sync-full` home is needed). Usage is rare (about 45-80 calls) while it costs 2.3 GB and a mandatory-rule burden. Delete skill, scripts, tests, Makefile targets (`graphify-*`), opencode plugin, `.graphifyignore`, rule block, `graphify-out/`; keep `graphify-out` in `.gitignore`/`.dockerignore` for one release as harmless. `knowledge-sync` runs CodeGraph only; `scripts/sync_version.py` drops `update_graphifyignore`.
 6. **CodeGraph**: add `scripts/codegraph.sh` wrapper (`.venv/bin/codegraph` then `codegraph` on PATH, clear error otherwise) and point docs, rules and Makefile at it.
 7. **Trials** are recorded here only; no dependency added to the repo unless a follow-up change adopts them.
 
@@ -18,7 +18,7 @@ See `proposal.md`. `.context/ai-memory` is a symlink into Dropbox, untracked by 
 |---|---|
 | Fluree | Not adopted; second datastore and sync cost. Revisit if snapshot serialisation becomes a bottleneck or time-travel/SHACL becomes a product feature. Spike with `scripts/benchmark_graph_backends.py`. |
 | Archify | Trial on one diagram |
-| shrink-anything | Dry-run trial on branch; exclude Flask routes, Alembic, Celery tasks, Capacitor/Android outputs |
+| shrink-anything | Scheduled as a pre-`v1.4.0` step (not run in `v1.3.2`); dry-run on throwaway branch; exclude Flask routes, Alembic, Celery tasks, Capacitor/Android outputs |
 | Hindsight | Deferred (overlaps MemPalace) |
 | Decepticon | Deferred; isolated owned stack only |
 

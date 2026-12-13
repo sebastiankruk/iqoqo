@@ -62,6 +62,7 @@ exclude:
   - "**/screenshots/**"
   - "**/images/**"
   - "**/graphify-out/**"
+  - "**/.context/ai-memory/archive/**"
   - "**/.DS_Store"
   - "**/Thumbs.db"
   - "**/*.log"

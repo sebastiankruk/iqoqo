@@ -8,7 +8,7 @@ Keep AI knowledge tooling (ai-memory transcripts, MemPalace, Graphify, CodeGraph
 
 ### Requirement: Old ai-memory Versions Are Archived Safely
 
-Version folders under `.context/ai-memory/` older than the current and previous release SHALL be archived as per-version `tar.gz` files, and archival MUST NOT remove source data before the archive is verified.
+Version folders under `.context/ai-memory/` older than the current and previous release, and all non-version folders (except `archive/`), SHALL be archived as per-version `tar.gz` files, and archival MUST NOT remove source data before the archive is verified.
 
 #### Scenario: Dry run changes nothing
 
@@ -26,6 +26,12 @@ Version folders under `.context/ai-memory/` older than the current and previous 
 - **WHEN** archive creation or verification fails for a folder
 - **THEN** that folder MUST remain untouched, the script reports the error, and exits non-zero after processing the remaining folders
 
+#### Scenario: Non-version folders are archived
+
+- **GIVEN** a non-version folder such as `agy` not modified in the last 24 hours
+- **WHEN** the script runs with `--apply`
+- **THEN** it is archived and verified like a version folder, and `archive/` itself is never archived
+
 #### Scenario: Active versions are preserved
 
 - **WHEN** the script runs
@@ -33,21 +39,21 @@ Version folders under `.context/ai-memory/` older than the current and previous 
 
 ### Requirement: Indexers Do Not Scan Archived Memory
 
-MemPalace conversation scope SHALL be limited to the current version folder, and Graphify SHALL continue to scan only the current version.
+MemPalace conversation scope SHALL be limited to the current version folder.
 
 #### Scenario: Mining after archival
 
 - **WHEN** `make mempalace-index` runs after old versions were archived
 - **THEN** it processes only the current version folder and reports no errors for missing or compressed folders
 
-### Requirement: Graphify Output Is Bounded
+### Requirement: Graphify Is Not Part Of The Toolchain
 
-Graphify SHALL keep only the latest graph artifacts and MUST NOT create unbounded dated snapshot directories.
+The repository SHALL NOT ship Graphify tooling, and routine knowledge sync SHALL run CodeGraph only.
 
-#### Scenario: Repeated index runs
+#### Scenario: Routine sync
 
-- **WHEN** `make graphify-update` runs repeatedly on different days
-- **THEN** `graphify-out/` contains a single current `graph.json` and `GRAPH_REPORT.md` and no accumulating `YYYY-MM-DD` folders
+- **WHEN** `make knowledge-sync` runs
+- **THEN** only CodeGraph is updated and no `graphify-out/` directory is created
 
 ### Requirement: CodeGraph Resolves Deterministically
 

@@ -181,6 +181,10 @@ iqoqo retains the lightweight custom `sparql-runner` container architecture inst
    - JVM-based quadstores expose broad attack surfaces (e.g. Java deserialization vulnerabilities, JNDI lookups).
    - `sparql-runner` uses Linux `rlimit` controls, cgroup limits, dropped Linux capabilities (`cap_drop: [ALL]`), non-root user UID 10002, read-only root filesystems, and strict child worker fork/kill mechanisms to terminate runaway or adversarial SPARQL execution.
 
+### Addendum (2026-12-13): Fluree Evaluated, Not Adopted
+
+Fluree (immutable ledger with time-travel and SHACL) was evaluated as a possible second datastore. It is **not adopted**: it adds a second datastore plus sync and operational cost, while per-caller privacy scoping still has to be enforced outside it. Revisit triggers: (a) on-demand snapshot serialisation becomes a measured bottleneck, or (b) time-travel queries or SHACL-at-write become a product feature. Spike with `scripts/benchmark_graph_backends.py` before reconsidering.
+
 ## Observability & Incident Runbook
 
 ### OpenObserve Diagnostics (SQL)

@@ -11,6 +11,5 @@ description: Load iqoqo project-specific instructions and personas
 5. **Enforce QA**: Never conclude a task without running `make lint` and `make test`.
 6. **Knowledge Tools First**: Before grep/find, use the knowledge indexing tools:
    - **CodeGraph** (`codegraph node/impact/callers/affected`): Symbol-level code intelligence, blast radius, call hierarchy
-   - **Graphify** (`graphify query/explain/path`): Natural language exploration, shortest paths, community detection
    - **MemPalace** (`mempalace search "<keywords>" --wing iqoqo`): Conversation history, architectural decisions, past bugs
-7. **Review Workflow**: For code reviews, load the `code-reviewer` skill which integrates all three knowledge tools.
+7. **Review Workflow**: For code reviews, load the `code-reviewer` skill which integrates both knowledge tools.

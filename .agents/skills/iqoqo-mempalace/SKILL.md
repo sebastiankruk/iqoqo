@@ -90,6 +90,16 @@ Or directly:
 .venv/bin/mempalace mine <path> --wing iqoqo
 ```
 
+## Workflow: Pruning and Re-mining the Palace (Manual, Infrequent)
+
+The convos scope covers only the current version folder (older versions and `archive/` are excluded), so old transcripts stay in the palace until you prune. To reclaim space (`~/.mempalace` can reach several GB), run manually off-peak, never at session end:
+```bash
+make ai-memory-archive ARGS=--apply   # archive old versions first
+.venv/bin/mempalace status
+# back up ~/.mempalace, remove the wing, then re-mine:
+make mempalace-index ARGS=--force
+```
+
 ## Scope Configuration
 
 Customized via `.iqoqo-mempalace-scope.yaml` in the project root:

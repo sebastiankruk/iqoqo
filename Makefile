@@ -13,7 +13,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>
 #
-.PHONY: help status start stop monitoring-start monitoring-stop monitoring-reset-auth ensure-secrets ensure-mount-perms preview-up preview-down preview-reconcile preview-verify-federation secret-scan lint lint-all lint-python lint-format lint-js lint-ts lint-css lint-markdown lint-frontend format format-python format-js test test-backend test-backend-pg test-frontend test-scripts test-scripts-bash test-scripts-python test-e2e test-e2e-federation test-e2e-db-up _test-e2e-run test-merge-integrity-pg clean db-init db-seed db-reset db-export backup-run backup-install backup-uninstall backup-check archive-run archive-install archive-uninstall archive-check db-stats init-auth build-frontend mobile-build mobile-sync mobile-icons mobile-android-apk mobile-android-aab mobile-adb-install mobile-ios-setup mobile-ios-open test-e2e-mobile generate-taxonomy pg-create-schemas retry-missing-covers fetch-covers refetch-metadata repair-authors fix-ai-covers db-stamp db-upgrade dev allegro-auth fix-physical-kinds mempalace-index mempalace-scope mempalace-status codegraph-sync codegraph-index codegraph-status graphify-update graphify-index graphify-status memory-presync knowledge-sync knowledge-sync-full version audit-frbr etl-frbr reconcile-cross-media sync-ontology init-geonames geonames-sync lint-shell validate-nginx validate-openspec deploy-validate deploy-sync deploy-verify deploy-maintain install-wizard presync-check build-cli-package
+.PHONY: help status start stop monitoring-start monitoring-stop monitoring-reset-auth ensure-secrets ensure-mount-perms preview-up preview-down preview-reconcile preview-verify-federation secret-scan lint lint-all lint-python lint-format lint-js lint-ts lint-css lint-markdown lint-frontend format format-python format-js test test-backend test-backend-pg test-frontend test-scripts test-scripts-bash test-scripts-python test-e2e test-e2e-federation test-e2e-db-up _test-e2e-run test-merge-integrity-pg clean db-init db-seed db-reset db-export backup-run backup-install backup-uninstall backup-check archive-run archive-install archive-uninstall archive-check db-stats init-auth build-frontend mobile-build mobile-sync mobile-icons mobile-android-apk mobile-android-aab mobile-adb-install mobile-ios-setup mobile-ios-open test-e2e-mobile generate-taxonomy pg-create-schemas retry-missing-covers fetch-covers refetch-metadata repair-authors fix-ai-covers db-stamp db-upgrade dev allegro-auth fix-physical-kinds mempalace-index mempalace-scope mempalace-status codegraph-sync codegraph-index codegraph-status ai-memory-archive memory-presync knowledge-sync knowledge-sync-full version audit-frbr etl-frbr reconcile-cross-media sync-ontology init-geonames geonames-sync lint-shell validate-nginx validate-openspec deploy-validate deploy-sync deploy-verify deploy-maintain install-wizard presync-check build-cli-package
 
 SHELL := /bin/bash
 
@@ -194,7 +194,7 @@ help:
 	@echo "  geonames-sync     - Force redownload and sync local GeoNames database"
 	@echo ""
 	@echo "Knowledge Sync:"
-	@echo "  knowledge-sync      - Fast memory sync: session + graphify/codegraph (parallel, <45s)"
+	@echo "  knowledge-sync      - Fast memory sync: session + codegraph (<45s)"
 	@echo "  knowledge-sync-full - Full memory sync: fast sync + mempalace-index"
 	@echo ""
 	@echo "  memory-presync      - Sync agy session transcripts to .context/ai-memory/ (jsonl->md)"
@@ -221,25 +221,17 @@ mempalace-status: .venv/bin/activate
 
 # CodeGraph targets
 codegraph-sync:
-	@codegraph sync
+	@bash scripts/codegraph.sh sync
 
 codegraph-index:
-	@codegraph index
+	@bash scripts/codegraph.sh index
 
 codegraph-status:
-	@codegraph status
+	@bash scripts/codegraph.sh status
 
-# Graphify targets
-graphify-update: .venv/bin/activate
-	$(AI_ECHO) "Running autonomous graphify update..."
-	@.venv/bin/python .agents/skills/iqoqo-graphify/scripts/run_update.py
-
-graphify-index: .venv/bin/activate
-	$(AI_ECHO) "Running full graphify index..."
-	@.venv/bin/python .agents/skills/iqoqo-graphify/scripts/run_index.py
-
-graphify-status: .venv/bin/activate
-	@.venv/bin/python .agents/skills/iqoqo-graphify/scripts/get_status.py
+# ai-memory archival: dry run by default; pass ARGS=--apply to archive.
+ai-memory-archive:
+	@bash scripts/archive_ai_memory.sh $(ARGS)
 
 # Session sync: converts agy JSONL transcripts to Markdown before knowledge tools mine them.
 # Single-loop: scans brain dirs, filters to VERSION-matching sessions only, converts to MD.
@@ -251,8 +243,8 @@ memory-presync:
 # Fast knowledge sync: session presync followed by fast local engines only (<45s, 0 LLM tokens).
 # Safe to run automatically during interactive sessions and post-commit hooks.
 knowledge-sync: memory-presync
-	$(AI_ECHO) "Syncing fast knowledge engines in parallel (CodeGraph + Graphify)..."
-	@$(MAKE) -j2 codegraph-sync graphify-update
+	$(AI_ECHO) "Syncing fast knowledge engine (CodeGraph)..."
+	@$(MAKE) codegraph-sync
 	$(AI_ECHO) "Fast knowledge sync complete. (Full MemPalace sync available via 'make knowledge-sync-full')."
 
 # Full knowledge sync: fast sync followed by the heavy MemPalace index (~15 min hallway walk).

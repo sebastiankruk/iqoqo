@@ -17,11 +17,11 @@
 @test "Makefile has codegraph targets" {
   run make -n codegraph-sync
   [ "$status" -eq 0 ]
-  [[ "$output" == *"codegraph sync"* ]]
+  [[ "$output" == *"codegraph.sh sync"* ]]
 
   run make -n codegraph-status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"codegraph status"* ]]
+  [[ "$output" == *"codegraph.sh status"* ]]
 }
 
 @test "Makefile codegraph-sync executes successfully when CLI installed" {

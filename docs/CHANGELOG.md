@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **ai-memory archival**: `scripts/archive_ai_memory.sh` and `make ai-memory-archive` pack old `.context/ai-memory` versions and non-version folders into verified `archive/versions/<name>.tar.gz` files (dry run by default); `scripts/sync_version.py` runs it on version bumps.
+- **CodeGraph wrapper**: `scripts/codegraph.sh` resolves `.venv/bin/codegraph` then PATH with an actionable error, and the CodeGraph Makefile targets use it.
+
 ### Changed
+
+- **Graphify removed**: the `iqoqo-graphify` skill, `graphify-*` Makefile targets, OpenCode plugin, `.graphifyignore` and rule block are gone; `make knowledge-sync` now runs CodeGraph only. The developer knowledge tooling is a duo: CodeGraph and MemPalace.
+- MemPalace scope excludes `.context/ai-memory/archive/`; added a prune and re-mine procedure to the `iqoqo-mempalace` skill.
+- Documented the Fluree evaluation (not adopted, revisit triggers) in `docs/SPARQL_EXECUTION_SERVICE.md`.
 
 ### Fixed
 
