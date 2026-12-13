@@ -1419,3 +1419,114 @@ class RawMetadataSnapshot(db.Model):  # type: ignore[name-defined]
         if include_payload:
             data["payload"] = self.payload
         return data
+
+
+OFFLINE_STUB_STATUSES: tuple[str, ...] = (
+    "pending_enrichment",
+    "resolved",
+    "failed_permanent",
+    "cancelled",
+)
+
+
+class ETLPluginRun(db.Model):  # type: ignore[name-defined]
+    """Audit log for nightly or manual time-boxed ETL plugin executions (C176)."""
+
+    __tablename__ = "etl_plugin_runs"
+    __table_args__: tuple = (
+        db.Index("ix_etl_plugin_runs_plugin_started", "plugin_name", "started_at"),
+        *(({"schema": _INVENTORY},) if _INVENTORY else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    plugin_name = db.Column(db.String(64), nullable=False, index=True)
+    trigger = db.Column(db.String(32), nullable=False, default="nightly")
+    status = db.Column(db.String(32), nullable=False, default="running")
+    started_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    finished_at = db.Column(db.DateTime, nullable=True)
+    budget_seconds = db.Column(db.Integer, nullable=False, default=1800)
+    processed_count = db.Column(db.Integer, nullable=False, default=0)
+    updated_count = db.Column(db.Integer, nullable=False, default=0)
+    failed_count = db.Column(db.Integer, nullable=False, default=0)
+    skipped_count = db.Column(db.Integer, nullable=False, default=0)
+    timed_out = db.Column(db.Boolean, nullable=False, default=False)
+    error = db.Column(db.Text, nullable=True)
+    summary_json = db.Column(db.JSON, nullable=True)
+
+    def to_dict(self) -> dict:
+        """Serialize ETL plugin run metrics for Admin observability APIs."""
+        return {
+            "id": self.id,
+            "plugin_name": self.plugin_name,
+            "trigger": self.trigger,
+            "status": self.status,
+            "started_at": self.started_at.isoformat() if self.started_at else None,
+            "finished_at": self.finished_at.isoformat() if self.finished_at else None,
+            "budget_seconds": self.budget_seconds,
+            "processed_count": self.processed_count,
+            "updated_count": self.updated_count,
+            "failed_count": self.failed_count,
+            "skipped_count": self.skipped_count,
+            "timed_out": self.timed_out,
+            "error": self.error,
+            "summary_json": self.summary_json,
+        }
+
+
+class OfflineScanStub(db.Model):  # type: ignore[name-defined]
+    """Offline barcode-only scan stub queued for overnight ETL enrichment (C176)."""
+
+    __tablename__ = "offline_scan_stubs"
+    __table_args__: tuple = (
+        db.UniqueConstraint("user_id", "client_stub_id", name="uq_offline_scan_stub_client_id"),
+        db.Index("ix_offline_scan_stubs_status_created", "status", "created_at"),
+        db.Index("ix_offline_scan_stubs_user_status", "user_id", "status"),
+        *(({"schema": _INVENTORY},) if _INVENTORY else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(UUID(as_uuid=True), db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="CASCADE"), nullable=False)
+    barcode = db.Column(db.String(128), nullable=False, index=True)
+    format_hint = db.Column(db.String(64), nullable=True)
+    policy = db.Column(db.String(32), nullable=False, default="owned")
+    client_stub_id = db.Column(db.String(128), nullable=False)
+    status = db.Column(db.String(32), nullable=False, default="pending_enrichment")
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    last_error = db.Column(db.Text, nullable=True)
+    resolved_manifestation_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_CATALOG_PFX}manifestations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    resolved_item_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_INVENTORY_PFX}items.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    resolved_at = db.Column(db.DateTime, nullable=True)
+
+    def to_dict(self) -> dict:
+        """Serialize offline scan stub state for mobile/web sync UI."""
+        return {
+            "id": self.id,
+            "user_id": str(self.user_id),
+            "barcode": self.barcode,
+            "format_hint": self.format_hint,
+            "policy": self.policy,
+            "client_stub_id": self.client_stub_id,
+            "status": self.status,
+            "attempts": self.attempts,
+            "last_error": self.last_error,
+            "resolved_manifestation_id": self.resolved_manifestation_id,
+            "resolved_item_id": self.resolved_item_id,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+            "resolved_at": self.resolved_at.isoformat() if self.resolved_at else None,
+        }

@@ -57,7 +57,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core import account_mail, account_tokens, mail_service
 from app.core.account_tokens import AccountTokenPurpose, MailUnavailableError
 from app.db.auth import AccountActionToken
-from app.db.core import ItemStatusLog
+from app.db.core import ItemStatusLog, OfflineScanStub
 from app.db.federation import FederationConsent, FederationFollower
 from app.db.lending import LoanRequest
 from app.db.models import OAuthExchangeCode, User, db
@@ -97,6 +97,7 @@ NOT_NULL_USER_REFERENCES: tuple[tuple[type, str], ...] = (
     (OAuthExchangeCode, "user_id"),
     (FederationFollower, "local_user_id"),
     (FederationConsent, "user_id"),
+    (OfflineScanStub, "user_id"),
 )
 
 

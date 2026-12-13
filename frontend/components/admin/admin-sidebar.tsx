@@ -30,6 +30,7 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   Building2,
+  Clock,
   Code2,
   CopyCheck,
   Database,
@@ -250,6 +251,13 @@ export function AdminSidebar({ activeTab, onTabChange }: AdminSidebarProps) {
               isActive={activeTab === "instance"}
               onClick={() => selectTab("instance")}
               href="/admin/settings?tab=instance"
+            />
+            <NavItem
+              label="Nightly ETL"
+              icon={Clock}
+              isActive={activeTab === "etl"}
+              onClick={() => selectTab("etl")}
+              href="/admin/settings?tab=etl"
             />
             {hasPermission(PermissionName.CONFIG_FEDERATION) && (
               <NavItem

@@ -1504,6 +1504,52 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path == "/api/v1/scan/offline-stubs" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "stubs": {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["barcode", "client_stub_id"],
+                                                "properties": {
+                                                    "barcode": {"type": "string", "maxLength": 128},
+                                                    "client_stub_id": {"type": "string", "maxLength": 128},
+                                                    "format_hint": {"type": "string", "maxLength": 64},
+                                                    "policy": {
+                                                        "type": "string",
+                                                        "enum": ["owned", "wishlist", "catalog", "catalog_only"],
+                                                    },
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/etl/plugins/{plugin_name}" and method in ("put", "patch"):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "enabled": {"type": "boolean"},
+                                        "budget_minutes": {"type": "integer", "minimum": 1, "maximum": 240},
+                                        "cooldown_days": {"type": "integer", "minimum": 0, "maximum": 365},
+                                    },
+                                }
+                            }
+                        },
+                    }
 
                 # Attach security scheme annotations if endpoint requires authentication
                 view_func = current_app.view_functions.get(rule.endpoint)

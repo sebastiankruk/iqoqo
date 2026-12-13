@@ -1489,5 +1489,27 @@
     "legacySoftware": "Software (Legacy)",
     "legacyObject": "Object (Legacy)",
     "legacyOther": "Other (Legacy)"
+  },
+  "AdminEtl": {
+    "pluginsTitle": "Scheduled ETL plugins",
+    "pluginsDescription": "Configure daily per-plugin time budgets (1–240 minutes) and trigger maintenance on demand.",
+    "refresh": "Refresh",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "minutesUnit": "min",
+    "save": "Save",
+    "runNow": "Run now",
+    "saved": "ETL plugin configuration saved",
+    "saveFailed": "Failed to save ETL plugin configuration",
+    "loadFailed": "Failed to load ETL configuration",
+    "budgetBoundsError": "Budget must be an integer between 1 and 240 minutes",
+    "triggered": "Queued {plugin} ETL plugin run",
+    "triggerFailed": "Failed to trigger ETL plugin",
+    "historyTitle": "Recent run history",
+    "historyDescription": "Audit log of scheduled nightly and manual ETL plugin executions.",
+    "noRuns": "No ETL plugin runs recorded yet.",
+    "metrics": "Processed: {processed} · Updated: {updated} · Failed: {failed}",
+    "prev": "Previous",
+    "next": "Next"
   }
 }

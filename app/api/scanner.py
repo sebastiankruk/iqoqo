@@ -1202,3 +1202,159 @@ def get_extract_status(task_id: str):
 
     # Task is pending or processing
     return jsonify({"success": True, "data": {"status": result["status"]}, "error": None}), 202
+
+
+@api_bp.route("/scan/offline-stubs", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.WRITE_ITEM)
+def create_offline_scan_stubs() -> Response | tuple[Response, int]:
+    """Queue bare-barcode offline scan stubs for overnight ETL enrichment (C176)."""
+    from app.db.core import OfflineScanStub
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    raw_stubs = body.get("stubs")
+    if raw_stubs is None:
+        raw_stubs = [body]
+    elif not isinstance(raw_stubs, list) or not raw_stubs or len(raw_stubs) > 100:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "stubs must be a non-empty list of at most 100 entries",
+                }
+            ),
+            400,
+        )
+
+    user_id = getattr(g, "user_id", None)
+    if user_id is None:
+        return jsonify({"success": False, "data": None, "error": "Authentication required"}), 401
+
+    parsed_entries: list[dict[str, str | None]] = []
+    for entry in raw_stubs:
+        if not isinstance(entry, dict):
+            return jsonify({"success": False, "data": None, "error": "Each stub entry must be a JSON object"}), 400
+        barcode = str(entry.get("barcode") or "").strip()
+        client_stub_id = str(entry.get("client_stub_id") or entry.get("id") or "").strip()
+        if not barcode or len(barcode) > 128:
+            return jsonify({"success": False, "data": None, "error": "barcode is required (max 128 chars)"}), 400
+        if not client_stub_id or len(client_stub_id) > 128:
+            return jsonify({"success": False, "data": None, "error": "client_stub_id is required (max 128 chars)"}), 400
+        policy = str(entry.get("policy") or "owned").strip()
+        if policy not in ("owned", "wishlist", "catalog", "catalog_only"):
+            return jsonify({"success": False, "data": None, "error": f"Invalid policy: {policy}"}), 400
+        if policy not in ("wishlist", "catalog", "catalog_only"):
+            guard_err = reject_if_federation_head_item_write()
+            if guard_err:
+                return guard_err
+        raw_hint = entry.get("format_hint")
+        format_hint = str(raw_hint).strip()[:64] if raw_hint else None
+        parsed_entries.append(
+            {
+                "barcode": barcode,
+                "client_stub_id": client_stub_id,
+                "policy": policy,
+                "format_hint": format_hint,
+            }
+        )
+
+    created = 0
+    existing = 0
+    result_stubs: list[dict] = []
+    for item in parsed_entries:
+        found = (
+            db.session.execute(
+                select(OfflineScanStub).where(
+                    OfflineScanStub.user_id == user_id,
+                    OfflineScanStub.client_stub_id == item["client_stub_id"],
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if found is not None:
+            existing += 1
+            result_stubs.append(found.to_dict())
+            continue
+        stub = OfflineScanStub(
+            user_id=user_id,
+            barcode=item["barcode"],
+            format_hint=item["format_hint"],
+            policy=item["policy"] or "owned",
+            client_stub_id=item["client_stub_id"],
+            status="pending_enrichment",
+        )
+        db.session.add(stub)
+        db.session.flush()
+        created += 1
+        result_stubs.append(stub.to_dict())
+
+    db.session.commit()
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "stubs": result_stubs,
+                    "created": created,
+                    "existing": existing,
+                },
+                "error": None,
+            }
+        ),
+        201,
+    )
+
+
+@api_bp.route("/scan/offline-stubs", methods=["GET"])
+@require_auth
+@require_permission(PermissionName.WRITE_ITEM)
+def list_offline_scan_stubs() -> Response | tuple[Response, int]:
+    """List SQL-paginated offline scan stubs for the authenticated user (C176)."""
+    from sqlalchemy import func
+
+    from app.db.core import OFFLINE_STUB_STATUSES, OfflineScanStub
+
+    user_id = getattr(g, "user_id", None)
+    if user_id is None:
+        return jsonify({"success": False, "data": None, "error": "Authentication required"}), 401
+
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    per_page = max(1, min(100, request.args.get("per_page", 20, type=int) or 20))
+    status_filter = request.args.get("status", type=str)
+
+    stmt = select(OfflineScanStub).where(OfflineScanStub.user_id == user_id)
+    count_stmt = select(func.count()).select_from(OfflineScanStub).where(OfflineScanStub.user_id == user_id)  # pylint: disable=not-callable
+    if status_filter:
+        if status_filter not in OFFLINE_STUB_STATUSES:
+            return jsonify({"success": False, "data": None, "error": f"Invalid status: {status_filter}"}), 400
+        stmt = stmt.where(OfflineScanStub.status == status_filter)
+        count_stmt = count_stmt.where(OfflineScanStub.status == status_filter)
+
+    total = int(db.session.execute(count_stmt).scalar_one() or 0)
+    rows = (
+        db.session.execute(
+            stmt.order_by(OfflineScanStub.created_at.desc(), OfflineScanStub.id.desc()).offset((page - 1) * per_page).limit(per_page)
+        )
+        .scalars()
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "stubs": [row.to_dict() for row in rows],
+                    "total": total,
+                    "page": page,
+                    "per_page": per_page,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )

@@ -19,6 +19,7 @@ import logging
 import os
 
 from celery import Celery, Task
+from celery.schedules import crontab
 from celery.signals import worker_process_init
 
 # Suppress highly verbose urllib3 connectionpool logs at DEBUG level (caused by OTel exporter POSTs)
@@ -89,6 +90,10 @@ celery.conf.update(
         "purge-account-tokens-hourly": {
             "task": "app.core.tasks.purge_expired_account_tokens",
             "schedule": 3600.0,
+        },
+        "run-nightly-etl-daily": {
+            "task": "app.core.tasks.run_nightly_etl_task",
+            "schedule": crontab(hour=2, minute=0),
         },
     },
 )

@@ -1355,3 +1355,97 @@ export async function createSemanticLink(payload: CreateSemanticLinkPayload): Pr
 export async function deleteSemanticLinkById(linkId: number): Promise<void> {
   await apiClient.delete(`/semantic-links/${linkId}`);
 }
+
+export interface EtlPluginRunItem {
+  id: number;
+  plugin_name: string;
+  trigger: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  budget_seconds: number;
+  processed_count: number;
+  updated_count: number;
+  failed_count: number;
+  skipped_count: number;
+  timed_out: boolean;
+  error: string | null;
+  summary_json: Record<string, unknown> | null;
+}
+
+export interface EtlPluginConfig {
+  name: string;
+  description: string;
+  enabled: boolean;
+  budget_minutes: number;
+  cooldown_days: number;
+  latest_run: EtlPluginRunItem | null;
+}
+
+export interface EtlRunHistoryResponse {
+  items: EtlPluginRunItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+/**
+ * Fetch registered nightly ETL plugins and their active InstanceSettings budgets.
+ */
+export async function getAdminEtlPlugins(): Promise<EtlPluginConfig[]> {
+  const res = await apiClient.get<ApiResponse<{ plugins: EtlPluginConfig[] }>>("/v1/admin/etl/plugins");
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to load ETL plugins");
+  }
+  return res.data.data.plugins;
+}
+
+/**
+ * Update per-plugin nightly ETL configuration (enabled, budget_minutes, cooldown_days).
+ */
+export async function updateAdminEtlPlugin(
+  pluginName: string,
+  payload: { enabled?: boolean; budget_minutes?: number; cooldown_days?: number }
+): Promise<EtlPluginConfig> {
+  const res = await apiClient.put<ApiResponse<EtlPluginConfig>>(
+    `/v1/admin/etl/plugins/${encodeURIComponent(pluginName)}`,
+    payload
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to update ETL plugin");
+  }
+  return res.data.data;
+}
+
+/**
+ * Trigger a single ETL plugin run on demand via Celery.
+ */
+export async function triggerAdminEtlPlugin(
+  pluginName: string,
+  payload?: { dry_run?: boolean; force?: boolean; budget_minutes?: number }
+): Promise<{ task_id: string; plugin_name: string; status: string }> {
+  const res = await apiClient.post<ApiResponse<{ task_id: string; plugin_name: string; status: string }>>(
+    `/v1/admin/etl/plugins/${encodeURIComponent(pluginName)}/run`,
+    payload ?? {}
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to trigger ETL plugin");
+  }
+  return res.data.data;
+}
+
+/**
+ * Fetch SQL-paginated ETL plugin run history.
+ */
+export async function getAdminEtlRuns(params?: {
+  plugin_name?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<EtlRunHistoryResponse> {
+  const res = await apiClient.get<ApiResponse<EtlRunHistoryResponse>>("/v1/admin/etl/runs", { params });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to load ETL run history");
+  }
+  return res.data.data;
+}

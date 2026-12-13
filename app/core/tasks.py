@@ -1213,3 +1213,54 @@ def import_external_collection_task(
     finally:
         cleanup_import_preview(parsed_uid, preview_id)
     return {"status": "completed", "owner_id": str(user_id), **summary}
+
+
+@celery.task(bind=True)
+def run_nightly_etl_task(self, plugin_names: list[str] | None = None) -> dict[str, Any]:
+    """Celery Beat entrypoint running all enabled time-boxed ETL plugins."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(plugin_names=plugin_names)
+
+    from app.core.etl_orchestrator import run_nightly_etl
+
+    return run_nightly_etl(trigger="nightly", plugin_names=plugin_names)
+
+
+@celery.task(bind=True)
+def run_etl_plugin_task(
+    self,
+    plugin_name: str,
+    *,
+    budget_seconds: float | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Run a single registered ETL plugin asynchronously from Admin UI."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                plugin_name,
+                budget_seconds=budget_seconds,
+                dry_run=dry_run,
+                force=force,
+            )
+
+    from app.core.etl_orchestrator import run_plugin
+
+    run_row = run_plugin(
+        plugin_name,
+        trigger="manual",
+        budget_seconds=budget_seconds,
+        dry_run=dry_run,
+        force=force,
+    )
+    return run_row.to_dict()

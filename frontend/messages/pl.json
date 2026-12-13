@@ -1489,5 +1489,27 @@
     "legacySoftware": "Oprogramowanie (starszy)",
     "legacyObject": "Obiekt (starszy)",
     "legacyOther": "Inny (starszy)"
+  },
+  "AdminEtl": {
+    "pluginsTitle": "Zaplanowane wtyczki ETL",
+    "pluginsDescription": "Konfiguruj dzienne limity czasu dla wtyczek (1–240 minut) i uruchamiaj zadania ręcznie.",
+    "refresh": "Odśwież",
+    "enabled": "Włączona",
+    "disabled": "Wyłączona",
+    "minutesUnit": "min",
+    "save": "Zapisz",
+    "runNow": "Uruchom teraz",
+    "saved": "Zapisano konfigurację wtyczki ETL",
+    "saveFailed": "Nie udało się zapisać konfiguracji wtyczki ETL",
+    "loadFailed": "Nie udało się wczytać konfiguracji ETL",
+    "budgetBoundsError": "Limit czasu musi być liczbą całkowitą od 1 do 240 minut",
+    "triggered": "Dodano zadanie ETL wtyczki {plugin} do kolejki",
+    "triggerFailed": "Nie udało się uruchomić wtyczki ETL",
+    "historyTitle": "Historia uruchomień",
+    "historyDescription": "Dziennik nocnych i ręcznych uruchomień wtyczek ETL.",
+    "noRuns": "Brak zarejestrowanych uruchomień wtyczek ETL.",
+    "metrics": "Przetworzono: {processed} · Zaktualizowano: {updated} · Błędy: {failed}",
+    "prev": "Poprzednia",
+    "next": "Następna"
   }
 }

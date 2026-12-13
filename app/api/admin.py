@@ -2803,3 +2803,119 @@ def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
         return jsonify({"success": False, "data": None, "error": str(exc), "code": 404}), 404
 
     return jsonify({"success": True, "data": summary, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins", methods=["GET"])
+@api_bp.route("/admin/etl/plugins", methods=["GET"])
+@require_auth
+@admin_required
+def list_etl_plugins() -> tuple[Response, int]:
+    """List registered nightly ETL plugins, their config budgets, and latest run (C176)."""
+    from app.core.etl_orchestrator import etl_registry, get_plugin_config
+    from app.db.core import ETLPluginRun
+
+    plugins_out: list[dict[str, Any]] = []
+    for plugin in etl_registry.list_plugins():
+        cfg = get_plugin_config(plugin.name)
+        latest_run = (
+            db.session.execute(
+                select(ETLPluginRun)
+                .where(ETLPluginRun.plugin_name == plugin.name)
+                .order_by(ETLPluginRun.started_at.desc(), ETLPluginRun.id.desc())
+                .limit(1)
+            )
+            .scalars()
+            .first()
+        )
+        cfg["latest_run"] = latest_run.to_dict() if latest_run else None
+        plugins_out.append(cfg)
+
+    return jsonify({"success": True, "data": {"plugins": plugins_out}, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins/<plugin_name>", methods=["PUT", "PATCH"])
+@api_bp.route("/admin/etl/plugins/<plugin_name>", methods=["PUT", "PATCH"])
+@require_auth
+@admin_required
+def update_etl_plugin(plugin_name: str) -> tuple[Response, int]:
+    """Update per-plugin enabled flag, daily budget_minutes (1..240), or cooldown_days (C176)."""
+    from app.core.etl_orchestrator import update_plugin_config
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    try:
+        updated = update_plugin_config(
+            plugin_name,
+            enabled=body.get("enabled"),
+            budget_minutes=body.get("budget_minutes"),
+            cooldown_days=body.get("cooldown_days"),
+        )
+    except KeyError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc)}), 400
+
+    return jsonify({"success": True, "data": updated, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins/<plugin_name>/run", methods=["POST"])
+@api_bp.route("/admin/etl/plugins/<plugin_name>/run", methods=["POST"])
+@require_auth
+@admin_required
+def trigger_etl_plugin(plugin_name: str) -> tuple[Response, int]:
+    """Trigger an individual ETL plugin run asynchronously via Celery (C176)."""
+    from app.core.etl_orchestrator import etl_registry
+    from app.core.tasks import run_etl_plugin_task
+
+    if etl_registry.get(plugin_name) is None:
+        return jsonify({"success": False, "data": None, "error": f"Unknown ETL plugin: {plugin_name}"}), 404
+
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    dry_run = bool(body.get("dry_run", False))
+    force = bool(body.get("force", False))
+    raw_budget = body.get("budget_minutes")
+    budget_seconds: float | None = None
+    if raw_budget is not None:
+        if isinstance(raw_budget, bool) or not isinstance(raw_budget, int) or raw_budget < 1 or raw_budget > 240:
+            return jsonify({"success": False, "data": None, "error": "budget_minutes must be between 1 and 240"}), 400
+        budget_seconds = float(raw_budget * 60)
+
+    try:
+        task = run_etl_plugin_task.delay(
+            plugin_name,
+            budget_seconds=budget_seconds,
+            dry_run=dry_run,
+            force=force,
+        )
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "data": {"task_id": task.id, "plugin_name": plugin_name, "status": "queued"},
+                    "error": None,
+                }
+            ),
+            202,
+        )
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        return jsonify({"success": False, "data": None, "error": f"Failed to enqueue ETL plugin: {exc}"}), 503
+
+
+@admin_bp.route("/etl/runs", methods=["GET"])
+@api_bp.route("/admin/etl/runs", methods=["GET"])
+@require_auth
+@admin_required
+def list_etl_runs() -> tuple[Response, int]:
+    """List SQL-paginated ETLPluginRun execution history (C176)."""
+    from app.core.etl_orchestrator import list_etl_runs_paginated
+
+    plugin_name = request.args.get("plugin_name", type=str)
+    page = request.args.get("page", 1, type=int) or 1
+    per_page = request.args.get("per_page", 20, type=int) or 20
+    data = list_etl_runs_paginated(plugin_name=plugin_name, page=page, per_page=per_page)
+    return jsonify({"success": True, "data": data, "error": None}), 200
