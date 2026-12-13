@@ -1550,6 +1550,24 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path == "/api/v1/admin/covers/refetch-ai" and method == "post":
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "limit": {"type": "integer", "minimum": 1, "maximum": 10000},
+                                        "budget_seconds": {"type": "number", "minimum": 1, "maximum": 14400},
+                                        "media_type": {"type": "string"},
+                                        "dry_run": {"type": "boolean"},
+                                        "force": {"type": "boolean"},
+                                    },
+                                }
+                            }
+                        },
+                    }
 
                 # Attach security scheme annotations if endpoint requires authentication
                 view_func = current_app.view_functions.get(rule.endpoint)

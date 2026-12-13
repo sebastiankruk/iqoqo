@@ -1511,5 +1511,19 @@
     "metrics": "Processed: {processed} · Updated: {updated} · Failed: {failed}",
     "prev": "Previous",
     "next": "Next"
+  },
+  "CoverRecheck": {
+    "refetchRealCover": "Refetch real cover",
+    "refetching": "Refetching cover...",
+    "replaced": "Cover updated from authoritative provider",
+    "keptExisting": "No real cover found; kept existing cover",
+    "failed": "Failed to refetch cover",
+    "batchTitle": "Batch cover recheck",
+    "batchDescription": "Upgrade missing, placeholder, and AI-generated covers using authoritative providers.",
+    "runBatch": "Refetch AI & missing covers",
+    "dryRunBatch": "Dry run",
+    "cancelBatch": "Cancel",
+    "batchQueued": "Batch cover recheck queued",
+    "batchSummary": "Checked: {checked} · Replaced: {replaced} · Kept: {kept} · Errors: {errors}"
   }
 }

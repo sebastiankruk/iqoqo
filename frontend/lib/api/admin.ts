@@ -1449,3 +1449,74 @@ export async function getAdminEtlRuns(params?: {
   }
   return res.data.data;
 }
+
+export interface CoverRefetchResult {
+  manifestation_id: number;
+  outcome: "replaced" | "kept_existing" | "skipped";
+  cover_url: string | null;
+  cover_source: string | null;
+}
+
+export interface BatchCoverRefetchSummary {
+  checked: number;
+  replaced: number;
+  kept_existing: number;
+  skipped: number;
+  errors: number;
+  timed_out: boolean;
+  dry_run: boolean;
+  candidates_by_tier: Record<string, number>;
+}
+
+/**
+ * Trigger single-manifestation authoritative-only real cover refetch (C165).
+ */
+export async function refetchManifestationRealCover(manifestationId: number): Promise<CoverRefetchResult> {
+  const res = await apiClient.post<ApiResponse<CoverRefetchResult>>(`/manifestations/${manifestationId}/cover/refetch`);
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to refetch cover");
+  }
+  return res.data.data;
+}
+
+/**
+ * Enqueue async batch cover recheck job in Admin Cover Art tab (C165).
+ */
+export async function triggerAdminBatchCoverRefetch(payload?: {
+  limit?: number;
+  budget_seconds?: number;
+  media_type?: string;
+  dry_run?: boolean;
+  force?: boolean;
+}): Promise<{ task_id: string; status: string }> {
+  const res = await apiClient.post<ApiResponse<{ task_id: string; status: string }>>(
+    "/v1/admin/covers/refetch-ai",
+    payload ?? {}
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to start batch cover recheck");
+  }
+  return res.data.data;
+}
+
+/**
+ * Poll status of an async batch cover recheck task (C165).
+ */
+export async function getAdminBatchCoverRefetchStatus(
+  taskId: string
+): Promise<{ task_id: string; status: string; result?: BatchCoverRefetchSummary; error?: string }> {
+  const res = await apiClient.get<
+    ApiResponse<{ task_id: string; status: string; result?: BatchCoverRefetchSummary; error?: string }>
+  >(`/v1/admin/covers/refetch-ai/${encodeURIComponent(taskId)}`);
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to fetch batch cover recheck status");
+  }
+  return res.data.data;
+}
+
+/**
+ * Cancel a running batch cover recheck task (C165).
+ */
+export async function cancelAdminBatchCoverRefetch(taskId: string): Promise<void> {
+  await apiClient.post(`/v1/admin/covers/refetch-ai/${encodeURIComponent(taskId)}/cancel`);
+}

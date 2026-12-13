@@ -2919,3 +2919,74 @@ def list_etl_runs() -> tuple[Response, int]:
     per_page = request.args.get("per_page", 20, type=int) or 20
     data = list_etl_runs_paginated(plugin_name=plugin_name, page=page, per_page=per_page)
     return jsonify({"success": True, "data": data, "error": None}), 200
+
+
+@admin_bp.route("/covers/refetch-ai", methods=["POST"])
+@api_bp.route("/admin/covers/refetch-ai", methods=["POST"])
+@require_auth
+@admin_required
+def trigger_batch_cover_recheck() -> tuple[Response, int]:
+    """Enqueue an async batch cover recheck job across missing/placeholder/AI covers (C165)."""
+    from app.core.tasks import refetch_ai_covers_task
+
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    raw_limit = body.get("limit")
+    limit: int | None = None
+    if raw_limit is not None:
+        if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or raw_limit < 1 or raw_limit > 10000:
+            return jsonify({"success": False, "data": None, "error": "limit must be between 1 and 10000"}), 400
+        limit = raw_limit
+
+    raw_budget = body.get("budget_seconds", 1800)
+    if isinstance(raw_budget, bool) or not isinstance(raw_budget, (int, float)) or raw_budget < 1 or raw_budget > 14400:
+        return jsonify({"success": False, "data": None, "error": "budget_seconds must be between 1 and 14400"}), 400
+
+    media_type = body.get("media_type")
+    if media_type is not None and not isinstance(media_type, str):
+        return jsonify({"success": False, "data": None, "error": "media_type must be a string"}), 400
+
+    dry_run = bool(body.get("dry_run", False))
+    force = bool(body.get("force", False))
+
+    try:
+        task = refetch_ai_covers_task.delay(
+            limit=limit,
+            budget_seconds=float(raw_budget),
+            media_type=media_type,
+            dry_run=dry_run,
+            force=force,
+        )
+        return jsonify({"success": True, "data": {"task_id": task.id, "status": "queued"}, "error": None}), 202
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        return jsonify({"success": False, "data": None, "error": f"Failed to enqueue cover recheck: {exc}"}), 503
+
+
+@admin_bp.route("/covers/refetch-ai/<task_id>", methods=["GET"])
+@api_bp.route("/admin/covers/refetch-ai/<task_id>", methods=["GET"])
+@require_auth
+@admin_required
+def get_batch_cover_recheck_status(task_id: str) -> tuple[Response, int]:
+    """Poll status of an async batch cover recheck Celery task (C165)."""
+    from celery.result import AsyncResult
+
+    res = AsyncResult(task_id, app=celery)
+    state = res.state
+    payload: dict[str, Any] = {"task_id": task_id, "status": state}
+    if state == "SUCCESS" and isinstance(res.result, dict):
+        payload["result"] = res.result
+    elif state == "FAILURE":
+        payload["error"] = str(res.result)
+    return jsonify({"success": True, "data": payload, "error": None}), 200
+
+
+@admin_bp.route("/covers/refetch-ai/<task_id>/cancel", methods=["POST"])
+@api_bp.route("/admin/covers/refetch-ai/<task_id>/cancel", methods=["POST"])
+@require_auth
+@admin_required
+def cancel_batch_cover_recheck(task_id: str) -> tuple[Response, int]:
+    """Revoke a running or queued batch cover recheck Celery task (C165)."""
+    celery.control.revoke(task_id, terminate=False)
+    return jsonify({"success": True, "data": {"task_id": task_id, "status": "revoked"}, "error": None}), 200

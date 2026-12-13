@@ -1511,5 +1511,19 @@
     "metrics": "Przetworzono: {processed} · Zaktualizowano: {updated} · Błędy: {failed}",
     "prev": "Poprzednia",
     "next": "Następna"
+  },
+  "CoverRecheck": {
+    "refetchRealCover": "Pobierz prawdziwą okładkę",
+    "refetching": "Pobieranie okładki...",
+    "replaced": "Zaktualizowano okładkę z zewnętrznego źródła",
+    "keptExisting": "Nie znaleziono prawdziwej okładki; zachowano obecną",
+    "failed": "Nie udało się pobrać okładki",
+    "batchTitle": "Zbiorcze odświeżanie okładek",
+    "batchDescription": "Zastępuj brakujące, tymczasowe i wygenerowane przez AI okładki okładkami od oficjalnych dostawców.",
+    "runBatch": "Odśwież brakujące i AI okładki",
+    "dryRunBatch": "Próbne uruchomienie",
+    "cancelBatch": "Anuluj",
+    "batchQueued": "Dodano zbiorcze odświeżanie okładek do kolejki",
+    "batchSummary": "Sprawdzono: {checked} · Zastąpiono: {replaced} · Zachowano: {kept} · Błędy: {errors}"
   }
 }

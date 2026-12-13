@@ -20,7 +20,16 @@ import { type PixelCrop } from "react-image-crop";
 import { CoverCanvas } from "@/components/admin/cover-editor/cover-canvas";
 import { EditorToolbar } from "@/components/admin/cover-editor/editor-toolbar";
 import { InfoSidebar } from "@/components/admin/cover-editor/info-sidebar";
-import { uploadEntityCover, searchFrbrEntities, type FrbrSearchResult } from "@/lib/api/admin";
+import {
+  cancelAdminBatchCoverRefetch,
+  getAdminBatchCoverRefetchStatus,
+  searchFrbrEntities,
+  triggerAdminBatchCoverRefetch,
+  uploadEntityCover,
+  type BatchCoverRefetchSummary,
+  type FrbrSearchResult,
+} from "@/lib/api/admin";
+import { useTranslations } from "next-intl";
 import { useManifestation } from "@/lib/api/hooks";
 import { getCoverUrl, getCoverTimestamp } from "@/lib/utils";
 import { toast } from "sonner";
@@ -41,6 +50,7 @@ interface CoverArtEditorWrapperProps {
  * @returns {JSX.Element} The wrapper component for editing cover art.
  */
 export function CoverArtEditorWrapper({ preselectedManifestationId }: CoverArtEditorWrapperProps) {
+  const tCover = useTranslations("CoverRecheck");
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [selectedEntityId, setSelectedEntityId] = useState<number | null>(preselectedManifestationId ?? null);
   const [entityType, setEntityType] = useState<"manifestation" | "item">("manifestation");
@@ -63,6 +73,34 @@ export function CoverArtEditorWrapper({ preselectedManifestationId }: CoverArtEd
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [batchTaskId, setBatchTaskId] = useState<string | null>(null);
+  const [batchStatus, setBatchStatus] = useState<string | null>(null);
+  const [batchSummary, setBatchSummary] = useState<BatchCoverRefetchSummary | null>(null);
+  const [startingBatch, setStartingBatch] = useState(false);
+
+  const handleStartBatchRecheck = async (dryRun: boolean) => {
+    setStartingBatch(true);
+    try {
+      const res = await triggerAdminBatchCoverRefetch({ dry_run: dryRun });
+      setBatchTaskId(res.task_id);
+      setBatchStatus(res.status);
+      setBatchSummary(null);
+      toast.success(tCover("batchQueued"));
+      const polled = await getAdminBatchCoverRefetchStatus(res.task_id);
+      setBatchStatus(polled.status);
+      if (polled.result) setBatchSummary(polled.result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : tCover("failed"));
+    } finally {
+      setStartingBatch(false);
+    }
+  };
+
+  const handleCancelBatchRecheck = async () => {
+    if (!batchTaskId) return;
+    await cancelAdminBatchCoverRefetch(batchTaskId);
+    setBatchStatus("revoked");
+  };
 
   useEffect(() => {
     if (entityData) {
@@ -145,53 +183,84 @@ export function CoverArtEditorWrapper({ preselectedManifestationId }: CoverArtEd
   };
 
   const searchView = (
-    <Card>
-      <CardHeader>
-        <CardTitle>Cover Art Editor</CardTitle>
-        <CardDescription>Search for a manifestation to edit its cover art.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="flex gap-4">
-          <input
-            placeholder="Search by Title, ISBN, UPC, or EAN"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleSearch()}
-            className="flex h-10 w-full max-w-md rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          />
-          <Button onClick={handleSearch} disabled={searching}>
-            {searching ? <Loader2 className="animate-spin h-4 w-4 mr-2" /> : <Search className="h-4 w-4 mr-2" />}
-            Search
+    <div className="flex flex-col gap-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>{tCover("batchTitle")}</CardTitle>
+          <CardDescription>{tCover("batchDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <Button size="sm" disabled={startingBatch} onClick={() => handleStartBatchRecheck(false)}>
+            {tCover("runBatch")}
           </Button>
-        </div>
-
-        {searchError && <p className="text-destructive font-medium">{searchError}</p>}
-
-        {searchResults.length > 0 && (
-          <div className="border rounded-lg divide-y">
-            {searchResults.map(result => (
-              <div
-                key={result.id}
-                className="flex items-center justify-between p-4 hover:bg-muted/50 cursor-pointer"
-                onClick={() => handleSelectManifestation(result.id)}
-              >
-                <div>
-                  <p className="font-medium">{result.title}</p>
-                  <p className="text-sm text-muted-foreground">
-                    ID: {result.id}
-                    {result.isbn13 && ` | ISBN: ${result.isbn13}`}
-                    {result.upc && ` | UPC: ${result.upc}`}
-                  </p>
-                </div>
-                <Button variant="outline" size="sm">
-                  Select
-                </Button>
-              </div>
-            ))}
+          <Button variant="outline" size="sm" disabled={startingBatch} onClick={() => handleStartBatchRecheck(true)}>
+            {tCover("dryRunBatch")}
+          </Button>
+          {batchTaskId && batchStatus !== "SUCCESS" && batchStatus !== "revoked" && (
+            <Button variant="ghost" size="sm" onClick={handleCancelBatchRecheck}>
+              {tCover("cancelBatch")}
+            </Button>
+          )}
+          {batchSummary && (
+            <span className="text-xs text-muted-foreground">
+              {tCover("batchSummary", {
+                checked: batchSummary.checked,
+                replaced: batchSummary.replaced,
+                kept: batchSummary.kept_existing,
+                errors: batchSummary.errors,
+              })}
+            </span>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Cover Art Editor</CardTitle>
+          <CardDescription>Search for a manifestation to edit its cover art.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex gap-4">
+            <input
+              placeholder="Search by Title, ISBN, UPC, or EAN"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleSearch()}
+              className="flex h-10 w-full max-w-md rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+            <Button onClick={handleSearch} disabled={searching}>
+              {searching ? <Loader2 className="animate-spin h-4 w-4 mr-2" /> : <Search className="h-4 w-4 mr-2" />}
+              Search
+            </Button>
           </div>
-        )}
-      </CardContent>
-    </Card>
+
+          {searchError && <p className="text-destructive font-medium">{searchError}</p>}
+
+          {searchResults.length > 0 && (
+            <div className="border rounded-lg divide-y">
+              {searchResults.map(result => (
+                <div
+                  key={result.id}
+                  className="flex items-center justify-between p-4 hover:bg-muted/50 cursor-pointer"
+                  onClick={() => handleSelectManifestation(result.id)}
+                >
+                  <div>
+                    <p className="font-medium">{result.title}</p>
+                    <p className="text-sm text-muted-foreground">
+                      ID: {result.id}
+                      {result.isbn13 && ` | ISBN: ${result.isbn13}`}
+                      {result.upc && ` | UPC: ${result.upc}`}
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm">
+                    Select
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 
   const editorView = (

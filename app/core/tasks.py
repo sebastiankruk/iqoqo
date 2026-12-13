@@ -1264,3 +1264,39 @@ def run_etl_plugin_task(
         force=force,
     )
     return run_row.to_dict()
+
+
+@celery.task(bind=True)
+def refetch_ai_covers_task(
+    self,
+    *,
+    limit: int | None = None,
+    budget_seconds: float = 1800.0,
+    media_type: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Run batch cover recheck asynchronously across missing, placeholder, and AI covers (C165)."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                limit=limit,
+                budget_seconds=budget_seconds,
+                media_type=media_type,
+                dry_run=dry_run,
+                force=force,
+            )
+
+    from app.core.cover_recheck_service import run_cover_recheck
+
+    return run_cover_recheck(
+        limit=limit,
+        budget_seconds=budget_seconds,
+        media_type=media_type,
+        dry_run=dry_run,
+        force=force,
+    )

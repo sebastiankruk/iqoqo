@@ -1448,4 +1448,11 @@ init-geonames: ## Initialize local offline GeoNames cities database (supports GE
 geonames-sync: ## Force re-download and sync local GeoNames database (supports preview|prod)
 	@$(MAKE) init-geonames ARGS="--force" MODE="$(MODE)" USE_DOCKER="$(USE_DOCKER)"
 
+refetch-ai-covers: ## Upgrade missing/placeholder/AI covers from authoritative providers (supports ARGS="--dry-run", preview|prod)
+	@if [ "$(USE_DOCKER)" = "true" ]; then \
+		ENV_FILE=$(COMPOSE_ENV_FILE) docker compose -p $(COMPOSE_PROJECT) -f $(COMPOSE_FILE) --env-file $(COMPOSE_ENV_FILE) exec -T web env PYTHONPATH=. python scripts/refetch_ai_covers.py $(ARGS); \
+	else \
+		$(PYTHON_CMD) scripts/refetch_ai_covers.py $(ARGS); \
+	fi
+
 

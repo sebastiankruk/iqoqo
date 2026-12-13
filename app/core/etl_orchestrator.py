@@ -30,6 +30,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache import cache
+from app.core.cover_recheck_service import CoverRecheckETLPlugin
 from app.db import db
 from app.db.auth import User
 from app.db.core import (
@@ -658,6 +659,7 @@ class LodETLPlugin:
 etl_registry = ETLPluginRegistry()
 etl_registry.register(MetadataETLPlugin())
 etl_registry.register(LodETLPlugin())
+etl_registry.register(CoverRecheckETLPlugin())
 
 
 def run_plugin(
