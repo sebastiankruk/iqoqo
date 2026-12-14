@@ -236,6 +236,9 @@ def _get_redis_client() -> Any:
         return None
 
 
+_RELEASE_LOCK_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
+
+
 @contextmanager
 def acquire_nightly_lock(ttl_seconds: int = 7200):
     """Non-blocking distributed lock preventing overlapping nightly ETL runs."""
@@ -250,11 +253,14 @@ def acquire_nightly_lock(ttl_seconds: int = 7200):
             yield True
         finally:
             try:
-                current = client.get(ETL_NIGHTLY_LOCK_KEY)
-                if isinstance(current, bytes):
-                    current = current.decode("utf-8", errors="ignore")
-                if current == token:
-                    client.delete(ETL_NIGHTLY_LOCK_KEY)
+                if hasattr(client, "eval"):
+                    client.eval(_RELEASE_LOCK_LUA, 1, ETL_NIGHTLY_LOCK_KEY, token)
+                else:
+                    current = client.get(ETL_NIGHTLY_LOCK_KEY)
+                    if isinstance(current, bytes):
+                        current = current.decode("utf-8", errors="ignore")
+                    if current == token:
+                        client.delete(ETL_NIGHTLY_LOCK_KEY)
             except _ITEM_ETL_ERRORS as exc:
                 logger.warning("Failed to release Redis ETL lock: %s", exc)
         return
@@ -271,13 +277,13 @@ def acquire_nightly_lock(ttl_seconds: int = 7200):
 
 def _resolve_stub_barcode(barcode: str, format_hint: str | None) -> Manifestation:
     """Resolve a bare barcode using local lookup first, then external ingest providers."""
-    from app.api.scanner import _find_locally, _ingest_by_hint
+    from app.core.barcode_resolver import find_manifestation_locally, ingest_by_hint
     from app.core.ingest import IngestService
     from app.core.metadata_lake_service import MetadataLakeService
     from app.core.taxonomy import FORMAT_ALIAS_TO_CATEGORY
     from app.utils.discogs import fetch_discogs_by_id
 
-    existing = _find_locally(barcode)
+    existing = find_manifestation_locally(barcode)
     if existing is not None:
         return existing
 
@@ -290,7 +296,7 @@ def _resolve_stub_barcode(barcode: str, format_hint: str | None) -> Manifestatio
             manifestation = IngestService.ingest_from_meta(meta)
 
     if manifestation is None:
-        manifestation = _ingest_by_hint(barcode, category_hint, format_hint)
+        manifestation = ingest_by_hint(barcode, category_hint, format_hint)
 
     if manifestation.raw_payload and isinstance(manifestation.raw_payload, (dict, list)):
         MetadataLakeService.record_snapshot(
@@ -369,19 +375,25 @@ def _create_stub_ownership(stub: OfflineScanStub, manifestation: Manifestation) 
 
 def _refresh_manifestation_metadata(manif: Manifestation) -> bool:
     """Refresh a manifestation's metadata via external lookup and record a C160 snapshot."""
+    from app.core.barcode_resolver import ingest_by_hint
     from app.core.ingest import IngestService
     from app.core.metadata_lake_service import MetadataLakeService
 
     identifier = manif.isbn13 or manif.ean or manif.upc or manif.barcode
     updated = False
     if identifier:
-        refreshed = IngestService.ingest_from_isbn(identifier) if (manif.isbn13 or len(identifier) in (10, 13)) else None
+        ident_str = str(identifier).strip()
+        if manif.isbn13 or (len(ident_str) in (10, 13) and ident_str.isdigit() and ident_str.startswith(("978", "979"))):
+            refreshed = IngestService.ingest_from_isbn(ident_str)
+        else:
+            category_hint = manif.expression.content_type if manif.expression else None
+            refreshed = ingest_by_hint(ident_str, category_hint, manif.format_type)
         if refreshed is not None and refreshed.raw_payload and isinstance(refreshed.raw_payload, (dict, list)):
             MetadataLakeService.record_snapshot(
                 source=str((refreshed.meta or {}).get("source") or "etl_metadata"),
-                external_id=str(identifier),
+                external_id=ident_str,
                 payload=refreshed.raw_payload,
-                identifier_norm=str(identifier),
+                identifier_norm=ident_str,
                 manifestation_id=manif.id,
                 work_id=manif.expression.work_id if manif.expression else None,
                 commit=False,
@@ -487,21 +499,20 @@ class MetadataETLPlugin:
     def _process_round_robin_staleness(self, context: ETLRunContext, result: ETLPluginResult) -> None:
         cutoff = datetime.now(UTC) - timedelta(days=context.cooldown_days)
         last_id = 0
-        candidates: list[tuple[datetime, Manifestation]] = []
+        candidates: list[tuple[datetime, int]] = []
 
         while not context.is_expired():
-            rows = (
-                db.session.execute(
-                    select(Manifestation).where(Manifestation.id > last_id).order_by(Manifestation.id.asc()).limit(_BATCH_SIZE)
-                )
-                .scalars()
-                .all()
-            )
+            rows = db.session.execute(
+                select(Manifestation.id, Manifestation.meta)
+                .where(Manifestation.id > last_id)
+                .order_by(Manifestation.id.asc())
+                .limit(_BATCH_SIZE)
+            ).all()
             if not rows:
                 break
-            for manif in rows:
-                last_id = manif.id
-                meta = manif.meta or {}
+            for mid, meta in rows:
+                last_id = mid
+                meta = meta or {}
                 raw_ts = meta.get("metadata_recheck_at")
                 if raw_ts and not context.force:
                     try:
@@ -510,17 +521,20 @@ class MetadataETLPlugin:
                             parsed = parsed.replace(tzinfo=UTC)
                         if parsed > cutoff:
                             continue
-                        candidates.append((parsed, manif))
+                        candidates.append((parsed, mid))
                         continue
                     except ValueError:
                         pass
-                candidates.append((datetime.min.replace(tzinfo=UTC), manif))
+                candidates.append((datetime.min.replace(tzinfo=UTC), mid))
 
-        candidates.sort(key=lambda pair: (pair[0], pair[1].id))
-        for _, manif in candidates:
+        candidates.sort(key=lambda pair: (pair[0], pair[1]))
+        for _, mid in candidates:
             if context.is_expired():
                 result.timed_out = True
                 return
+            manif = db.session.get(Manifestation, mid)
+            if manif is None:
+                continue
             result.processed += 1
             if context.dry_run:
                 result.skipped += 1
@@ -533,7 +547,7 @@ class MetadataETLPlugin:
                 db.session.commit()
             except _ITEM_ETL_ERRORS as exc:
                 db.session.rollback()
-                logger.warning("Round-robin metadata refresh failed for manifestation %s: %s", manif.id, exc)
+                logger.warning("Round-robin metadata refresh failed for manifestation %s: %s", mid, exc)
                 result.failed += 1
 
     def run(self, budget_seconds: float, context: ETLRunContext) -> ETLPluginResult:
@@ -720,24 +734,46 @@ def run_plugin(
     return run_row
 
 
+def finalize_stale_running_etl_runs(
+    *,
+    plugin_name: str | None = None,
+    reason: str = "Task exceeded time limit",
+) -> int:
+    """Finalize any ETLPluginRun rows still marked 'running' so they do not stay stranded."""
+    stmt = select(ETLPluginRun).where(ETLPluginRun.status == "running")
+    if plugin_name:
+        stmt = stmt.where(ETLPluginRun.plugin_name == plugin_name)
+    rows = db.session.execute(stmt).scalars().all()
+    now = datetime.now(UTC)
+    for row in rows:
+        row.status = "timed_out"
+        row.timed_out = True
+        row.finished_at = now
+        row.error = reason[:2000]
+    if rows:
+        db.session.commit()
+    return len(rows)
+
+
 def run_nightly_etl(
     *,
     trigger: str = "nightly",
     plugin_names: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run all enabled ETL plugins sequentially under a single distributed lock."""
-    with acquire_nightly_lock() as acquired:
+    names = plugin_names if plugin_names is not None else etl_registry.names()
+    enabled_names = [
+        name for name in names if etl_registry.get(name) is not None and (plugin_names is not None or get_plugin_config(name)["enabled"])
+    ]
+    total_budget_seconds = sum(int(get_plugin_config(name)["budget_minutes"]) * 60 for name in enabled_names)
+    lock_ttl = max(3600, total_budget_seconds + 300)
+
+    with acquire_nightly_lock(ttl_seconds=lock_ttl) as acquired:
         if not acquired:
             return {"status": "skipped_locked", "runs": []}
 
-        names = plugin_names if plugin_names is not None else etl_registry.names()
         runs: list[dict[str, Any]] = []
-        for name in names:
-            if etl_registry.get(name) is None:
-                continue
-            cfg = get_plugin_config(name)
-            if not cfg["enabled"] and plugin_names is None:
-                continue
+        for name in enabled_names:
             run_row = run_plugin(name, trigger=trigger)
             runs.append(run_row.to_dict())
 

@@ -111,10 +111,17 @@ def _remove_superseded_generated_file(old_url: str | None, new_url: str) -> None
     """Remove superseded local placeholder/AI cover file after DB commit."""
     if not old_url or old_url == new_url or not is_local_cover_url(old_url):
         return
-    if not (_LOCAL_LLM_FILENAME_RE.search(old_url) or _CLOUD_LLM_FILENAME_RE.search(old_url) or _PLACEHOLDER_FILENAME_RE.search(old_url)):
+    clean_url = old_url.split("?", 1)[0].split("#", 1)[0]
+    if not (
+        _LOCAL_LLM_FILENAME_RE.search(clean_url) or _CLOUD_LLM_FILENAME_RE.search(clean_url) or _PLACEHOLDER_FILENAME_RE.search(clean_url)
+    ):
         return
-    filename = old_url.rsplit("/", 1)[-1]
-    candidate_path = os.path.join(COVERS_DIR, filename)
+    filename = os.path.basename(clean_url)
+    covers_root = os.path.realpath(COVERS_DIR)
+    candidate_path = os.path.realpath(os.path.join(covers_root, filename))
+    if not candidate_path.startswith(covers_root + os.sep):
+        logger.warning("Refused to delete path outside COVERS_DIR: %s", candidate_path)
+        return
     try:
         if os.path.isfile(candidate_path):
             os.remove(candidate_path)
@@ -190,7 +197,11 @@ def run_cover_recheck(
     tiers: dict[str, list[tuple[datetime, int]]] = {t: [] for t in _PRIORITY_ORDER}
 
     last_id = 0
+    timed_out = False
     while True:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
         stmt = select(Manifestation).where(Manifestation.id > last_id).order_by(Manifestation.id.asc()).limit(_BATCH_SIZE)
         if media_type:
             stmt = (
@@ -226,7 +237,6 @@ def run_cover_recheck(
     kept_existing = 0
     skipped = 0
     errors = 0
-    timed_out = False
 
     for _, mid in ordered_candidates:
         if time.monotonic() >= deadline:

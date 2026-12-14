@@ -1981,10 +1981,15 @@ def bulk_dismiss_duplicate_candidates_endpoint():
         try:
             duplicate_service.dismiss_candidate(candidate, actor_id)
             dismissed += 1
-        except (duplicate_service.DuplicateServiceError, SQLAlchemyError, ValueError) as exc:
+        except (duplicate_service.DuplicateServiceError, ValueError) as exc:
             db.session.rollback()
             failed += 1
             errors.append({"candidate_id": cid, "error": str(exc)})
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            current_app.logger.warning("Bulk dismiss failed for candidate %s: %s", cid, exc)
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Operation failed and was rolled back"})
 
     return jsonify(
         {
@@ -2038,10 +2043,15 @@ def bulk_merge_duplicate_candidates_endpoint():
         try:
             duplicate_service.resolve_candidate_merge(candidate, pid, actor_id)
             merged += 1
-        except (duplicate_service.DuplicateServiceError, SQLAlchemyError, ValueError, RuntimeError, LookupError) as exc:
+        except (duplicate_service.DuplicateServiceError, ValueError) as exc:
             db.session.rollback()
             failed += 1
             errors.append({"candidate_id": cid, "error": str(exc)})
+        except (SQLAlchemyError, RuntimeError, LookupError) as exc:
+            db.session.rollback()
+            current_app.logger.warning("Bulk merge failed for candidate %s: %s", cid, exc)
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Merge failed and was rolled back"})
 
     return jsonify(
         {
@@ -3011,7 +3021,8 @@ def trigger_etl_plugin(plugin_name: str) -> tuple[Response, int]:
             202,
         )
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
-        return jsonify({"success": False, "data": None, "error": f"Failed to enqueue ETL plugin: {exc}"}), 503
+        current_app.logger.warning("Failed to enqueue ETL plugin %s: %s", plugin_name, exc)
+        return jsonify({"success": False, "data": None, "error": "Failed to enqueue ETL plugin"}), 503
 
 
 @admin_bp.route("/etl/runs", methods=["GET"])
@@ -3035,7 +3046,15 @@ def list_etl_runs() -> tuple[Response, int]:
 @admin_required
 def trigger_batch_cover_recheck() -> tuple[Response, int]:
     """Enqueue an async batch cover recheck job across missing/placeholder/AI covers (C165)."""
+    import math
+
+    from app.api.federation_guard import reject_if_federation_head_item_write
+    from app.core.cache import cache
     from app.core.tasks import refetch_ai_covers_task
+
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
 
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
@@ -3049,7 +3068,13 @@ def trigger_batch_cover_recheck() -> tuple[Response, int]:
         limit = raw_limit
 
     raw_budget = body.get("budget_seconds", 1800)
-    if isinstance(raw_budget, bool) or not isinstance(raw_budget, (int, float)) or raw_budget < 1 or raw_budget > 14400:
+    if (
+        isinstance(raw_budget, bool)
+        or not isinstance(raw_budget, (int, float))
+        or not math.isfinite(float(raw_budget))
+        or raw_budget < 1
+        or raw_budget > 14400
+    ):
         return jsonify({"success": False, "data": None, "error": "budget_seconds must be between 1 and 14400"}), 400
 
     media_type = body.get("media_type")
@@ -3067,9 +3092,11 @@ def trigger_batch_cover_recheck() -> tuple[Response, int]:
             dry_run=dry_run,
             force=force,
         )
+        cache.set(f"cover_recheck:task:{task.id}", True, timeout=86400)
         return jsonify({"success": True, "data": {"task_id": task.id, "status": "queued"}, "error": None}), 202
     except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
-        return jsonify({"success": False, "data": None, "error": f"Failed to enqueue cover recheck: {exc}"}), 503
+        current_app.logger.warning("Failed to enqueue cover recheck: %s", exc)
+        return jsonify({"success": False, "data": None, "error": "Failed to enqueue cover recheck"}), 503
 
 
 @admin_bp.route("/covers/refetch-ai/<task_id>", methods=["GET"])
@@ -3080,13 +3107,18 @@ def get_batch_cover_recheck_status(task_id: str) -> tuple[Response, int]:
     """Poll status of an async batch cover recheck Celery task (C165)."""
     from celery.result import AsyncResult
 
+    from app.core.cache import cache
+
+    if not cache.get(f"cover_recheck:task:{task_id}"):
+        return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
+
     res = AsyncResult(task_id, app=celery)
     state = res.state
     payload: dict[str, Any] = {"task_id": task_id, "status": state}
     if state == "SUCCESS" and isinstance(res.result, dict):
         payload["result"] = res.result
     elif state == "FAILURE":
-        payload["error"] = str(res.result)
+        payload["error"] = "Cover recheck job failed"
     return jsonify({"success": True, "data": payload, "error": None}), 200
 
 
@@ -3096,5 +3128,10 @@ def get_batch_cover_recheck_status(task_id: str) -> tuple[Response, int]:
 @admin_required
 def cancel_batch_cover_recheck(task_id: str) -> tuple[Response, int]:
     """Revoke a running or queued batch cover recheck Celery task (C165)."""
+    from app.core.cache import cache
+
+    if not cache.get(f"cover_recheck:task:{task_id}"):
+        return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
+
     celery.control.revoke(task_id, terminate=False)
     return jsonify({"success": True, "data": {"task_id": task_id, "status": "revoked"}, "error": None}), 200

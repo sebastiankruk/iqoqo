@@ -66,4 +66,31 @@ describe("Offline barcode stub queue", () => {
     expect(r2).toEqual({ synced: 2, failed: 0 });
     expect(await getOfflineBarcodeQueue("srv-1")).toHaveLength(0);
   });
+
+  it("preserves stubs added mid-flush and chunks batches to <= 100", async () => {
+    for (let i = 0; i < 105; i++) {
+      await enqueueOfflineBarcodeStub(`9780000000${String(i).padStart(3, "0")}`, {
+        policy: "owned",
+        serverId: "srv-1",
+      });
+    }
+
+    const batchSizes: number[] = [];
+    let addedMidFlush = false;
+    const submitFn = vi.fn(async (batch: unknown[]) => {
+      batchSizes.push(batch.length);
+      if (!addedMidFlush) {
+        addedMidFlush = true;
+        await enqueueOfflineBarcodeStub("9789999999999", { policy: "wishlist", serverId: "srv-1" });
+      }
+    });
+
+    const res = await flushOfflineBarcodeQueue(submitFn, "srv-1");
+    expect(res).toEqual({ synced: 105, failed: 0 });
+    expect(batchSizes).toEqual([100, 5]);
+
+    const remaining = await getOfflineBarcodeQueue("srv-1");
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].barcode).toBe("9789999999999");
+  });
 });

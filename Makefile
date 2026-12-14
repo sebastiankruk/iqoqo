@@ -1450,7 +1450,7 @@ geonames-sync: ## Force re-download and sync local GeoNames database (supports p
 
 refetch-ai-covers: ## Upgrade missing/placeholder/AI covers from authoritative providers (supports ARGS="--dry-run", preview|prod)
 	@if [ "$(USE_DOCKER)" = "true" ]; then \
-		ENV_FILE=$(COMPOSE_ENV_FILE) docker compose -p $(COMPOSE_PROJECT) -f $(COMPOSE_FILE) --env-file $(COMPOSE_ENV_FILE) exec -T web env PYTHONPATH=. python scripts/refetch_ai_covers.py $(ARGS); \
+		ENV_FILE=$(COMPOSE_ENV_FILE) docker compose -p $(COMPOSE_PROJECT) -f $(COMPOSE_FILE) --env-file $(COMPOSE_ENV_FILE) exec -T -e DATABASE_URL=$$(grep '^DATABASE_URL=' $(COMPOSE_ENV_FILE) | cut -d'=' -f2- | sed 's/"//g' | sed 's/@localhost:/@db:/') web env PYTHONPATH=. python scripts/refetch_ai_covers.py $(ARGS); \
 	else \
 		$(PYTHON_CMD) scripts/refetch_ai_covers.py $(ARGS); \
 	fi

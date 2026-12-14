@@ -141,10 +141,10 @@ def test_heuristic_auto_merge_rollback_isolation_and_budget_stop(app):
 
         from app.core.duplicate_service import resolve_candidate_merge as real_merge
 
-        def flaky_merge(cand, primary_id, user_id):
+        def flaky_merge(cand, primary_id, user_id, **kwargs):
             if cand.id == c1.id:
                 raise DuplicateServiceError("Simulated conflict")
-            return real_merge(cand, primary_id, user_id)
+            return real_merge(cand, primary_id, user_id, **kwargs)
 
         with (
             patch("app.core.duplicate_service.run_detection"),

@@ -40,7 +40,7 @@ from app.core.wishlist_service import fulfill_wishlist_intent_for_manifestation,
 from app.db.models import Expression, Item, Manifestation, ScanTelemetry, User, Work, db
 from app.strategies import LookupStrategyFactory
 from app.utils.discogs import fetch_discogs_by_id, fetch_discogs_candidates
-from app.utils.issn import is_977_periodical_barcode, is_valid_issn, parse_issn_or_977
+from app.utils.issn import parse_issn_or_977
 from app.utils.vision import extract_metadata_from_cover
 
 # Maximum allowed upload size for cover images (10 MB) and safe pixel bound (100 MP)
@@ -100,16 +100,9 @@ def _record_scan_telemetry(
 
 def _get_manifestation_filters(code: str):
     """Unified filters to find manifestation by ANY identifier."""
-    return [
-        Manifestation.full_barcode == code,
-        Manifestation.isbn13 == code,
-        Manifestation.upc == code,
-        Manifestation.ean == code,
-        Manifestation.meta["isbn"].as_string() == code,
-        Manifestation.meta["barcode"].as_string() == code,
-        Manifestation.meta["discogs_id"].as_string() == code,
-        Manifestation.meta["hash_id"].as_string() == code,
-    ]
+    from app.core.barcode_resolver import get_manifestation_filters
+
+    return get_manifestation_filters(code)
 
 
 def _serialize_serial_issue_summary(m: Manifestation) -> dict[str, Any]:
@@ -240,83 +233,16 @@ def _build_serial_disambiguation_payload(parsed_serial: dict[str, Any], raw_quer
 
 def _find_locally(code: str) -> Manifestation | None:
     """Unified helper to find manifestation by identifier or item local barcode."""
-    # pylint: disable=singleton-comparison
-    clean_code = code.strip()
-    parsed_serial = parse_issn_or_977(clean_code)
-    if parsed_serial is not None:
-        if parsed_serial.get("full_barcode"):
-            exact_full = (
-                db.session.execute(select(Manifestation).where(Manifestation.full_barcode == parsed_serial["full_barcode"]))
-                .scalars()
-                .first()
-            )
-            if isinstance(exact_full, Manifestation):
-                return exact_full
-        # Bare 13-digit 977 EANs and plain ISSNs must never auto-match an arbitrary existing issue.
-        return None
+    from app.core.barcode_resolver import find_manifestation_locally
 
-    result = db.session.execute(select(Manifestation).filter(or_(*_get_manifestation_filters(clean_code)))).scalars().first()
-    if isinstance(result, Manifestation):
-        return result
-
-    user_id = getattr(g, "user_id", None)
-    if user_id:
-        stmt = select(Item).where(Item.local_barcode == clean_code, Item.owner_id == user_id)
-        item = db.session.execute(stmt).scalars().first()
-        if item and isinstance(item.manifestation, Manifestation):
-            return item.manifestation
-    return None
+    return find_manifestation_locally(code, user_id=getattr(g, "user_id", None))
 
 
 def _ingest_by_hint(barcode: str, category_hint: str | None, format_hint: str | None) -> Manifestation:
-    """Waterfall helper to ingest based on format hint. Drastically reduces cyclomatic complexity."""
-    from app.core.taxonomy import CATEGORY_INGEST_METHOD
+    """Waterfall helper to ingest based on format hint."""
+    from app.core.barcode_resolver import ingest_by_hint
 
-    if len(barcode) == 13 and barcode.startswith("570201"):
-        category_hint = "lego"
-    elif is_977_periodical_barcode(barcode) or is_valid_issn(barcode) or format_hint in ("magazine", "journal", "periodical", "serial"):
-        return IngestService.ingest_serial_issue(barcode)
-
-    ingest_map = {cat: getattr(IngestService, method) for cat, method in CATEGORY_INGEST_METHOD.items()}
-
-    current_app.logger.info("Ingesting barcode=%s format_hint=%s category_hint=%s", barcode, format_hint, category_hint)
-
-    if category_hint in ingest_map:
-        result: Manifestation = ingest_map[category_hint](barcode)
-        return result
-
-    if category_hint == "text" or format_hint == "audiobook":
-        return IngestService.ingest_from_isbn(barcode)
-
-    # Auto-fallback strategy
-    if len(barcode) == 13 and barcode.startswith("570201"):
-        try:
-            return IngestService.ingest_lego_from_barcode(barcode)
-        except ValueError:
-            pass
-
-    is_isbn_like = len(barcode) == 13 and (barcode.startswith("978") or barcode.startswith("979")) or len(barcode) == 10
-    if is_isbn_like:
-        try:
-            return IngestService.ingest_from_isbn(barcode)
-        except ValueError:
-            return IngestService.ingest_audio_from_barcode(barcode)
-
-    # Waterfall trial for unknown pure barcode formats
-    for ingest_func in [
-        IngestService.ingest_audio_from_barcode,
-        IngestService.ingest_video_from_barcode,
-        IngestService.ingest_game_from_barcode,
-        IngestService.ingest_lego_from_barcode,
-        IngestService.ingest_puzzle_from_barcode,
-        IngestService.ingest_from_isbn,
-    ]:
-        try:
-            return ingest_func(barcode)
-        except ValueError:
-            continue
-
-    raise ValueError("Exhausted all ingestion methods")
+    return ingest_by_hint(barcode, category_hint, format_hint)
 
 
 @api_bp.route("/lookup/<query>", methods=["GET"])
@@ -1207,9 +1133,14 @@ def get_extract_status(task_id: str):
 @api_bp.route("/scan/offline-stubs", methods=["POST"])
 @require_auth
 @require_permission(PermissionName.WRITE_ITEM)
+@limiter.limit("30 per minute", override_defaults=True)
 def create_offline_scan_stubs() -> Response | tuple[Response, int]:
     """Queue bare-barcode offline scan stubs for overnight ETL enrichment (C176)."""
+    from sqlalchemy import func
+
     from app.db.core import OfflineScanStub
+
+    max_pending_per_user = 1000
 
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -1233,6 +1164,26 @@ def create_offline_scan_stubs() -> Response | tuple[Response, int]:
     user_id = getattr(g, "user_id", None)
     if user_id is None:
         return jsonify({"success": False, "data": None, "error": "Authentication required"}), 401
+
+    pending_count = int(
+        db.session.execute(
+            select(func.count())  # pylint: disable=not-callable
+            .select_from(OfflineScanStub)
+            .where(OfflineScanStub.user_id == user_id, OfflineScanStub.status == "pending_enrichment")
+        ).scalar_one()
+        or 0
+    )
+    if pending_count + len(raw_stubs) > max_pending_per_user:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": f"Pending offline stub limit ({max_pending_per_user}) exceeded",
+                }
+            ),
+            429,
+        )
 
     parsed_entries: list[dict[str, str | None]] = []
     for entry in raw_stubs:

@@ -86,15 +86,41 @@ export function CoverArtEditorWrapper({ preselectedManifestationId }: CoverArtEd
       setBatchStatus(res.status);
       setBatchSummary(null);
       toast.success(tCover("batchQueued"));
-      const polled = await getAdminBatchCoverRefetchStatus(res.task_id);
-      setBatchStatus(polled.status);
-      if (polled.result) setBatchSummary(polled.result);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : tCover("failed"));
     } finally {
       setStartingBatch(false);
     }
   };
+
+  useEffect(() => {
+    if (!batchTaskId || batchStatus === "SUCCESS" || batchStatus === "FAILURE" || batchStatus === "revoked") {
+      return;
+    }
+    let active = true;
+    let attempts = 0;
+    const poll = async () => {
+      if (!active || attempts >= 40) return;
+      attempts += 1;
+      try {
+        const polled = await getAdminBatchCoverRefetchStatus(batchTaskId);
+        if (!active) return;
+        setBatchStatus(polled.status);
+        if (polled.result) setBatchSummary(polled.result);
+        if (polled.error) toast.error(polled.error);
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+    void poll();
+    const timer = setInterval(() => {
+      void poll();
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [batchTaskId, batchStatus]);
 
   const handleCancelBatchRecheck = async () => {
     if (!batchTaskId) return;

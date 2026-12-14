@@ -1759,7 +1759,14 @@ def merge_manifestation(source: Manifestation, target: Manifestation, user_id: U
 # ---------------------------------------------------------------------------
 
 
-def resolve_candidate_merge(candidate: DuplicateCandidate, primary_entity_id: int, user_id: UUID | None) -> dict[str, Any]:
+def resolve_candidate_merge(
+    candidate: DuplicateCandidate,
+    primary_entity_id: int,
+    user_id: UUID | None,
+    *,
+    audit_change_type: str | None = None,
+    audit_diff: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Merge a candidate's two entities, keeping ``primary_entity_id``.
 
     Args:
@@ -1806,6 +1813,24 @@ def resolve_candidate_merge(candidate: DuplicateCandidate, primary_entity_id: in
     candidate.resolved_at = datetime.now(UTC)
     candidate.resolved_by_id = user_id
     db.session.add(candidate)
+    if audit_change_type:
+        from app.db.core import EntityAuditLog
+
+        db.session.add(
+            EntityAuditLog(
+                entity_type=candidate.entity_tier,
+                entity_id=surviving.id,
+                actor_id=user_id,
+                change_type=audit_change_type,
+                diff=audit_diff
+                or {
+                    "candidate_id": candidate.id,
+                    "primary_id": surviving.id,
+                    "merged_id": secondary_id,
+                    "resolution_source": candidate.resolution_source,
+                },
+            )
+        )
     db.session.commit()
 
     return {
@@ -1908,7 +1933,7 @@ def _select_deterministic_survivor(candidate: DuplicateCandidate) -> int:
             ).scalar_one()
             or 0
         )
-    else:
+    elif candidate.entity_tier == TIER_WORK:
         count_a = int(
             db.session.execute(
                 select(func.count(Expression.id)).where(Expression.work_id == a_id)  # pylint: disable=not-callable
@@ -1921,6 +1946,8 @@ def _select_deterministic_survivor(candidate: DuplicateCandidate) -> int:
             ).scalar_one()
             or 0
         )
+    else:
+        raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
 
     if count_a > count_b:
         return a_id
@@ -1942,12 +1969,10 @@ def run_heuristic_auto_merge(
 
     from sqlalchemy.exc import SQLAlchemyError
 
-    from app.db.core import EntityAuditLog
-
     deadline = deadline_monotonic if deadline_monotonic is not None else (time.monotonic() + max(0.0, budget_seconds))
 
     if not dry_run and time.monotonic() < deadline:
-        run_detection(engine=ENGINE_HEURISTIC, tier=tier, dry_run=False)
+        run_detection(engine=ENGINE_HEURISTIC, tier=tier, limit=limit, dry_run=False)
 
     processed = 0
     merged = 0
@@ -2007,22 +2032,18 @@ def run_heuristic_auto_merge(
             primary_id = _select_deterministic_survivor(candidate)
             secondary_id = candidate.target_id if primary_id == candidate.source_id else candidate.source_id
             try:
-                resolve_candidate_merge(candidate, primary_id, None)
-                db.session.add(
-                    EntityAuditLog(
-                        entity_type=candidate.entity_tier,
-                        entity_id=primary_id,
-                        actor_id=None,
-                        change_type="auto_duplicate_merge",
-                        diff={
-                            "candidate_id": candidate.id,
-                            "primary_id": primary_id,
-                            "merged_id": secondary_id,
-                            "resolution_source": DUPLICATE_RESOLUTION_HEURISTIC,
-                        },
-                    )
+                resolve_candidate_merge(
+                    candidate,
+                    primary_id,
+                    None,
+                    audit_change_type="auto_duplicate_merge",
+                    audit_diff={
+                        "candidate_id": candidate.id,
+                        "primary_id": primary_id,
+                        "merged_id": secondary_id,
+                        "resolution_source": DUPLICATE_RESOLUTION_HEURISTIC,
+                    },
                 )
-                db.session.commit()
                 merged += 1
             except (DuplicateServiceError, SQLAlchemyError, ValueError, RuntimeError, LookupError):
                 db.session.rollback()

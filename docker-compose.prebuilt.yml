@@ -52,6 +52,10 @@ services:
       - ./app/static/uploads/raw_covers:/usr/src/app/app/static/uploads/raw_covers
       - ./data:/usr/src/app/data
 
+  celery-beat:
+    image: ${IMAGE_PREFIX:-ghcr.io/sebastiankruk/}iqoqo-backend:${APP_VERSION:-latest}
+    build: !reset null
+
   nginx:
     image: ${IMAGE_PREFIX:-ghcr.io/sebastiankruk/}iqoqo-nginx:${APP_VERSION:-latest}
     build: !reset null

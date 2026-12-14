@@ -35,6 +35,7 @@ from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import CatalogFilterBuilder, parse_csv_param
 from app.core.events import publish_transition_event
 from app.core.frbr_service import normalize_authors_list
+from app.core.limiter import limiter
 from app.core.meta_display import build_display_projection
 from app.core.permissions import PermissionName
 from app.core.tasks import enqueue_fts_reindex
@@ -2053,6 +2054,7 @@ def delete_semantic_link_route(link_id: int) -> tuple[Response | str, int]:
 @api_bp.route("/manifestations/<int:manifestation_id>/cover/refetch", methods=["POST"])
 @require_auth
 @require_permission(PermissionName.EDIT_COVER)
+@limiter.limit("20 per minute", override_defaults=True)
 def refetch_manifestation_real_cover_route(manifestation_id: int) -> tuple[Response, int]:
     """Refetch a real authoritative cover for a missing, placeholder, or AI-generated cover (C165)."""
     from app.core.cover_recheck_service import classify_cover_recheck_tier, refetch_manifestation_real_cover

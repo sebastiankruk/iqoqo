@@ -621,9 +621,11 @@ export async function enqueueOfflineBarcodeStub(
   return stub;
 }
 
+const OFFLINE_BARCODE_BATCH_SIZE = 100;
+
 /**
- * Flush queued offline barcode stubs to the backend API.
- * Protected by an in-flight mutex to avoid concurrent duplicate submissions.
+ * Flush queued offline barcode stubs to the backend API in bounded chunks.
+ * Protected by an in-flight mutex and preserves stubs added mid-flush.
  */
 export function flushOfflineBarcodeQueue(
   submitBatchFn: (stubs: OfflineBarcodeStub[]) => Promise<unknown>,
@@ -640,14 +642,31 @@ export function flushOfflineBarcodeQueue(
         return { synced: 0, failed: 0 };
       }
 
-      try {
-        await submitBatchFn(queue);
-        await _saveOfflineBarcodeQueue([], serverId);
-        return { synced: queue.length, failed: 0 };
-      } catch (err) {
-        console.warn("Failed to flush offline barcode stubs:", err);
-        return { synced: 0, failed: queue.length };
+      const flushedIds = new Set<string>();
+      let synced = 0;
+      let failed = 0;
+
+      for (let i = 0; i < queue.length; i += OFFLINE_BARCODE_BATCH_SIZE) {
+        const batch = queue.slice(i, i + OFFLINE_BARCODE_BATCH_SIZE);
+        try {
+          await submitBatchFn(batch);
+          for (const stub of batch) {
+            flushedIds.add(stub.client_stub_id);
+          }
+          synced += batch.length;
+        } catch (err) {
+          console.warn("Failed to flush offline barcode stubs:", err);
+          failed += batch.length;
+        }
       }
+
+      if (flushedIds.size > 0) {
+        const latestQueue = await getOfflineBarcodeQueue(serverId);
+        const remaining = latestQueue.filter(stub => !flushedIds.has(stub.client_stub_id));
+        await _saveOfflineBarcodeQueue(remaining, serverId);
+      }
+
+      return { synced, failed };
     } finally {
       activeBarcodeFlushPromise = null;
     }

@@ -415,9 +415,11 @@ export default function ScanPage() {
         toast.info(offlineMatch.matchType === "collection" ? t("offlineMatchCollection") : t("offlineMatchWishlist"));
       } else if (typeof navigator !== "undefined" && !navigator.onLine) {
         const formatHint = formatToApiParam(activeFormat);
+        const stubPolicy: "owned" | "wishlist" | "catalog" =
+          policy === "wishlist" ? "wishlist" : policy === "catalog" || policy === "catalog_only" ? "catalog" : "owned";
         await enqueueOfflineBarcodeStub(query, {
           format_hint: formatHint || undefined,
-          policy: "owned",
+          policy: stubPolicy,
         });
         toast.info(`Offline: queued barcode ${query} for overnight enrichment.`);
         setQuickQuery("");
