@@ -5,10 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.3.2] - TBD
+## [1.3.2] - 2026-12-14
 
 ### Added
 
+- **Pluggable Time-Boxed Nightly ETL & Offline Barcode Stub Queue (`C176`)**:
+  - Added `inventory.etl_plugin_runs` and `inventory.offline_scan_stubs` tables (Alembic revision `v1_3_2_nightly_etl_and_stubs`) with `ETLPluginOrchestrator`, Valkey distributed Lua lock, dynamic lock TTL, and Celery Beat `celery-beat` service.
+  - Added `offline_stubs`, `metadata`, `lod`, `covers`, and `duplicates` ETL plugins, Admin Nightly ETL manager UI (`frontend/components/admin/etl-manager.tsx`), and Capacitor offline barcode stub queue (`POST`/`GET /api/scan/offline-stubs`).
+- **Priority-Ordered Cover Recheck Engine & Triggers (`C165`)**:
+  - Added `app/core/cover_recheck_service.py` (`"covers"` ETL plugin + `scripts/refetch_ai_covers.py` CLI) to upgrade missing, placeholder, and AI-generated covers non-destructively using authoritative providers.
+  - Added `POST /api/manifestations/<id>/cover/refetch`, `POST /api/admin/covers/refetch-ai`, `GET`/`POST /api/admin/covers/refetch-ai/<task_id>` endpoints, and UI triggers in `ManifestationDetailClient` and `CoverArtEditorWrapper`.
+- **FRBR Heuristic Auto-Dedup & Bulk Duplicate Review (`C177`)**:
+  - Added deterministic heuristic auto-dedup `"duplicates"` ETL plugin (`run_heuristic_auto_merge`) for shared `Work`/`Expression`/`Manifestation` (`F1`–`F3`) pairs with `EntityAuditLog` auditing.
+  - Added `POST /api/v1/admin/duplicates/bulk-dismiss` and `POST /api/v1/admin/duplicates/bulk-merge` (up to 50 items per request with per-item rollback isolation) and multi-select bulk review UI in `/admin/duplicates`.
 - **ai-memory archival**: `scripts/archive_ai_memory.sh` and `make ai-memory-archive` pack old `.context/ai-memory` versions and non-version folders into verified `archive/versions/<name>.tar.gz` files (dry run by default); `scripts/sync_version.py` runs it on version bumps.
 - **CodeGraph wrapper**: `scripts/codegraph.sh` resolves `.venv/bin/codegraph` then PATH with an actionable error, and the CodeGraph Makefile targets use it.
 
@@ -19,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documented the Fluree evaluation (not adopted, revisit triggers) in `docs/SPARQL_EXECUTION_SERVICE.md`.
 
 ### Fixed
+
+- **v1.3.2 Pre-Release Review Remediation & Orphaned Duplicate Cleanup**:
+  - Hardened Celery ETL/cover tasks with explicit `time_limit`/`soft_time_limit` and `SoftTimeLimitExceeded` handling, `celery-beat` prebuilt Compose parity, `COVERS_DIR` realpath containment, `barcode_resolver.py` extraction, API rate limits/error sanitization, and `CoverArtEditorWrapper` bounded polling.
+  - Auto-dismissed orphaned pairwise `DuplicateCandidate` rows when merging a cluster secondary entity in `resolve_candidate_merge()` and auto-dismissed pre-existing stale candidates in `run_heuristic_auto_merge()`.
 
 ## [1.3.1] - 2026-12-12
 
