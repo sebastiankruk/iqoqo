@@ -8,7 +8,7 @@ These standalone HTML diagrams are simplified, interactive counterparts to the d
 ## Diagram Index
 
 | # | Title | Type | Interactive HTML | Source JSON |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 01 | System & Container Topology | `architecture` | [01-system-container-topology.html](01-system-container-topology.html) | [01-system-container-topology.json](01-system-container-topology.json) |
 | 02 | FRBR & FRBRoo Domain Ontology | `architecture` | [02-frbr-domain-ontology.html](02-frbr-domain-ontology.html) | [02-frbr-domain-ontology.json](02-frbr-domain-ontology.json) |
 | 03 | PostgreSQL 18 Multi-Schema Physical DB | `architecture` | [03-postgresql-multi-schema.html](03-postgresql-multi-schema.html) | [03-postgresql-multi-schema.json](03-postgresql-multi-schema.json) |
