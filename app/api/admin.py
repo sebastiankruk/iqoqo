@@ -2929,22 +2929,27 @@ def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
 @admin_required
 def list_etl_plugins() -> tuple[Response, int]:
     """List registered nightly ETL plugins, their config budgets, and latest run (C176)."""
+    from sqlalchemy import func
+
     from app.core.etl_orchestrator import etl_registry, get_plugin_config
     from app.db.core import ETLPluginRun
 
-    plugins_out: list[dict[str, Any]] = []
-    for plugin in etl_registry.list_plugins():
-        cfg = get_plugin_config(plugin.name)
-        latest_run = (
-            db.session.execute(
-                select(ETLPluginRun)
-                .where(ETLPluginRun.plugin_name == plugin.name)
-                .order_by(ETLPluginRun.started_at.desc(), ETLPluginRun.id.desc())
-                .limit(1)
-            )
-            .scalars()
-            .first()
+    plugins = etl_registry.list_plugins()
+    plugin_names = [plugin.name for plugin in plugins]
+    latest_by_plugin: dict[str, ETLPluginRun] = {}
+    if plugin_names:
+        latest_ids_subq = (
+            select(func.max(ETLPluginRun.id).label("max_id"))
+            .where(ETLPluginRun.plugin_name.in_(plugin_names))
+            .group_by(ETLPluginRun.plugin_name)
         )
+        latest_rows = db.session.execute(select(ETLPluginRun).where(ETLPluginRun.id.in_(latest_ids_subq))).scalars().all()
+        latest_by_plugin = {row.plugin_name: row for row in latest_rows}
+
+    plugins_out: list[dict[str, Any]] = []
+    for plugin in plugins:
+        cfg = get_plugin_config(plugin.name)
+        latest_run = latest_by_plugin.get(plugin.name)
         cfg["latest_run"] = latest_run.to_dict() if latest_run else None
         plugins_out.append(cfg)
 

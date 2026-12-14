@@ -124,8 +124,12 @@ export function CoverArtEditorWrapper({ preselectedManifestationId }: CoverArtEd
 
   const handleCancelBatchRecheck = async () => {
     if (!batchTaskId) return;
-    await cancelAdminBatchCoverRefetch(batchTaskId);
-    setBatchStatus("revoked");
+    try {
+      await cancelAdminBatchCoverRefetch(batchTaskId);
+      setBatchStatus("revoked");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : tCover("failed"));
+    }
   };
 
   useEffect(() => {

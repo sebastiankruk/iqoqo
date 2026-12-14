@@ -90,12 +90,6 @@ def ingest_by_hint(barcode: str, category_hint: str | None, format_hint: str | N
     if category_hint == "text" or format_hint == "audiobook":
         return IngestService.ingest_from_isbn(barcode)
 
-    if len(barcode) == 13 and barcode.startswith("570201"):
-        try:
-            return IngestService.ingest_lego_from_barcode(barcode)
-        except ValueError:
-            pass
-
     is_isbn_like = len(barcode) == 13 and (barcode.startswith("978") or barcode.startswith("979")) or len(barcode) == 10
     if is_isbn_like:
         try:
