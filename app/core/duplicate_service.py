@@ -51,7 +51,7 @@ from typing import Any
 from uuid import UUID
 
 import requests
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 
@@ -1809,10 +1809,18 @@ def resolve_candidate_merge(
     else:
         raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
 
+    now = datetime.now(UTC)
     candidate.status = DUPLICATE_STATUS_MERGED
-    candidate.resolved_at = datetime.now(UTC)
+    candidate.resolved_at = now
     candidate.resolved_by_id = user_id
     db.session.add(candidate)
+    _dismiss_orphaned_pending_candidates(
+        candidate.entity_tier,
+        secondary_id,
+        now,
+        user_id,
+        exclude_candidate_id=candidate.id,
+    )
     if audit_change_type:
         from app.db.core import EntityAuditLog
 
@@ -1897,6 +1905,49 @@ def candidate_query(
         min_confidence=min_confidence,
         page=page,
         limit=limit,
+    )
+
+
+_TIER_MODEL_MAP: dict[str, type[Work | Expression | Manifestation]] = {
+    TIER_WORK: Work,
+    TIER_EXPRESSION: Expression,
+    TIER_MANIFESTATION: Manifestation,
+}
+
+
+def _entities_exist_for_candidate(candidate: DuplicateCandidate) -> bool:
+    """Return True iff both sides of ``candidate`` still exist in the catalog."""
+    model = _TIER_MODEL_MAP.get(candidate.entity_tier)
+    if model is None:
+        return False
+    return db.session.get(model, candidate.source_id) is not None and db.session.get(model, candidate.target_id) is not None
+
+
+def _dismiss_orphaned_pending_candidates(
+    entity_tier: str,
+    deleted_entity_id: int,
+    resolved_at: datetime,
+    user_id: UUID | None,
+    *,
+    exclude_candidate_id: int,
+) -> None:
+    """Dismiss other pending candidates referencing an entity deleted by a merge."""
+    db.session.execute(
+        update(DuplicateCandidate)
+        .where(
+            DuplicateCandidate.entity_tier == entity_tier,
+            DuplicateCandidate.status == DUPLICATE_STATUS_PENDING,
+            DuplicateCandidate.id != exclude_candidate_id,
+            or_(
+                DuplicateCandidate.source_id == deleted_entity_id,
+                DuplicateCandidate.target_id == deleted_entity_id,
+            ),
+        )
+        .values(
+            status=DUPLICATE_STATUS_DISMISSED,
+            resolved_at=resolved_at,
+            resolved_by_id=user_id,
+        )
     )
 
 
@@ -2024,8 +2075,21 @@ def run_heuristic_auto_merge(
                     "dry_run": dry_run,
                 }
 
+            if candidate.status != DUPLICATE_STATUS_PENDING:
+                skipped += 1
+                continue
+
             processed += 1
             if dry_run:
+                skipped += 1
+                continue
+
+            if not _entities_exist_for_candidate(candidate):
+                candidate.status = DUPLICATE_STATUS_DISMISSED
+                candidate.resolved_at = datetime.now(UTC)
+                candidate.resolved_by_id = None
+                db.session.add(candidate)
+                db.session.commit()
                 skipped += 1
                 continue
 

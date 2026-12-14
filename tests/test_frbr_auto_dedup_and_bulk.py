@@ -247,3 +247,67 @@ def test_bulk_duplicate_endpoints_rbac_cap_and_isolation(client, admin_headers, 
     with app.app_context():
         assert db.session.get(DuplicateCandidate, dismiss_id).status == DUPLICATE_STATUS_DISMISSED
         assert db.session.get(DuplicateCandidate, merge_id).status == DUPLICATE_STATUS_MERGED
+
+
+def test_cluster_auto_merge_dismisses_orphaned_pairwise_candidates(app):
+    """Merging a 3-entity cluster auto-dismisses orphaned pairwise candidates (no failed=N ghosts)."""
+    with app.app_context():
+        m1, m2 = _seed_manif_pair("Cluster Book", isbn="9780140449160")
+        m3 = Manifestation(
+            expression_id=m1.expression_id,
+            format_type="book",
+            isbn13="9780140449160",
+        )
+        db.session.add(m3)
+        db.session.flush()
+        c12 = DuplicateCandidate(
+            entity_tier="manifestation",
+            source_id=m1.id,
+            target_id=m2.id,
+            resolution_source=DUPLICATE_RESOLUTION_HEURISTIC,
+            status=DUPLICATE_STATUS_PENDING,
+        )
+        c13 = DuplicateCandidate(
+            entity_tier="manifestation",
+            source_id=m1.id,
+            target_id=m3.id,
+            resolution_source=DUPLICATE_RESOLUTION_HEURISTIC,
+            status=DUPLICATE_STATUS_PENDING,
+        )
+        c23 = DuplicateCandidate(
+            entity_tier="manifestation",
+            source_id=m2.id,
+            target_id=m3.id,
+            resolution_source=DUPLICATE_RESOLUTION_HEURISTIC,
+            status=DUPLICATE_STATUS_PENDING,
+        )
+        db.session.add_all([c12, c13, c23])
+        db.session.commit()
+        c12_id, c13_id, c23_id = c12.id, c13.id, c23.id
+
+        summary = run_heuristic_auto_merge()
+        assert summary["failed"] == 0
+        assert summary["merged"] == 2
+        assert db.session.get(DuplicateCandidate, c12_id).status == DUPLICATE_STATUS_MERGED
+        assert db.session.get(DuplicateCandidate, c13_id).status == DUPLICATE_STATUS_MERGED
+        assert db.session.get(DuplicateCandidate, c23_id).status == DUPLICATE_STATUS_DISMISSED
+
+
+def test_auto_merge_dismisses_preexisting_missing_entity_candidate(app):
+    """Pre-existing pending candidates with deleted entities are auto-dismissed instead of failing."""
+    with app.app_context():
+        stale = DuplicateCandidate(
+            entity_tier="manifestation",
+            source_id=888881,
+            target_id=888882,
+            resolution_source=DUPLICATE_RESOLUTION_HEURISTIC,
+            status=DUPLICATE_STATUS_PENDING,
+        )
+        db.session.add(stale)
+        db.session.commit()
+        stale_id = stale.id
+
+        summary = run_heuristic_auto_merge()
+        assert summary["failed"] == 0
+        assert summary["skipped"] >= 1
+        assert db.session.get(DuplicateCandidate, stale_id).status == DUPLICATE_STATUS_DISMISSED
