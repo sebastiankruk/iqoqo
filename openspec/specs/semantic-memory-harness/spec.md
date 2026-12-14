@@ -13,7 +13,7 @@ The semantic memory harness SHALL resolve all CLI binaries using the repository 
 #### Scenario: Tool query execution in subshell
 
 - **WHEN** an agent or developer executes a knowledge query via Makefile target or documented CLI snippet
-- **THEN** the command resolves `.venv/bin/graphify` or `.venv/bin/mempalace` directly without failing with exit code 127 (`command not found`).
+- **THEN** the command resolves `.venv/bin/mempalace` or the `scripts/codegraph.sh` wrapper directly without failing with exit code 127 (`command not found`).
 
 ### Requirement: MemPalace Query Sanitization and Output Preservation
 The MemPalace retrieval interface SHALL preserve complete query output and diagnostics, and the ingestion pipeline SHALL sanitize credentials and local developer paths before vector storage.
@@ -43,7 +43,7 @@ The build orchestration system SHALL strictly separate fast, sub-minute local in
 #### Scenario: Routine developer or agent sync
 
 - **WHEN** a developer or agent runs routine knowledge synchronization (`make knowledge-sync`)
-- **THEN** the system updates only CodeGraph and Graphify in parallel, completing in under 60 seconds without executing MemPalace full hallway indexing.
+- **THEN** the system updates only CodeGraph, completing in under 60 seconds without executing MemPalace full hallway indexing.
 
 #### Scenario: Prohibition on automated full sync during interactive sessions
 
