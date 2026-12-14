@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "0dabbc70-620a-4bb3-af8f-8829b9354c6e",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/09-activitypub-federation-lending.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/09-activitypub-federation-lending.html",
+  "specification": {
+    "sha256": "b0f28ea4391ac2cffb9d7ba572657652addd2bf3f76d9f833f55e87defb97530",
+    "bytes": 2878
+  },
+  "artifact": {
+    "sha256": "8a2e555df2dc9f312a7aaf5c0b7d69e3583d1eceb3cd9376689d82547fda1a2d",
+    "bytes": 942261
+  }
+}

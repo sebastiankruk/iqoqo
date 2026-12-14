@@ -35,6 +35,7 @@ from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import CatalogFilterBuilder, parse_csv_param
 from app.core.events import publish_transition_event
 from app.core.frbr_service import normalize_authors_list
+from app.core.limiter import limiter
 from app.core.meta_display import build_display_projection
 from app.core.permissions import PermissionName
 from app.core.tasks import enqueue_fts_reindex
@@ -2048,3 +2049,51 @@ def delete_semantic_link_route(link_id: int) -> tuple[Response | str, int]:
         return jsonify({"success": False, "data": None, "error": str(exc), "code": exc.status_code}), exc.status_code
 
     return "", 204
+
+
+@api_bp.route("/manifestations/<int:manifestation_id>/cover/refetch", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.EDIT_COVER)
+@limiter.limit("20 per minute", override_defaults=True)
+def refetch_manifestation_real_cover_route(manifestation_id: int) -> tuple[Response, int]:
+    """Refetch a real authoritative cover for a missing, placeholder, or AI-generated cover (C165)."""
+    from app.core.cover_recheck_service import classify_cover_recheck_tier, refetch_manifestation_real_cover
+
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    manif = db.session.get(Manifestation, manifestation_id)
+    if manif is None:
+        return jsonify({"success": False, "data": None, "error": "Manifestation not found", "code": 404}), 404
+
+    if classify_cover_recheck_tier(manif) is None:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "Manifestation already has a user-uploaded or authoritative provider cover",
+                    "code": 409,
+                }
+            ),
+            409,
+        )
+
+    actor_id = getattr(g, "user_id", None)
+    outcome = refetch_manifestation_real_cover(manif, actor_id=actor_id)
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "manifestation_id": manif.id,
+                    "outcome": outcome,
+                    "cover_url": manif.cover_url,
+                    "cover_source": (manif.meta or {}).get("cover_source"),
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )

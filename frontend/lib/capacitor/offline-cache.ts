@@ -21,6 +21,7 @@ export const OFFLINE_COLLECTION_CACHE_KEY = "iqoqo_offline_collection_snapshot";
 export const OFFLINE_WISHLIST_CACHE_KEY = "iqoqo_offline_wishlist_snapshot";
 export const OFFLINE_PROFILE_CACHE_KEY = "iqoqo_offline_profile_snapshot";
 export const OFFLINE_MANUAL_QUEUE_KEY = "iqoqo_offline_manual_queue";
+export const OFFLINE_BARCODE_QUEUE_KEY = "iqoqo_offline_barcode_queue";
 
 const ACTIVE_SERVER_ID_KEY = "iqoqo_active_server_id";
 
@@ -75,6 +76,14 @@ export interface OfflineManualEntry {
     PublicationDate?: string;
     Publisher?: string;
   };
+}
+
+export interface OfflineBarcodeStub {
+  client_stub_id: string;
+  timestamp: number;
+  barcode: string;
+  format_hint?: string;
+  policy: "owned" | "wishlist" | "catalog";
 }
 
 /**
@@ -524,6 +533,148 @@ export function flushOfflineManualQueue(
   return activeFlushPromise;
 }
 
+let activeBarcodeFlushPromise: Promise<{ synced: number; failed: number }> | null = null;
+
+/**
+ * Retrieve queued offline bare-barcode stubs for the active server profile.
+ */
+export async function getOfflineBarcodeQueue(serverId?: string): Promise<OfflineBarcodeStub[]> {
+  const key = scopedCacheKey(OFFLINE_BARCODE_QUEUE_KEY, serverId);
+  let serialized: string | null = null;
+
+  if (isNativeApp()) {
+    try {
+      const res = await Preferences.get({ key });
+      serialized = res.value;
+    } catch {
+      serialized = null;
+    }
+  }
+
+  if (!serialized && typeof window !== "undefined" && window.localStorage) {
+    try {
+      serialized = window.localStorage.getItem(key);
+    } catch {
+      serialized = null;
+    }
+  }
+
+  if (!serialized) {
+    return [];
+  }
+
+  try {
+    const parsed = JSON.parse(serialized);
+    return Array.isArray(parsed) ? (parsed as OfflineBarcodeStub[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persist queued offline barcode stubs to Capacitor Preferences and localStorage.
+ *
+ * @param queue - Queued barcode stubs
+ * @param serverId - Optional target server ID
+ */
+async function _saveOfflineBarcodeQueue(queue: OfflineBarcodeStub[], serverId?: string): Promise<void> {
+  const key = scopedCacheKey(OFFLINE_BARCODE_QUEUE_KEY, serverId);
+  const serialized = JSON.stringify(queue);
+
+  if (isNativeApp()) {
+    try {
+      await Preferences.set({ key, value: serialized });
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      window.localStorage.setItem(key, serialized);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+/**
+ * Queue a bare-barcode scan stub locally while offline for overnight ETL enrichment.
+ */
+export async function enqueueOfflineBarcodeStub(
+  barcode: string,
+  options?: { format_hint?: string; policy?: "owned" | "wishlist" | "catalog"; serverId?: string }
+): Promise<OfflineBarcodeStub> {
+  const stub: OfflineBarcodeStub = {
+    client_stub_id:
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `stub_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+    timestamp: Date.now(),
+    barcode: barcode.trim(),
+    format_hint: options?.format_hint,
+    policy: options?.policy ?? "owned",
+  };
+
+  const existing = await getOfflineBarcodeQueue(options?.serverId);
+  await _saveOfflineBarcodeQueue([...existing, stub], options?.serverId);
+  return stub;
+}
+
+const OFFLINE_BARCODE_BATCH_SIZE = 100;
+
+/**
+ * Flush queued offline barcode stubs to the backend API in bounded chunks.
+ * Protected by an in-flight mutex and preserves stubs added mid-flush.
+ */
+export function flushOfflineBarcodeQueue(
+  submitBatchFn: (stubs: OfflineBarcodeStub[]) => Promise<unknown>,
+  serverId?: string
+): Promise<{ synced: number; failed: number }> {
+  if (activeBarcodeFlushPromise) {
+    return activeBarcodeFlushPromise;
+  }
+
+  activeBarcodeFlushPromise = (async () => {
+    try {
+      const queue = await getOfflineBarcodeQueue(serverId);
+      if (queue.length === 0) {
+        return { synced: 0, failed: 0 };
+      }
+
+      const flushedIds = new Set<string>();
+      let synced = 0;
+      let failed = 0;
+
+      for (let i = 0; i < queue.length; i += OFFLINE_BARCODE_BATCH_SIZE) {
+        const batch = queue.slice(i, i + OFFLINE_BARCODE_BATCH_SIZE);
+        try {
+          await submitBatchFn(batch);
+          for (const stub of batch) {
+            flushedIds.add(stub.client_stub_id);
+          }
+          synced += batch.length;
+        } catch (err) {
+          console.warn("Failed to flush offline barcode stubs:", err);
+          failed += batch.length;
+        }
+      }
+
+      if (flushedIds.size > 0) {
+        const latestQueue = await getOfflineBarcodeQueue(serverId);
+        const remaining = latestQueue.filter(stub => !flushedIds.has(stub.client_stub_id));
+        await _saveOfflineBarcodeQueue(remaining, serverId);
+      }
+
+      return { synced, failed };
+    } finally {
+      activeBarcodeFlushPromise = null;
+    }
+  })();
+
+  return activeBarcodeFlushPromise;
+}
+
 /**
  * Purge all cached collection, wishlist, profile, and manual queue offline records.
  * Called on logout, server removal, or explicit cache clearance.
@@ -536,6 +687,7 @@ export async function clearOfflineCache(serverId?: string): Promise<void> {
     scopedCacheKey(OFFLINE_WISHLIST_CACHE_KEY, serverId),
     scopedCacheKey(OFFLINE_PROFILE_CACHE_KEY, serverId),
     scopedCacheKey(OFFLINE_MANUAL_QUEUE_KEY, serverId),
+    scopedCacheKey(OFFLINE_BARCODE_QUEUE_KEY, serverId),
   ];
 
   if (isNativeApp()) {

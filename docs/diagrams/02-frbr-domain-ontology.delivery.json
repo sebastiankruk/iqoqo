@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "cff57304-a3af-497f-821b-f12204aef74a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/02-frbr-domain-ontology.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/02-frbr-domain-ontology.html",
+  "specification": {
+    "sha256": "0d808dc56de068eefb633b514ca0f4803b444ce9eab66c4704cae8a3f9b559d6",
+    "bytes": 2405
+  },
+  "artifact": {
+    "sha256": "46bd0f0eaa3ab06ea290280c07349136411907614742a7d4ef2a1072accb7099",
+    "bytes": 938620
+  }
+}

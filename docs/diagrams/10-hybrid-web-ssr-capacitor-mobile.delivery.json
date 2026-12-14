@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ce1258c0-a1e1-4b5f-bcb1-f1c1a3e6fca3",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/10-hybrid-web-ssr-capacitor-mobile.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/10-hybrid-web-ssr-capacitor-mobile.html",
+  "specification": {
+    "sha256": "3121e1149e1fb85041e4ec19a05ee0787afa2033458b7a2e8fa6f5143b8ccde5",
+    "bytes": 4391
+  },
+  "artifact": {
+    "sha256": "a28e97a6bbe1093ab37dc3e52a0fd109eb471c15576db953669895f58c56379a",
+    "bytes": 946228
+  }
+}

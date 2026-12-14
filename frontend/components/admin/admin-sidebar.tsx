@@ -30,6 +30,7 @@ import {
   ArrowRightLeft,
   BadgeCheck,
   Building2,
+  Clock,
   Code2,
   CopyCheck,
   Database,
@@ -139,6 +140,7 @@ export function AdminSidebar({ activeTab, onTabChange }: AdminSidebarProps) {
   const canViewEscalationQueue = hasPermission(PermissionName.ESCALATE_RESOLVE);
   const canViewUsers = hasPermission(PermissionName.READ_USERS);
   const canViewRoles = hasPermission(PermissionName.READ_ROLES);
+  const isAdmin = (profile?.roles ?? []).includes("admin");
   const canAccessSparql =
     hasPermission(PermissionName.READ_METADATA) ||
     hasPermission(PermissionName.WRITE_METADATA) ||
@@ -251,6 +253,15 @@ export function AdminSidebar({ activeTab, onTabChange }: AdminSidebarProps) {
               onClick={() => selectTab("instance")}
               href="/admin/settings?tab=instance"
             />
+            {isAdmin && (
+              <NavItem
+                label="Nightly ETL"
+                icon={Clock}
+                isActive={activeTab === "etl"}
+                onClick={() => selectTab("etl")}
+                href="/admin/settings?tab=etl"
+              />
+            )}
             {hasPermission(PermissionName.CONFIG_FEDERATION) && (
               <NavItem
                 label="Federation"

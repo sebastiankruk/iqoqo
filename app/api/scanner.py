@@ -40,7 +40,7 @@ from app.core.wishlist_service import fulfill_wishlist_intent_for_manifestation,
 from app.db.models import Expression, Item, Manifestation, ScanTelemetry, User, Work, db
 from app.strategies import LookupStrategyFactory
 from app.utils.discogs import fetch_discogs_by_id, fetch_discogs_candidates
-from app.utils.issn import is_977_periodical_barcode, is_valid_issn, parse_issn_or_977
+from app.utils.issn import parse_issn_or_977
 from app.utils.vision import extract_metadata_from_cover
 
 # Maximum allowed upload size for cover images (10 MB) and safe pixel bound (100 MP)
@@ -100,16 +100,9 @@ def _record_scan_telemetry(
 
 def _get_manifestation_filters(code: str):
     """Unified filters to find manifestation by ANY identifier."""
-    return [
-        Manifestation.full_barcode == code,
-        Manifestation.isbn13 == code,
-        Manifestation.upc == code,
-        Manifestation.ean == code,
-        Manifestation.meta["isbn"].as_string() == code,
-        Manifestation.meta["barcode"].as_string() == code,
-        Manifestation.meta["discogs_id"].as_string() == code,
-        Manifestation.meta["hash_id"].as_string() == code,
-    ]
+    from app.core.barcode_resolver import get_manifestation_filters
+
+    return get_manifestation_filters(code)
 
 
 def _serialize_serial_issue_summary(m: Manifestation) -> dict[str, Any]:
@@ -240,83 +233,16 @@ def _build_serial_disambiguation_payload(parsed_serial: dict[str, Any], raw_quer
 
 def _find_locally(code: str) -> Manifestation | None:
     """Unified helper to find manifestation by identifier or item local barcode."""
-    # pylint: disable=singleton-comparison
-    clean_code = code.strip()
-    parsed_serial = parse_issn_or_977(clean_code)
-    if parsed_serial is not None:
-        if parsed_serial.get("full_barcode"):
-            exact_full = (
-                db.session.execute(select(Manifestation).where(Manifestation.full_barcode == parsed_serial["full_barcode"]))
-                .scalars()
-                .first()
-            )
-            if isinstance(exact_full, Manifestation):
-                return exact_full
-        # Bare 13-digit 977 EANs and plain ISSNs must never auto-match an arbitrary existing issue.
-        return None
+    from app.core.barcode_resolver import find_manifestation_locally
 
-    result = db.session.execute(select(Manifestation).filter(or_(*_get_manifestation_filters(clean_code)))).scalars().first()
-    if isinstance(result, Manifestation):
-        return result
-
-    user_id = getattr(g, "user_id", None)
-    if user_id:
-        stmt = select(Item).where(Item.local_barcode == clean_code, Item.owner_id == user_id)
-        item = db.session.execute(stmt).scalars().first()
-        if item and isinstance(item.manifestation, Manifestation):
-            return item.manifestation
-    return None
+    return find_manifestation_locally(code, user_id=getattr(g, "user_id", None))
 
 
 def _ingest_by_hint(barcode: str, category_hint: str | None, format_hint: str | None) -> Manifestation:
-    """Waterfall helper to ingest based on format hint. Drastically reduces cyclomatic complexity."""
-    from app.core.taxonomy import CATEGORY_INGEST_METHOD
+    """Waterfall helper to ingest based on format hint."""
+    from app.core.barcode_resolver import ingest_by_hint
 
-    if len(barcode) == 13 and barcode.startswith("570201"):
-        category_hint = "lego"
-    elif is_977_periodical_barcode(barcode) or is_valid_issn(barcode) or format_hint in ("magazine", "journal", "periodical", "serial"):
-        return IngestService.ingest_serial_issue(barcode)
-
-    ingest_map = {cat: getattr(IngestService, method) for cat, method in CATEGORY_INGEST_METHOD.items()}
-
-    current_app.logger.info("Ingesting barcode=%s format_hint=%s category_hint=%s", barcode, format_hint, category_hint)
-
-    if category_hint in ingest_map:
-        result: Manifestation = ingest_map[category_hint](barcode)
-        return result
-
-    if category_hint == "text" or format_hint == "audiobook":
-        return IngestService.ingest_from_isbn(barcode)
-
-    # Auto-fallback strategy
-    if len(barcode) == 13 and barcode.startswith("570201"):
-        try:
-            return IngestService.ingest_lego_from_barcode(barcode)
-        except ValueError:
-            pass
-
-    is_isbn_like = len(barcode) == 13 and (barcode.startswith("978") or barcode.startswith("979")) or len(barcode) == 10
-    if is_isbn_like:
-        try:
-            return IngestService.ingest_from_isbn(barcode)
-        except ValueError:
-            return IngestService.ingest_audio_from_barcode(barcode)
-
-    # Waterfall trial for unknown pure barcode formats
-    for ingest_func in [
-        IngestService.ingest_audio_from_barcode,
-        IngestService.ingest_video_from_barcode,
-        IngestService.ingest_game_from_barcode,
-        IngestService.ingest_lego_from_barcode,
-        IngestService.ingest_puzzle_from_barcode,
-        IngestService.ingest_from_isbn,
-    ]:
-        try:
-            return ingest_func(barcode)
-        except ValueError:
-            continue
-
-    raise ValueError("Exhausted all ingestion methods")
+    return ingest_by_hint(barcode, category_hint, format_hint)
 
 
 @api_bp.route("/lookup/<query>", methods=["GET"])
@@ -1202,3 +1128,184 @@ def get_extract_status(task_id: str):
 
     # Task is pending or processing
     return jsonify({"success": True, "data": {"status": result["status"]}, "error": None}), 202
+
+
+@api_bp.route("/scan/offline-stubs", methods=["POST"])
+@require_auth
+@require_permission(PermissionName.WRITE_ITEM)
+@limiter.limit("30 per minute", override_defaults=True)
+def create_offline_scan_stubs() -> Response | tuple[Response, int]:
+    """Queue bare-barcode offline scan stubs for overnight ETL enrichment (C176)."""
+    from sqlalchemy import func
+
+    from app.db.core import OfflineScanStub
+
+    max_pending_per_user = 1000
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    raw_stubs = body.get("stubs")
+    if raw_stubs is None:
+        raw_stubs = [body]
+    elif not isinstance(raw_stubs, list) or not raw_stubs or len(raw_stubs) > 100:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "stubs must be a non-empty list of at most 100 entries",
+                }
+            ),
+            400,
+        )
+
+    user_id = getattr(g, "user_id", None)
+    if user_id is None:
+        return jsonify({"success": False, "data": None, "error": "Authentication required"}), 401
+
+    pending_count = int(
+        db.session.execute(
+            select(func.count())  # pylint: disable=not-callable
+            .select_from(OfflineScanStub)
+            .where(OfflineScanStub.user_id == user_id, OfflineScanStub.status == "pending_enrichment")
+        ).scalar_one()
+        or 0
+    )
+    if pending_count + len(raw_stubs) > max_pending_per_user:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": f"Pending offline stub limit ({max_pending_per_user}) exceeded",
+                }
+            ),
+            429,
+        )
+
+    parsed_entries: list[dict[str, str | None]] = []
+    for entry in raw_stubs:
+        if not isinstance(entry, dict):
+            return jsonify({"success": False, "data": None, "error": "Each stub entry must be a JSON object"}), 400
+        barcode = str(entry.get("barcode") or "").strip()
+        client_stub_id = str(entry.get("client_stub_id") or entry.get("id") or "").strip()
+        if not barcode or len(barcode) > 128:
+            return jsonify({"success": False, "data": None, "error": "barcode is required (max 128 chars)"}), 400
+        if not client_stub_id or len(client_stub_id) > 128:
+            return jsonify({"success": False, "data": None, "error": "client_stub_id is required (max 128 chars)"}), 400
+        policy = str(entry.get("policy") or "owned").strip()
+        if policy not in ("owned", "wishlist", "catalog", "catalog_only"):
+            return jsonify({"success": False, "data": None, "error": f"Invalid policy: {policy}"}), 400
+        if policy not in ("wishlist", "catalog", "catalog_only"):
+            guard_err = reject_if_federation_head_item_write()
+            if guard_err:
+                return guard_err
+        raw_hint = entry.get("format_hint")
+        format_hint = str(raw_hint).strip()[:64] if raw_hint else None
+        parsed_entries.append(
+            {
+                "barcode": barcode,
+                "client_stub_id": client_stub_id,
+                "policy": policy,
+                "format_hint": format_hint,
+            }
+        )
+
+    created = 0
+    existing = 0
+    result_stubs: list[dict] = []
+    for item in parsed_entries:
+        found = (
+            db.session.execute(
+                select(OfflineScanStub).where(
+                    OfflineScanStub.user_id == user_id,
+                    OfflineScanStub.client_stub_id == item["client_stub_id"],
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if found is not None:
+            existing += 1
+            result_stubs.append(found.to_dict())
+            continue
+        stub = OfflineScanStub(
+            user_id=user_id,
+            barcode=item["barcode"],
+            format_hint=item["format_hint"],
+            policy=item["policy"] or "owned",
+            client_stub_id=item["client_stub_id"],
+            status="pending_enrichment",
+        )
+        db.session.add(stub)
+        db.session.flush()
+        created += 1
+        result_stubs.append(stub.to_dict())
+
+    db.session.commit()
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "stubs": result_stubs,
+                    "created": created,
+                    "existing": existing,
+                },
+                "error": None,
+            }
+        ),
+        201,
+    )
+
+
+@api_bp.route("/scan/offline-stubs", methods=["GET"])
+@require_auth
+@require_permission(PermissionName.WRITE_ITEM)
+def list_offline_scan_stubs() -> Response | tuple[Response, int]:
+    """List SQL-paginated offline scan stubs for the authenticated user (C176)."""
+    from sqlalchemy import func
+
+    from app.db.core import OFFLINE_STUB_STATUSES, OfflineScanStub
+
+    user_id = getattr(g, "user_id", None)
+    if user_id is None:
+        return jsonify({"success": False, "data": None, "error": "Authentication required"}), 401
+
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    per_page = max(1, min(100, request.args.get("per_page", 20, type=int) or 20))
+    status_filter = request.args.get("status", type=str)
+
+    stmt = select(OfflineScanStub).where(OfflineScanStub.user_id == user_id)
+    count_stmt = select(func.count()).select_from(OfflineScanStub).where(OfflineScanStub.user_id == user_id)  # pylint: disable=not-callable
+    if status_filter:
+        if status_filter not in OFFLINE_STUB_STATUSES:
+            return jsonify({"success": False, "data": None, "error": f"Invalid status: {status_filter}"}), 400
+        stmt = stmt.where(OfflineScanStub.status == status_filter)
+        count_stmt = count_stmt.where(OfflineScanStub.status == status_filter)
+
+    total = int(db.session.execute(count_stmt).scalar_one() or 0)
+    rows = (
+        db.session.execute(
+            stmt.order_by(OfflineScanStub.created_at.desc(), OfflineScanStub.id.desc()).offset((page - 1) * per_page).limit(per_page)
+        )
+        .scalars()
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "stubs": [row.to_dict() for row in rows],
+                    "total": total,
+                    "page": page,
+                    "per_page": per_page,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )

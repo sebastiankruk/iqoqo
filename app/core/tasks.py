@@ -1213,3 +1213,100 @@ def import_external_collection_task(
     finally:
         cleanup_import_preview(parsed_uid, preview_id)
     return {"status": "completed", "owner_id": str(user_id), **summary}
+
+
+@celery.task(bind=True, time_limit=15000, soft_time_limit=14700)
+def run_nightly_etl_task(self, plugin_names: list[str] | None = None) -> dict[str, Any]:
+    """Celery Beat entrypoint running all enabled time-boxed ETL plugins."""
+    from celery.exceptions import SoftTimeLimitExceeded
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(plugin_names=plugin_names)
+
+    from app.core.etl_orchestrator import finalize_stale_running_etl_runs, run_nightly_etl
+
+    try:
+        return run_nightly_etl(trigger="nightly", plugin_names=plugin_names)
+    except SoftTimeLimitExceeded:
+        finalize_stale_running_etl_runs(reason="Celery SoftTimeLimitExceeded")
+        return {"status": "timed_out", "runs": []}
+
+
+@celery.task(bind=True, time_limit=15000, soft_time_limit=14700)
+def run_etl_plugin_task(
+    self,
+    plugin_name: str,
+    *,
+    budget_seconds: float | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Run a single registered ETL plugin asynchronously from Admin UI."""
+    from celery.exceptions import SoftTimeLimitExceeded
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                plugin_name,
+                budget_seconds=budget_seconds,
+                dry_run=dry_run,
+                force=force,
+            )
+
+    from app.core.etl_orchestrator import finalize_stale_running_etl_runs, run_plugin
+
+    try:
+        run_row = run_plugin(
+            plugin_name,
+            trigger="manual",
+            budget_seconds=budget_seconds,
+            dry_run=dry_run,
+            force=force,
+        )
+        return run_row.to_dict()
+    except SoftTimeLimitExceeded:
+        finalize_stale_running_etl_runs(plugin_name=plugin_name, reason="Celery SoftTimeLimitExceeded")
+        return {"plugin_name": plugin_name, "status": "timed_out", "timed_out": True}
+
+
+@celery.task(bind=True, time_limit=15000, soft_time_limit=14700)
+def refetch_ai_covers_task(
+    self,
+    *,
+    limit: int | None = None,
+    budget_seconds: float = 1800.0,
+    media_type: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Run batch cover recheck asynchronously across missing, placeholder, and AI covers (C165)."""
+    from flask import has_app_context
+
+    if not has_app_context():
+        from app.core.celery_app import ContextTask
+
+        with ContextTask.get_app().app_context():
+            return self.run(
+                limit=limit,
+                budget_seconds=budget_seconds,
+                media_type=media_type,
+                dry_run=dry_run,
+                force=force,
+            )
+
+    from app.core.cover_recheck_service import run_cover_recheck
+
+    return run_cover_recheck(
+        limit=limit,
+        budget_seconds=budget_seconds,
+        media_type=media_type,
+        dry_run=dry_run,
+        force=force,
+    )

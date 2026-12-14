@@ -170,23 +170,18 @@ The iqoqo project maintains three knowledge graphs and review artifacts that pro
 | **CodeGraph** | `codegraph node <Symbol>` | Symbol definitions, callers/callees, blast radius |
 | | `codegraph impact <Symbol>` | Downstream dependents (routes, models, UI) |
 | | `codegraph affected <file>` | Which tests to run after changes |
-| **Graphify** | `graphify query "<question>"` | Natural language codebase exploration |
-| | `graphify path A B` | Shortest path between two concepts |
-| | `graphify explain <node>` | Plain-language explanation of a node |
 | **MemPalace** | `mempalace search "<keywords>" --wing iqoqo` | Conversation history, architectural decisions, past bugs |
 
 ### Pre-Review Checklist (per chunk)
 
 1. **Gemini Gem review check** — Check for `.context/notes/review/$current-version/chunk-$X-gem-review.md`. Ingest findings, concerns, and flagged files if present
 2. **CodeGraph impact** — For each major symbol in the chunk, run `codegraph impact <Symbol>` to understand blast radius
-3. **Graphify query** — Run `graphify query "<chunk topic>"` to find related nodes across the codebase
-4. **MemPalace search** — Check conversation history for past decisions: `mempalace search "<topic>" --wing iqoqo`
+3. **MemPalace search** — Check conversation history for past decisions: `mempalace search "<topic>" --wing iqoqo`
 
 ### During Review
 
 - **Trace call chains:** Use `codegraph callers <fn>` and `codegraph callees <fn>` instead of grep
 - **Find affected tests:** Use `codegraph affected <file>` to identify which tests to verify
-- **Cross-reference architecture:** Use `graphify query "<concept>"` to find related files
 - **Check historical context:** Use `mempalace search` for past discussions about similar issues
 
 ### Example Workflow
@@ -195,7 +190,6 @@ The iqoqo project maintains three knowledge graphs and review artifacts that pro
 # Before reviewing chunk-01-db-models.md
 codegraph impact Manifestation          # 393 affected symbols
 codegraph impact Work                   # Downstream dependents
-graphify query "FRBR ontology"          # Related files across codebase
 mempalace search "FRBR board games" --wing iqoqo  # Past decisions
 
 # During review of core.py

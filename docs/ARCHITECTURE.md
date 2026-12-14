@@ -959,3 +959,7 @@ All 12 interactive SVG architecture diagrams live under [`docs/images/architectu
 | **10** | Hybrid Web SSR & Capacitor 7 Mobile | [10-hybrid-web-ssr-capacitor-mobile.svg](images/architecture/10-hybrid-web-ssr-capacitor-mobile.svg) | Node.js `proxy.ts` vs. `_placeholder` static export routing, `ServerProfile[]` multi-server registry (`iqoqo_auth_token_<serverId>`), `serverId`-scoped `offline-cache.ts`, and `OAuthExchangeCode` |
 | **11** | 8-Layer OpenTelemetry & OpenObserve Stack | [11-otel-openobserve-8-layer.svg](images/architecture/11-otel-openobserve-8-layer.svg) | Nginx gRPC (`:4317`), App/Worker/SSR `http/protobuf` (`:4318`), `Authorization` redaction, RUM `/rum/*`, and `make status` diagnostics |
 | **12** | Source-Free Deployment & Multi-Tier Backup | [12-deployment-contract-backup-dr.svg](images/architecture/12-deployment-contract-backup-dr.svg) | `DEPLOY_DIR` contract, `make preview-reconcile` (`__IQOQO_SRC_SECRET_KEY__=`), Fernet `InstanceSettings`, `data/keys/` + `data/federation_keys/`, and `cloud_backup.sh` rclone + native boto3 `S3Service` Glacier |
+
+### 9. v1.3.2 Simplified Interactive Diagrams
+
+Simplified, interactive Archify counterparts of all 12 blueprints above — plus sequence and lifecycle views (`13`–`15`) — are linked (not embedded) in [`docs/diagrams/README.md`](diagrams/README.md).

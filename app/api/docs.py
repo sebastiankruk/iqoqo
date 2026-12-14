@@ -1504,6 +1504,117 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
+                elif openapi_path == "/api/v1/scan/offline-stubs" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "stubs": {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["barcode", "client_stub_id"],
+                                                "properties": {
+                                                    "barcode": {"type": "string", "maxLength": 128},
+                                                    "client_stub_id": {"type": "string", "maxLength": 128},
+                                                    "format_hint": {"type": "string", "maxLength": 64},
+                                                    "policy": {
+                                                        "type": "string",
+                                                        "enum": ["owned", "wishlist", "catalog", "catalog_only"],
+                                                    },
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/etl/plugins/{plugin_name}" and method in ("put", "patch"):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "enabled": {"type": "boolean"},
+                                        "budget_minutes": {"type": "integer", "minimum": 1, "maximum": 240},
+                                        "cooldown_days": {"type": "integer", "minimum": 0, "maximum": 365},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/covers/refetch-ai" and method == "post":
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "limit": {"type": "integer", "minimum": 1, "maximum": 10000},
+                                        "budget_seconds": {"type": "number", "minimum": 1, "maximum": 14400},
+                                        "media_type": {"type": "string"},
+                                        "dry_run": {"type": "boolean"},
+                                        "force": {"type": "boolean"},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/duplicates/bulk-dismiss" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["candidate_ids"],
+                                    "properties": {
+                                        "candidate_ids": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "maxItems": 50,
+                                            "items": {"type": "integer", "minimum": 1},
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path == "/api/v1/admin/duplicates/bulk-merge" and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["items"],
+                                    "properties": {
+                                        "items": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "maxItems": 50,
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["candidate_id", "primary_id"],
+                                                "properties": {
+                                                    "candidate_id": {"type": "integer", "minimum": 1},
+                                                    "primary_id": {"type": "integer", "minimum": 1},
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
 
                 # Attach security scheme annotations if endpoint requires authentication
                 view_func = current_app.view_functions.get(rule.endpoint)

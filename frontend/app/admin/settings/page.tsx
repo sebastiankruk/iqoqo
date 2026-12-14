@@ -22,6 +22,7 @@ import { Loader2, Search, X } from "lucide-react";
 import { PermissionName } from "@/lib/permissions";
 import { InstanceSettings } from "@/components/admin/instance-settings";
 import { UserManagement } from "@/components/admin/user-management";
+import { EtlManager } from "@/components/admin/etl-manager";
 import { NavbarWithSuspense as Navbar } from "@/components/dashboard/navbar-wrapper";
 import { Footer } from "@/components/dashboard/footer";
 import { FrbrEditor } from "@/components/admin/frbr-editor";
@@ -96,6 +97,8 @@ function SettingsContent(): React.JSX.Element {
     switch (tab) {
       case "instance":
         return isAdmin || canViewSettings;
+      case "etl":
+        return isAdmin;
       case "apikeys":
         return canViewApiKeys;
       case "users":
@@ -141,6 +144,18 @@ function SettingsContent(): React.JSX.Element {
                 </p>
               </div>
               <InstanceSettings category="internal" />
+            </div>
+          )}
+
+          {activeTab === "etl" && isAdmin && (
+            <div className="flex flex-col gap-8">
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight">Nightly ETL &amp; Maintenance</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Configure daily per-plugin time boxes and inspect scheduled maintenance runs.
+                </p>
+              </div>
+              <EtlManager />
             </div>
           )}
 

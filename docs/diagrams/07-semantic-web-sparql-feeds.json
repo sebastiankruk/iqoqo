@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Semantic Web & SPARQL Runner",
+    "output": "docs/diagrams/07-semantic-web-sparql-feeds.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "crawlers", "type": "external", "label": "Search Engines", "sublabel": "sitemap + JSON-LD", "pos": [40, 80], "size": [140, 60] },
+    { "id": "ld", "type": "external", "label": "Linked Data Clients", "sublabel": "RDFlib / MCP", "pos": [40, 200], "size": [140, 60] },
+    { "id": "ai", "type": "external", "label": "AI Fetchers", "sublabel": "Gemini, ChatGPT, Claude", "pos": [40, 320], "size": [140, 60] },
+    { "id": "sparqlclient", "type": "external", "label": "SPARQL Client", "sublabel": "JWT or PAT iqo_*", "pos": [40, 440], "size": [140, 60] },
+    { "id": "web", "type": "backend", "label": "Flask RDF API", "sublabel": "IRIs, F2/F3, privacy", "pos": [300, 200], "size": [150, 60] },
+    { "id": "share", "type": "backend", "label": "Share Feed", "sublabel": "/share/token/jsonld", "pos": [300, 320], "size": [150, 60] },
+    { "id": "snap", "type": "backend", "label": "Snapshot Signer", "sublabel": "HMAC-SHA256", "pos": [300, 440], "size": [150, 60] },
+    { "id": "runner", "type": "backend", "label": "sparql-runner", "sublabel": "internal :5050", "pos": [560, 440], "size": [150, 60] },
+    { "id": "child", "type": "backend", "label": "Forked Child", "sublabel": "rlimit, 15 s", "pos": [780, 440], "size": [140, 60] }
+  ],
+  "boundaries": [
+    { "kind": "security-group", "label": "Isolated runner boundary", "wraps": ["runner", "child"] }
+  ],
+  "connections": [
+    { "id": "crawlers-web", "from": "crawlers", "to": "web", "label": "JSON-LD" },
+    { "id": "ld-web", "from": "ld", "to": "web", "label": "Accept: ld+json" },
+    { "id": "ai-share", "from": "ai", "to": "share", "label": "query-free" },
+    { "id": "sparql-snap", "from": "sparqlclient", "to": "snap", "label": "/api/sparql", "variant": "emphasis" },
+    { "id": "web-share", "from": "web", "to": "share" },
+    { "id": "snap-runner", "from": "snap", "to": "runner", "label": "HMAC IPC", "variant": "emphasis" },
+    { "id": "runner-child", "from": "runner", "to": "child", "label": "fork" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Open Feeds", "items": ["Content-negotiated RDF, 303 to UI for HTML", "AI share pages need no query"] },
+    { "dot": "emerald", "title": "Modeling", "items": ["F2 Expression and F3 Manifestation kept separate", "owl:sameAs vs rdfs:seeAlso split"] },
+    { "dot": "rose", "title": "Sandbox", "items": ["Runner has no DB, Valkey or SECRET_KEY", "Updates rejected, killed after 15 s"] }
+  ]
+}

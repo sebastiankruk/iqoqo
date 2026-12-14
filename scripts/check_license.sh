@@ -30,7 +30,7 @@ EXTENSIONS=("*.ts" "*.tsx" "*.js" "*.py" "*.java" "*.go" "*.rs" "*.cpp" "*.c" "*
 # There were 134 of these before this change and the check had been red for all
 # of them. Only the dotfile is excluded; the .md artifacts inside a change are
 # not covered by this script at all, since *.md is absent from EXTENSIONS.
-EXCLUDE_PATTERNS=("frontend/public/*" ".opencode/*" "*/.opencode/*" "*/.openspec.yaml")
+EXCLUDE_PATTERNS=("frontend/public/*" ".opencode/*" "*/.opencode/*" "*/.openspec.yaml" ".agents/skills/archify/*" ".agents/skills/archify-pr/*")
 
 echo "Checking source files for license headers..."
 FAILED=0

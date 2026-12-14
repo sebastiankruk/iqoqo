@@ -52,6 +52,8 @@ vi.mock("@/lib/capacitor/offline-cache", () => ({
   findOfflineDuplicate: vi.fn(),
   enqueueOfflineManualEntry: (...args: any[]) => mockEnqueueOffline(...args),
   flushOfflineManualQueue: vi.fn(),
+  enqueueOfflineBarcodeStub: vi.fn(),
+  flushOfflineBarcodeQueue: vi.fn().mockResolvedValue({ synced: 0, failed: 0 }),
 }));
 
 vi.mock("sonner", () => ({
@@ -311,15 +313,19 @@ describe("ScanPage", () => {
     fireEvent.click(screen.getByText(/Save Manual Entry/i));
 
     // Simulate network offline
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await act(async () => {
-      await capturedOptions.onError(new Error("Network Error"));
-    });
+    const onLineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      await act(async () => {
+        await capturedOptions.onError(new Error("Network Error"));
+      });
 
-    expect(mockEnqueueOffline).toHaveBeenCalledWith(expect.objectContaining({ Title: "Offline Flea Market Book" }));
-    expect(toast.info).toHaveBeenCalledWith(
-      expect.stringContaining('Network unreachable: "Offline Flea Market Book" queued locally')
-    );
+      expect(mockEnqueueOffline).toHaveBeenCalledWith(expect.objectContaining({ Title: "Offline Flea Market Book" }));
+      expect(toast.info).toHaveBeenCalledWith(
+        expect.stringContaining('Network unreachable: "Offline Flea Market Book" queued locally')
+      );
+    } finally {
+      onLineSpy.mockRestore();
+    }
   });
 
   it("keeps quick-lookup alive past 10s and triggers manual fallback at API_TIMEOUT_MS (15000ms)", async () => {

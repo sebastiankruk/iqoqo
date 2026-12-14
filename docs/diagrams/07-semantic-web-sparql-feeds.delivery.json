@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "fe6fde8d-c062-43c3-aed2-67201b328d25",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/07-semantic-web-sparql-feeds.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/07-semantic-web-sparql-feeds.html",
+  "specification": {
+    "sha256": "b939e5e839e7003894f60757a944e17c8e1283a0b35f7e235eb3a253051f4cfc",
+    "bytes": 2679
+  },
+  "artifact": {
+    "sha256": "9fcca06f0f72bf0316cbcd887fa5bb376d17708067530f79bcfe7142de1aad67",
+    "bytes": 941242
+  }
+}

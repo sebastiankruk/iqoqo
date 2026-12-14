@@ -13,7 +13,7 @@ metadata:
 
 ## Purpose
 
-This skill provides code intelligence and AST-level symbol dependency mapping for the iQoQo codebase using the standalone `codegraph` CLI:
+This skill provides code intelligence and AST-level symbol dependency mapping for the iQoQo codebase using the standalone `codegraph` CLI. **Always invoke it through the wrapper `scripts/codegraph.sh <args>`** (prefers `.venv/bin/codegraph`, falls back to PATH, prints install instructions instead of exit 127); the examples below show the bare subcommands:
 - **Instant symbol sync**: Incremental scanning via `codegraph sync` (<0.2s)
 - **Blast radius analysis**: Trace impacted routes, models, and UI hooks with `codegraph impact <Symbol>`
 - **Multi-symbol exploration**: Explore symbols, call paths, and source definitions with `codegraph explore "<query>"`

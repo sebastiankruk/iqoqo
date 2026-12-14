@@ -1489,5 +1489,49 @@
     "legacySoftware": "Oprogramowanie (starszy)",
     "legacyObject": "Obiekt (starszy)",
     "legacyOther": "Inny (starszy)"
+  },
+  "AdminEtl": {
+    "pluginsTitle": "Zaplanowane wtyczki ETL",
+    "pluginsDescription": "Konfiguruj dzienne limity czasu dla wtyczek (1–240 minut) i uruchamiaj zadania ręcznie.",
+    "refresh": "Odśwież",
+    "enabled": "Włączona",
+    "disabled": "Wyłączona",
+    "minutesUnit": "min",
+    "save": "Zapisz",
+    "runNow": "Uruchom teraz",
+    "saved": "Zapisano konfigurację wtyczki ETL",
+    "saveFailed": "Nie udało się zapisać konfiguracji wtyczki ETL",
+    "loadFailed": "Nie udało się wczytać konfiguracji ETL",
+    "budgetBoundsError": "Limit czasu musi być liczbą całkowitą od 1 do 240 minut",
+    "triggered": "Dodano zadanie ETL wtyczki {plugin} do kolejki",
+    "triggerFailed": "Nie udało się uruchomić wtyczki ETL",
+    "historyTitle": "Historia uruchomień",
+    "historyDescription": "Dziennik nocnych i ręcznych uruchomień wtyczek ETL.",
+    "noRuns": "Brak zarejestrowanych uruchomień wtyczek ETL.",
+    "metrics": "Przetworzono: {processed} · Zaktualizowano: {updated} · Błędy: {failed}",
+    "prev": "Poprzednia",
+    "next": "Następna"
+  },
+  "CoverRecheck": {
+    "refetchRealCover": "Pobierz prawdziwą okładkę",
+    "refetching": "Pobieranie okładki...",
+    "replaced": "Zaktualizowano okładkę z zewnętrznego źródła",
+    "keptExisting": "Nie znaleziono prawdziwej okładki; zachowano obecną",
+    "failed": "Nie udało się pobrać okładki",
+    "batchTitle": "Zbiorcze odświeżanie okładek",
+    "batchDescription": "Zastępuj brakujące, tymczasowe i wygenerowane przez AI okładki okładkami od oficjalnych dostawców.",
+    "runBatch": "Odśwież brakujące i AI okładki",
+    "dryRunBatch": "Próbne uruchomienie",
+    "cancelBatch": "Anuluj",
+    "batchQueued": "Dodano zbiorcze odświeżanie okładek do kolejki",
+    "batchSummary": "Sprawdzono: {checked} · Zastąpiono: {replaced} · Zachowano: {kept} · Błędy: {errors}"
+  },
+  "AdminDuplicates": {
+    "selectAllVisible": "Zaznacz wszystkie widoczne",
+    "selectedCount": "Zaznaczono: {count}",
+    "bulkMergeSelected": "Scal zaznaczone zbiorczo",
+    "bulkDismissSelected": "Odrzuć zaznaczone zbiorczo",
+    "confirmBulkMerge": "Potwierdź zbiorcze scalenie",
+    "confirmBulkDismiss": "Potwierdź zbiorcze odrzucenie"
   }
 }

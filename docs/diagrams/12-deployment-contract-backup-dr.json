@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Deployment, Backup and Restore",
+    "output": "docs/diagrams/12-deployment-contract-backup-dr.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "cli", "type": "external", "label": "iqoqo-cli", "sublabel": "operator", "pos": [40, 200], "size": [140, 60] },
+    { "id": "bundle", "type": "backend", "label": "DEPLOY_DIR bundle", "sublabel": "source-free, .env 0600", "pos": [250, 200], "size": [150, 60] },
+    { "id": "upgrade", "type": "backend", "label": "Guarded upgrade", "sublabel": "pull, migrate, health gate", "pos": [470, 80], "size": [150, 60] },
+    { "id": "stack", "type": "backend", "label": "Running stack", "sublabel": "GHCR prebuilt images", "pos": [690, 80], "size": [140, 60] },
+    { "id": "dump", "type": "backend", "label": "cloud_backup.sh", "sublabel": "pg_dump, covers, keys", "pos": [470, 320], "size": [150, 60] },
+    { "id": "hot", "type": "database", "label": "S3 hot tier", "sublabel": "S3_BUCKET_BACKUP", "pos": [690, 260], "size": [140, 60] },
+    { "id": "cold", "type": "database", "label": "S3 cold archive", "sublabel": "Glacier / Deep Archive", "pos": [690, 380], "size": [140, 60] },
+    { "id": "restore", "type": "security", "label": "restore.sh", "sublabel": "drill and recovery", "pos": [470, 450], "size": [150, 60] }
+  ],
+  "connections": [
+    { "id": "cli-bundle", "from": "cli", "to": "bundle", "label": "stages", "variant": "emphasis" },
+    { "id": "bundle-upgrade", "from": "bundle", "to": "upgrade", "label": "upgrade" },
+    { "id": "upgrade-stack", "from": "upgrade", "to": "stack", "label": "recreate", "variant": "emphasis" },
+    { "id": "bundle-dump", "from": "bundle", "to": "dump", "label": "backup" },
+    { "id": "upgrade-dump", "from": "upgrade", "to": "dump", "label": "pre-backup", "variant": "dashed" },
+    { "id": "dump-hot", "from": "dump", "to": "hot", "label": "daily", "variant": "emphasis" },
+    { "id": "dump-cold", "from": "dump", "to": "cold", "label": "archive" },
+    { "id": "hot-restore", "from": "hot", "to": "restore", "label": "--from-s3", "variant": "dashed" },
+    { "id": "restore-stack", "from": "restore", "to": "bundle", "label": "alembic head", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Deploy", "items": ["iqoqo-cli stages a source-free DEPLOY_DIR", "Prebuilt GHCR images, no source checkout"] },
+    { "dot": "emerald", "title": "Upgrade", "items": ["Mandatory pre-upgrade backup", "Migration gate aborts on failure; health check follows"] },
+    { "dot": "rose", "title": "Backup and DR", "items": ["Dump, covers and keys go to S3 hot and cold tiers", "restore.sh rebuilds DB, media and keys, then migrates"] }
+  ]
+}

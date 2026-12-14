@@ -269,7 +269,8 @@ Multi-schema PostgreSQL 18 layout (`auth`, `catalog`, `inventory`, `social`, `fe
 | `make format` | Format Python and TypeScript codebases |
 | `make status` | Check service health and database migrations |
 | `make migrate-secrets` | Migrate API secrets from `.env` into encrypted database settings |
-| `make knowledge-sync` | Fast AST knowledge sync (<45s, CodeGraph + Graphify) |
+| `make knowledge-sync` | Fast AST knowledge sync (<45s, CodeGraph) |
+| `make ai-memory-archive` | Dry-run archival of old `.context/ai-memory` folders (add `ARGS=--apply` to archive; read with `tar -xzOf .context/ai-memory/archive/versions/<name>.tar.gz <path>`) |
 | `make knowledge-sync-full` | Full scheduled batch indexing (MemPalace) |
 | `make docker-build-preview` | Build local container images for preview testing |
 

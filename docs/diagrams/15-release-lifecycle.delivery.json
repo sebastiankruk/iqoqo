@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "09fa7ca8-a6af-4924-a7c9-b4384e51bc3d",
+  "status": "current",
+  "command": "deliver",
+  "type": "lifecycle",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/15-release-lifecycle.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/15-release-lifecycle.html",
+  "specification": {
+    "sha256": "16ff44a27fb62f70c79830995122cefa747626b7b76a8407ffef2686ac72e9ed",
+    "bytes": 2543
+  },
+  "artifact": {
+    "sha256": "4602ffff86330ab3aa47edb4eadc8aea58f179e08d68651dfdb1453d2318b25c",
+    "bytes": 934648
+  }
+}

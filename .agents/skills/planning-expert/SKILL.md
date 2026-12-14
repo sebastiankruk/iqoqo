@@ -35,7 +35,7 @@ We are in the **v1.3.x stream (LOD Precision, Deep Graph, Metadata Lake, Imports
 
 ## Planning Workflow
 
-1. **Discover & Scope:** Inspect the roadmap stream in `.context/notes/plan/` and consult the trio memory tools (`CodeGraph`, `Graphify`, `MemPalace`) before designing changes.
+1. **Discover & Scope:** Inspect the roadmap stream in `.context/notes/plan/` and consult the dual memory tools (`CodeGraph`, `MemPalace`) before designing changes.
 2. **Draft OpenSpec Proposal:**
    - `proposal.md`: Clear "Why", "What Changes", "Capabilities", and "Impact".
    - `design.md`: Context, architectural tradeoffs, decisions, and security risks.

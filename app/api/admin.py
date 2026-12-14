@@ -1949,6 +1949,124 @@ def merge_duplicate_candidate_endpoint(candidate_id: int):
     return jsonify({"success": True, "data": result})
 
 
+@admin_bp.route("/duplicates/bulk-dismiss", methods=["POST"])
+@require_auth
+@require_permission(_DUPLICATE_WRITE_PERMISSION)
+def bulk_dismiss_duplicate_candidates_endpoint():
+    """Bulk-dismiss up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
+
+    candidate_ids = body.get("candidate_ids")
+    if not isinstance(candidate_ids, list) or not candidate_ids or len(candidate_ids) > 50:
+        return jsonify({"success": False, "error": "candidate_ids must be a non-empty list of at most 50 IDs"}), 400
+
+    for cid in candidate_ids:
+        if isinstance(cid, bool) or not isinstance(cid, int) or cid < 1:
+            return jsonify({"success": False, "error": "candidate_ids must contain only positive integers"}), 400
+
+    user = _get_current_user()
+    actor_id = user.id if user else None
+    dismissed = 0
+    failed = 0
+    errors: list[dict[str, Any]] = []
+
+    for cid in candidate_ids:
+        candidate = db.session.get(DuplicateCandidate, cid)
+        if candidate is None:
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Candidate not found"})
+            continue
+        try:
+            duplicate_service.dismiss_candidate(candidate, actor_id)
+            dismissed += 1
+        except (duplicate_service.DuplicateServiceError, ValueError) as exc:
+            db.session.rollback()
+            failed += 1
+            errors.append({"candidate_id": cid, "error": str(exc)})
+        except SQLAlchemyError as exc:
+            db.session.rollback()
+            current_app.logger.warning("Bulk dismiss failed for candidate %s: %s", cid, exc)
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Operation failed and was rolled back"})
+
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "dismissed": dismissed,
+                "succeeded_count": dismissed,
+                "failed": failed,
+                "failed_count": failed,
+                "errors": errors,
+            },
+        }
+    )
+
+
+@admin_bp.route("/duplicates/bulk-merge", methods=["POST"])
+@require_auth
+@require_permission(_DUPLICATE_WRITE_PERMISSION)
+def bulk_merge_duplicate_candidates_endpoint():
+    """Bulk-merge up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
+
+    items = body.get("items")
+    if not isinstance(items, list) or not items or len(items) > 50:
+        return jsonify({"success": False, "error": "items must be a non-empty list of at most 50 entries"}), 400
+
+    parsed: list[tuple[int, int]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            return jsonify({"success": False, "error": "Each item must be a JSON object"}), 400
+        cid = entry.get("candidate_id")
+        pid = entry.get("primary_id")
+        if isinstance(cid, bool) or not isinstance(cid, int) or cid < 1 or isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+            return jsonify({"success": False, "error": "Each item requires positive integer candidate_id and primary_id"}), 400
+        parsed.append((cid, pid))
+
+    user = _get_current_user()
+    actor_id = user.id if user else None
+    merged = 0
+    failed = 0
+    errors: list[dict[str, Any]] = []
+
+    for cid, pid in parsed:
+        candidate = db.session.get(DuplicateCandidate, cid)
+        if candidate is None:
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Candidate not found"})
+            continue
+        try:
+            duplicate_service.resolve_candidate_merge(candidate, pid, actor_id)
+            merged += 1
+        except (duplicate_service.DuplicateServiceError, ValueError) as exc:
+            db.session.rollback()
+            failed += 1
+            errors.append({"candidate_id": cid, "error": str(exc)})
+        except (SQLAlchemyError, RuntimeError, LookupError) as exc:
+            db.session.rollback()
+            current_app.logger.warning("Bulk merge failed for candidate %s: %s", cid, exc)
+            failed += 1
+            errors.append({"candidate_id": cid, "error": "Merge failed and was rolled back"})
+
+    return jsonify(
+        {
+            "success": True,
+            "data": {
+                "merged": merged,
+                "succeeded_count": merged,
+                "failed": failed,
+                "failed_count": failed,
+                "errors": errors,
+            },
+        }
+    )
+
+
 @admin_bp.route("/ownership/accounts", methods=["GET"])
 @require_auth
 @admin_or_custodian_required
@@ -2803,3 +2921,222 @@ def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
         return jsonify({"success": False, "data": None, "error": str(exc), "code": 404}), 404
 
     return jsonify({"success": True, "data": summary, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins", methods=["GET"])
+@api_bp.route("/admin/etl/plugins", methods=["GET"])
+@require_auth
+@admin_required
+def list_etl_plugins() -> tuple[Response, int]:
+    """List registered nightly ETL plugins, their config budgets, and latest run (C176)."""
+    from sqlalchemy import func
+
+    from app.core.etl_orchestrator import etl_registry, get_plugin_config
+    from app.db.core import ETLPluginRun
+
+    plugins = etl_registry.list_plugins()
+    plugin_names = [plugin.name for plugin in plugins]
+    latest_by_plugin: dict[str, ETLPluginRun] = {}
+    if plugin_names:
+        latest_ids_subq = (
+            select(func.max(ETLPluginRun.id).label("max_id"))
+            .where(ETLPluginRun.plugin_name.in_(plugin_names))
+            .group_by(ETLPluginRun.plugin_name)
+        )
+        latest_rows = db.session.execute(select(ETLPluginRun).where(ETLPluginRun.id.in_(latest_ids_subq))).scalars().all()
+        latest_by_plugin = {row.plugin_name: row for row in latest_rows}
+
+    plugins_out: list[dict[str, Any]] = []
+    for plugin in plugins:
+        cfg = get_plugin_config(plugin.name)
+        latest_run = latest_by_plugin.get(plugin.name)
+        cfg["latest_run"] = latest_run.to_dict() if latest_run else None
+        plugins_out.append(cfg)
+
+    return jsonify({"success": True, "data": {"plugins": plugins_out}, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins/<plugin_name>", methods=["PUT", "PATCH"])
+@api_bp.route("/admin/etl/plugins/<plugin_name>", methods=["PUT", "PATCH"])
+@require_auth
+@admin_required
+def update_etl_plugin(plugin_name: str) -> tuple[Response, int]:
+    """Update per-plugin enabled flag, daily budget_minutes (1..240), or cooldown_days (C176)."""
+    from app.core.etl_orchestrator import update_plugin_config
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    try:
+        updated = update_plugin_config(
+            plugin_name,
+            enabled=body.get("enabled"),
+            budget_minutes=body.get("budget_minutes"),
+            cooldown_days=body.get("cooldown_days"),
+        )
+    except KeyError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"success": False, "data": None, "error": str(exc)}), 400
+
+    return jsonify({"success": True, "data": updated, "error": None}), 200
+
+
+@admin_bp.route("/etl/plugins/<plugin_name>/run", methods=["POST"])
+@api_bp.route("/admin/etl/plugins/<plugin_name>/run", methods=["POST"])
+@require_auth
+@admin_required
+def trigger_etl_plugin(plugin_name: str) -> tuple[Response, int]:
+    """Trigger an individual ETL plugin run asynchronously via Celery (C176)."""
+    from app.core.etl_orchestrator import etl_registry
+    from app.core.tasks import run_etl_plugin_task
+
+    if etl_registry.get(plugin_name) is None:
+        return jsonify({"success": False, "data": None, "error": f"Unknown ETL plugin: {plugin_name}"}), 404
+
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    dry_run = bool(body.get("dry_run", False))
+    force = bool(body.get("force", False))
+    raw_budget = body.get("budget_minutes")
+    budget_seconds: float | None = None
+    if raw_budget is not None:
+        if isinstance(raw_budget, bool) or not isinstance(raw_budget, int) or raw_budget < 1 or raw_budget > 240:
+            return jsonify({"success": False, "data": None, "error": "budget_minutes must be between 1 and 240"}), 400
+        budget_seconds = float(raw_budget * 60)
+
+    try:
+        task = run_etl_plugin_task.delay(
+            plugin_name,
+            budget_seconds=budget_seconds,
+            dry_run=dry_run,
+            force=force,
+        )
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "data": {"task_id": task.id, "plugin_name": plugin_name, "status": "queued"},
+                    "error": None,
+                }
+            ),
+            202,
+        )
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        current_app.logger.warning("Failed to enqueue ETL plugin %s: %s", plugin_name, exc)
+        return jsonify({"success": False, "data": None, "error": "Failed to enqueue ETL plugin"}), 503
+
+
+@admin_bp.route("/etl/runs", methods=["GET"])
+@api_bp.route("/admin/etl/runs", methods=["GET"])
+@require_auth
+@admin_required
+def list_etl_runs() -> tuple[Response, int]:
+    """List SQL-paginated ETLPluginRun execution history (C176)."""
+    from app.core.etl_orchestrator import list_etl_runs_paginated
+
+    plugin_name = request.args.get("plugin_name", type=str)
+    page = request.args.get("page", 1, type=int) or 1
+    per_page = request.args.get("per_page", 20, type=int) or 20
+    data = list_etl_runs_paginated(plugin_name=plugin_name, page=page, per_page=per_page)
+    return jsonify({"success": True, "data": data, "error": None}), 200
+
+
+@admin_bp.route("/covers/refetch-ai", methods=["POST"])
+@api_bp.route("/admin/covers/refetch-ai", methods=["POST"])
+@require_auth
+@admin_required
+def trigger_batch_cover_recheck() -> tuple[Response, int]:
+    """Enqueue an async batch cover recheck job across missing/placeholder/AI covers (C165)."""
+    import math
+
+    from app.api.federation_guard import reject_if_federation_head_item_write
+    from app.core.cache import cache
+    from app.core.tasks import refetch_ai_covers_task
+
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        return jsonify({"success": False, "data": None, "error": "Request body must be a JSON object"}), 400
+
+    raw_limit = body.get("limit")
+    limit: int | None = None
+    if raw_limit is not None:
+        if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or raw_limit < 1 or raw_limit > 10000:
+            return jsonify({"success": False, "data": None, "error": "limit must be between 1 and 10000"}), 400
+        limit = raw_limit
+
+    raw_budget = body.get("budget_seconds", 1800)
+    if (
+        isinstance(raw_budget, bool)
+        or not isinstance(raw_budget, (int, float))
+        or not math.isfinite(float(raw_budget))
+        or raw_budget < 1
+        or raw_budget > 14400
+    ):
+        return jsonify({"success": False, "data": None, "error": "budget_seconds must be between 1 and 14400"}), 400
+
+    media_type = body.get("media_type")
+    if media_type is not None and not isinstance(media_type, str):
+        return jsonify({"success": False, "data": None, "error": "media_type must be a string"}), 400
+
+    dry_run = bool(body.get("dry_run", False))
+    force = bool(body.get("force", False))
+
+    try:
+        task = refetch_ai_covers_task.delay(
+            limit=limit,
+            budget_seconds=float(raw_budget),
+            media_type=media_type,
+            dry_run=dry_run,
+            force=force,
+        )
+        cache.set(f"cover_recheck:task:{task.id}", True, timeout=86400)
+        return jsonify({"success": True, "data": {"task_id": task.id, "status": "queued"}, "error": None}), 202
+    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+        current_app.logger.warning("Failed to enqueue cover recheck: %s", exc)
+        return jsonify({"success": False, "data": None, "error": "Failed to enqueue cover recheck"}), 503
+
+
+@admin_bp.route("/covers/refetch-ai/<task_id>", methods=["GET"])
+@api_bp.route("/admin/covers/refetch-ai/<task_id>", methods=["GET"])
+@require_auth
+@admin_required
+def get_batch_cover_recheck_status(task_id: str) -> tuple[Response, int]:
+    """Poll status of an async batch cover recheck Celery task (C165)."""
+    from celery.result import AsyncResult
+
+    from app.core.cache import cache
+
+    if not cache.get(f"cover_recheck:task:{task_id}"):
+        return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
+
+    res = AsyncResult(task_id, app=celery)
+    state = res.state
+    payload: dict[str, Any] = {"task_id": task_id, "status": state}
+    if state == "SUCCESS" and isinstance(res.result, dict):
+        payload["result"] = res.result
+    elif state == "FAILURE":
+        payload["error"] = "Cover recheck job failed"
+    return jsonify({"success": True, "data": payload, "error": None}), 200
+
+
+@admin_bp.route("/covers/refetch-ai/<task_id>/cancel", methods=["POST"])
+@api_bp.route("/admin/covers/refetch-ai/<task_id>/cancel", methods=["POST"])
+@require_auth
+@admin_required
+def cancel_batch_cover_recheck(task_id: str) -> tuple[Response, int]:
+    """Revoke a running or queued batch cover recheck Celery task (C165)."""
+    from app.core.cache import cache
+
+    if not cache.get(f"cover_recheck:task:{task_id}"):
+        return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
+
+    celery.control.revoke(task_id, terminate=False)
+    return jsonify({"success": True, "data": {"task_id": task_id, "status": "revoked"}, "error": None}), 200

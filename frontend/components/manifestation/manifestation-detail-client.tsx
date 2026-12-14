@@ -27,6 +27,7 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NavbarWithSuspense as Navbar } from "@/components/dashboard/navbar-wrapper";
@@ -34,7 +35,8 @@ import { Footer } from "@/components/dashboard/footer";
 import { queryKeys, useManifestation, useProfile, useWorkParts } from "@/lib/api/hooks";
 import { useDeleteWishlistItem, wishlistQueryKeys } from "@/lib/api/wishlist";
 import { useResolvedRouteParam } from "@/lib/capacitor/route-params";
-import { getCoverUrl, getCoverTimestamp } from "@/lib/utils";
+import { getCoverUrl, getCoverTimestamp, classifyCoverType } from "@/lib/utils";
+import { refetchManifestationRealCover } from "@/lib/api/admin";
 import { resolveMediaBadge, composeMediaBadgeLabel } from "@/lib/media-badge";
 import { resolveSchemaType } from "@/lib/schema-org";
 import { Button } from "@/components/ui/button";
@@ -90,11 +92,13 @@ function normalizeAuthors(authors: unknown): string[] {
  */
 export function ManifestationDetailClient({ manifestationId, initialManifestation }: ManifestationDetailClientProps) {
   const t = useTranslations("Manifestation");
+  const tCover = useTranslations("CoverRecheck");
   const tWishlist = useTranslations("Wishlist");
   const tGraph = useTranslations("graph");
   const router = useRouter();
   const queryClient = useQueryClient();
   const deleteWishlistMutation = useDeleteWishlistItem();
+  const [isRefetchingRealCover, setIsRefetchingRealCover] = useState(false);
 
   const routeId = useResolvedRouteParam("id");
   const effectiveId =
@@ -326,6 +330,43 @@ export function ManifestationDetailClient({ manifestationId, initialManifestatio
               <CoverProvenance source={manifestation.meta?.["cover_source"] as string | undefined} />
             </div>
             <ManifestationCoversGallery manifestationId={manifestation.id} primaryCoverUrl={coverUrl} />
+            {(!coverUrl || classifyCoverType(manifestation.meta) !== undefined) &&
+              (userProfile?.permissions ?? []).includes(PermissionName.EDIT_COVER) && (
+                <div className="mt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    data-testid="refetch-real-cover-btn"
+                    disabled={isRefetchingRealCover}
+                    onClick={async () => {
+                      setIsRefetchingRealCover(true);
+                      try {
+                        const res = await refetchManifestationRealCover(manifestation.id);
+                        if (res.outcome === "replaced") {
+                          toast.success(tCover("replaced"));
+                          queryClient.invalidateQueries({ queryKey: queryKeys.manifestation(manifestation.id) });
+                          router.refresh();
+                        } else {
+                          toast.info(tCover("keptExisting"));
+                        }
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : tCover("failed"));
+                      } finally {
+                        setIsRefetchingRealCover(false);
+                      }
+                    }}
+                  >
+                    {isRefetchingRealCover ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="mr-2 h-4 w-4" />
+                    )}
+                    {isRefetchingRealCover ? tCover("refetching") : tCover("refetchRealCover")}
+                  </Button>
+                </div>
+              )}
             {!coverUrl && (
               <div className="mt-4">
                 <CoverUploadPicker

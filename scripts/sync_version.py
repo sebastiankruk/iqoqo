@@ -33,6 +33,7 @@ touches, so you never need to edit version strings by hand.
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -52,7 +53,7 @@ PACKAGE_LOCK_JSON_PATHS: list[Path] = [
 ]
 TEST_INFRA_CONFIG_PATH = REPO_ROOT / "tests" / "test_infra_config.py"
 CHANGELOG_PATH = REPO_ROOT / "docs" / "CHANGELOG.md"
-GRAPHIFYIGNORE_PATH = REPO_ROOT / ".graphifyignore"
+ARCHIVE_AI_MEMORY_SCRIPT = REPO_ROOT / "scripts" / "archive_ai_memory.sh"
 SVG_VERSION_DIRS: list[Path] = [
     REPO_ROOT / "docs" / "images" / "architecture",
     REPO_ROOT / "frontend" / "public" / "images" / "help",
@@ -200,37 +201,28 @@ def update_changelog(new_version: str) -> None:
     print(f"  ✓ {rel_path}")
 
 
-def update_graphifyignore(old_version: str, new_version: str) -> None:
-    """Add the old version to .graphifyignore exclusion list.
+def archive_old_ai_memory(new_version: str) -> None:
+    """Archive the ai-memory version that fell out of the retention window.
 
-    The graphify skill auto-detects the current version from package.json,
-    so only old versions need to be explicitly excluded.
+    Runs scripts/archive_ai_memory.sh --apply for ``new_version``. The script keeps
+    the current and previous version plain, verifies archives before deleting
+    sources, and skips recently modified folders. Failures are reported but never
+    abort a version bump.
     """
-    if not GRAPHIFYIGNORE_PATH.exists():
+    if not ARCHIVE_AI_MEMORY_SCRIPT.exists() or not (REPO_ROOT / ".context" / "ai-memory").is_dir():
         return
-    text = GRAPHIFYIGNORE_PATH.read_text(encoding="utf-8")
-    old_entry = f".context/ai-memory/{old_version}/"
-
-    if old_entry in text:
-        return  # Already excluded
-
-    # Find the ai-memory version exclusion block and add the old version
-    pattern = r"(\.context/ai-memory/\d+\.\d+\.\d+/\n)"
-    match = re.search(pattern, text)
-    if match:
-        # Insert after the last version entry in the block
-        lines = text.splitlines()
-        new_lines = []
-        for i, line in enumerate(lines):
-            new_lines.append(line)
-            if line.startswith(".context/ai-memory/") and line.endswith("/"):
-                # Check if next line is still a version entry or something else
-                if i + 1 < len(lines) and not lines[i + 1].startswith(".context/ai-memory/"):
-                    # This is the last version entry, insert after it
-                    new_lines.append(old_entry)
-        updated = "\n".join(new_lines) + "\n"
-        GRAPHIFYIGNORE_PATH.write_text(updated, encoding="utf-8")
-        print(f"  ✓ {GRAPHIFYIGNORE_PATH.relative_to(REPO_ROOT)} (excluded old ai-memory: {old_version})")
+    result = subprocess.run(
+        ["bash", str(ARCHIVE_AI_MEMORY_SCRIPT), "--apply", "--current", new_version],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.stdout.strip():
+        print(result.stdout.rstrip())
+    if result.returncode != 0:
+        print(f"  ! ai-memory archival reported errors (exit {result.returncode}); source folders were kept.")
+        if result.stderr.strip():
+            print(result.stderr.rstrip())
 
 
 # ---------------------------------------------------------------------------
@@ -282,8 +274,8 @@ def main() -> None:
     updated_svgs = write_architecture_svg_versions(new_version)
 
     if new_version != current:
-        print("Syncing knowledge graph configs:")
-        update_graphifyignore(current, new_version)
+        print("Archiving old ai-memory versions:")
+        archive_old_ai_memory(new_version)
 
     print(f"\nDone! Version is now {new_version}.")
     if new_version != current:
@@ -297,7 +289,6 @@ def main() -> None:
             "tests/test_infra_config.py",
             "docs/CHANGELOG.md",
             ".iqoqo-mempalace-scope.yaml",
-            ".graphifyignore",
             *updated_svgs,
         ]
         existing_files = [f for f in git_add_files if (REPO_ROOT / f).exists()]

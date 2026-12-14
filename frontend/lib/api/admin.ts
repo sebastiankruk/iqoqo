@@ -1355,3 +1355,205 @@ export async function createSemanticLink(payload: CreateSemanticLinkPayload): Pr
 export async function deleteSemanticLinkById(linkId: number): Promise<void> {
   await apiClient.delete(`/semantic-links/${linkId}`);
 }
+
+export interface EtlPluginRunItem {
+  id: number;
+  plugin_name: string;
+  trigger: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  budget_seconds: number;
+  processed_count: number;
+  updated_count: number;
+  failed_count: number;
+  skipped_count: number;
+  timed_out: boolean;
+  error: string | null;
+  summary_json: Record<string, unknown> | null;
+}
+
+export interface EtlPluginConfig {
+  name: string;
+  description: string;
+  enabled: boolean;
+  budget_minutes: number;
+  cooldown_days: number;
+  latest_run: EtlPluginRunItem | null;
+}
+
+export interface EtlRunHistoryResponse {
+  items: EtlPluginRunItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+/**
+ * Fetch registered nightly ETL plugins and their active InstanceSettings budgets.
+ */
+export async function getAdminEtlPlugins(): Promise<EtlPluginConfig[]> {
+  const res = await apiClient.get<ApiResponse<{ plugins: EtlPluginConfig[] }>>("/v1/admin/etl/plugins");
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to load ETL plugins");
+  }
+  return res.data.data.plugins;
+}
+
+/**
+ * Update per-plugin nightly ETL configuration (enabled, budget_minutes, cooldown_days).
+ */
+export async function updateAdminEtlPlugin(
+  pluginName: string,
+  payload: { enabled?: boolean; budget_minutes?: number; cooldown_days?: number }
+): Promise<EtlPluginConfig> {
+  const res = await apiClient.put<ApiResponse<EtlPluginConfig>>(
+    `/v1/admin/etl/plugins/${encodeURIComponent(pluginName)}`,
+    payload
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to update ETL plugin");
+  }
+  return res.data.data;
+}
+
+/**
+ * Trigger a single ETL plugin run on demand via Celery.
+ */
+export async function triggerAdminEtlPlugin(
+  pluginName: string,
+  payload?: { dry_run?: boolean; force?: boolean; budget_minutes?: number }
+): Promise<{ task_id: string; plugin_name: string; status: string }> {
+  const res = await apiClient.post<ApiResponse<{ task_id: string; plugin_name: string; status: string }>>(
+    `/v1/admin/etl/plugins/${encodeURIComponent(pluginName)}/run`,
+    payload ?? {}
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to trigger ETL plugin");
+  }
+  return res.data.data;
+}
+
+/**
+ * Fetch SQL-paginated ETL plugin run history.
+ */
+export async function getAdminEtlRuns(params?: {
+  plugin_name?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<EtlRunHistoryResponse> {
+  const res = await apiClient.get<ApiResponse<EtlRunHistoryResponse>>("/v1/admin/etl/runs", { params });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to load ETL run history");
+  }
+  return res.data.data;
+}
+
+export interface CoverRefetchResult {
+  manifestation_id: number;
+  outcome: "replaced" | "kept_existing" | "skipped";
+  cover_url: string | null;
+  cover_source: string | null;
+}
+
+export interface BatchCoverRefetchSummary {
+  checked: number;
+  replaced: number;
+  kept_existing: number;
+  skipped: number;
+  errors: number;
+  timed_out: boolean;
+  dry_run: boolean;
+  candidates_by_tier: Record<string, number>;
+}
+
+/**
+ * Trigger single-manifestation authoritative-only real cover refetch (C165).
+ */
+export async function refetchManifestationRealCover(manifestationId: number): Promise<CoverRefetchResult> {
+  const res = await apiClient.post<ApiResponse<CoverRefetchResult>>(`/manifestations/${manifestationId}/cover/refetch`);
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to refetch cover");
+  }
+  return res.data.data;
+}
+
+/**
+ * Enqueue async batch cover recheck job in Admin Cover Art tab (C165).
+ */
+export async function triggerAdminBatchCoverRefetch(payload?: {
+  limit?: number;
+  budget_seconds?: number;
+  media_type?: string;
+  dry_run?: boolean;
+  force?: boolean;
+}): Promise<{ task_id: string; status: string }> {
+  const res = await apiClient.post<ApiResponse<{ task_id: string; status: string }>>(
+    "/v1/admin/covers/refetch-ai",
+    payload ?? {}
+  );
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to start batch cover recheck");
+  }
+  return res.data.data;
+}
+
+/**
+ * Poll status of an async batch cover recheck task (C165).
+ */
+export async function getAdminBatchCoverRefetchStatus(
+  taskId: string
+): Promise<{ task_id: string; status: string; result?: BatchCoverRefetchSummary; error?: string }> {
+  const res = await apiClient.get<
+    ApiResponse<{ task_id: string; status: string; result?: BatchCoverRefetchSummary; error?: string }>
+  >(`/v1/admin/covers/refetch-ai/${encodeURIComponent(taskId)}`);
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to fetch batch cover recheck status");
+  }
+  return res.data.data;
+}
+
+/**
+ * Cancel a running batch cover recheck task (C165).
+ */
+export async function cancelAdminBatchCoverRefetch(taskId: string): Promise<void> {
+  await apiClient.post(`/v1/admin/covers/refetch-ai/${encodeURIComponent(taskId)}/cancel`);
+}
+
+export interface BulkDuplicateResult {
+  dismissed?: number;
+  merged?: number;
+  succeeded_count: number;
+  failed: number;
+  failed_count: number;
+  errors: Array<{ candidate_id: number; error: string }>;
+}
+
+/**
+ * Bulk-dismiss up to 50 duplicate candidates (C177).
+ */
+export async function bulkDismissDuplicates(candidateIds: number[]): Promise<BulkDuplicateResult> {
+  const res = await apiClient.post<ApiResponse<BulkDuplicateResult>>("/v1/admin/duplicates/bulk-dismiss", {
+    candidate_ids: candidateIds,
+  });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Bulk dismiss failed");
+  }
+  return res.data.data;
+}
+
+/**
+ * Bulk-merge up to 50 duplicate candidates (C177).
+ */
+export async function bulkMergeDuplicates(
+  items: Array<{ candidate_id: number; primary_id: number }>
+): Promise<BulkDuplicateResult> {
+  const res = await apiClient.post<ApiResponse<BulkDuplicateResult>>("/v1/admin/duplicates/bulk-merge", {
+    items,
+  });
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Bulk merge failed");
+  }
+  return res.data.data;
+}

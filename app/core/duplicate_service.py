@@ -51,7 +51,7 @@ from typing import Any
 from uuid import UUID
 
 import requests
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 
@@ -1759,7 +1759,14 @@ def merge_manifestation(source: Manifestation, target: Manifestation, user_id: U
 # ---------------------------------------------------------------------------
 
 
-def resolve_candidate_merge(candidate: DuplicateCandidate, primary_entity_id: int, user_id: UUID | None) -> dict[str, Any]:
+def resolve_candidate_merge(
+    candidate: DuplicateCandidate,
+    primary_entity_id: int,
+    user_id: UUID | None,
+    *,
+    audit_change_type: str | None = None,
+    audit_diff: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Merge a candidate's two entities, keeping ``primary_entity_id``.
 
     Args:
@@ -1802,10 +1809,36 @@ def resolve_candidate_merge(candidate: DuplicateCandidate, primary_entity_id: in
     else:
         raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
 
+    now = datetime.now(UTC)
     candidate.status = DUPLICATE_STATUS_MERGED
-    candidate.resolved_at = datetime.now(UTC)
+    candidate.resolved_at = now
     candidate.resolved_by_id = user_id
     db.session.add(candidate)
+    _dismiss_orphaned_pending_candidates(
+        candidate.entity_tier,
+        secondary_id,
+        now,
+        user_id,
+        exclude_candidate_id=candidate.id,
+    )
+    if audit_change_type:
+        from app.db.core import EntityAuditLog
+
+        db.session.add(
+            EntityAuditLog(
+                entity_type=candidate.entity_tier,
+                entity_id=surviving.id,
+                actor_id=user_id,
+                change_type=audit_change_type,
+                diff=audit_diff
+                or {
+                    "candidate_id": candidate.id,
+                    "primary_id": surviving.id,
+                    "merged_id": secondary_id,
+                    "resolution_source": candidate.resolution_source,
+                },
+            )
+        )
     db.session.commit()
 
     return {
@@ -1873,3 +1906,244 @@ def candidate_query(
         page=page,
         limit=limit,
     )
+
+
+_TIER_MODEL_MAP: dict[str, type[Work | Expression | Manifestation]] = {
+    TIER_WORK: Work,
+    TIER_EXPRESSION: Expression,
+    TIER_MANIFESTATION: Manifestation,
+}
+
+
+def _entities_exist_for_candidate(candidate: DuplicateCandidate) -> bool:
+    """Return True iff both sides of ``candidate`` still exist in the catalog."""
+    model = _TIER_MODEL_MAP.get(candidate.entity_tier)
+    if model is None:
+        return False
+    return db.session.get(model, candidate.source_id) is not None and db.session.get(model, candidate.target_id) is not None
+
+
+def _dismiss_orphaned_pending_candidates(
+    entity_tier: str,
+    deleted_entity_id: int,
+    resolved_at: datetime,
+    user_id: UUID | None,
+    *,
+    exclude_candidate_id: int,
+) -> None:
+    """Dismiss other pending candidates referencing an entity deleted by a merge."""
+    db.session.execute(
+        update(DuplicateCandidate)
+        .where(
+            DuplicateCandidate.entity_tier == entity_tier,
+            DuplicateCandidate.status == DUPLICATE_STATUS_PENDING,
+            DuplicateCandidate.id != exclude_candidate_id,
+            or_(
+                DuplicateCandidate.source_id == deleted_entity_id,
+                DuplicateCandidate.target_id == deleted_entity_id,
+            ),
+        )
+        .values(
+            status=DUPLICATE_STATUS_DISMISSED,
+            resolved_at=resolved_at,
+            resolved_by_id=user_id,
+        )
+    )
+
+
+def _select_deterministic_survivor(candidate: DuplicateCandidate) -> int:
+    """Choose the deterministic surviving entity ID for a heuristic duplicate pair."""
+    from app.db.core import Item
+
+    a_id = candidate.source_id
+    b_id = candidate.target_id
+
+    if candidate.entity_tier == TIER_MANIFESTATION:
+        count_a = int(
+            db.session.execute(
+                select(func.count(Item.id)).where(Item.manifestation_id == a_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+        count_b = int(
+            db.session.execute(
+                select(func.count(Item.id)).where(Item.manifestation_id == b_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+    elif candidate.entity_tier == TIER_EXPRESSION:
+        count_a = int(
+            db.session.execute(
+                select(func.count(Manifestation.id)).where(Manifestation.expression_id == a_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+        count_b = int(
+            db.session.execute(
+                select(func.count(Manifestation.id)).where(Manifestation.expression_id == b_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+    elif candidate.entity_tier == TIER_WORK:
+        count_a = int(
+            db.session.execute(
+                select(func.count(Expression.id)).where(Expression.work_id == a_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+        count_b = int(
+            db.session.execute(
+                select(func.count(Expression.id)).where(Expression.work_id == b_id)  # pylint: disable=not-callable
+            ).scalar_one()
+            or 0
+        )
+    else:
+        raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
+
+    if count_a > count_b:
+        return a_id
+    if count_b > count_a:
+        return b_id
+    return min(a_id, b_id)
+
+
+def run_heuristic_auto_merge(
+    *,
+    budget_seconds: float = 1800.0,
+    tier: str = TIER_ALL,
+    limit: int | None = None,
+    dry_run: bool = False,
+    deadline_monotonic: float | None = None,
+) -> dict[str, Any]:
+    """Auto-merge only deterministic ``heuristic`` shared FRBR duplicate candidates (C177)."""
+    import time
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    deadline = deadline_monotonic if deadline_monotonic is not None else (time.monotonic() + max(0.0, budget_seconds))
+
+    if not dry_run and time.monotonic() < deadline:
+        run_detection(engine=ENGINE_HEURISTIC, tier=tier, limit=limit, dry_run=False)
+
+    processed = 0
+    merged = 0
+    failed = 0
+    skipped = 0
+    timed_out = False
+    last_id = 0
+
+    while True:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
+        stmt = (
+            select(DuplicateCandidate)
+            .where(
+                DuplicateCandidate.status == DUPLICATE_STATUS_PENDING,
+                DuplicateCandidate.resolution_source == DUPLICATE_RESOLUTION_HEURISTIC,
+                DuplicateCandidate.id > last_id,
+            )
+            .order_by(DuplicateCandidate.id.asc())
+            .limit(SCAN_PAGE_SIZE)
+        )
+        if tier != TIER_ALL:
+            stmt = stmt.where(DuplicateCandidate.entity_tier == tier)
+
+        batch = db.session.execute(stmt).scalars().all()
+        if not batch:
+            break
+
+        for candidate in batch:
+            last_id = candidate.id
+            if limit is not None and processed >= limit:
+                return {
+                    "processed": processed,
+                    "merged": merged,
+                    "failed": failed,
+                    "skipped": skipped,
+                    "timed_out": timed_out,
+                    "dry_run": dry_run,
+                }
+            if time.monotonic() >= deadline:
+                timed_out = True
+                return {
+                    "processed": processed,
+                    "merged": merged,
+                    "failed": failed,
+                    "skipped": skipped,
+                    "timed_out": timed_out,
+                    "dry_run": dry_run,
+                }
+
+            if candidate.status != DUPLICATE_STATUS_PENDING:
+                skipped += 1
+                continue
+
+            processed += 1
+            if dry_run:
+                skipped += 1
+                continue
+
+            if not _entities_exist_for_candidate(candidate):
+                candidate.status = DUPLICATE_STATUS_DISMISSED
+                candidate.resolved_at = datetime.now(UTC)
+                candidate.resolved_by_id = None
+                db.session.add(candidate)
+                db.session.commit()
+                skipped += 1
+                continue
+
+            primary_id = _select_deterministic_survivor(candidate)
+            secondary_id = candidate.target_id if primary_id == candidate.source_id else candidate.source_id
+            try:
+                resolve_candidate_merge(
+                    candidate,
+                    primary_id,
+                    None,
+                    audit_change_type="auto_duplicate_merge",
+                    audit_diff={
+                        "candidate_id": candidate.id,
+                        "primary_id": primary_id,
+                        "merged_id": secondary_id,
+                        "resolution_source": DUPLICATE_RESOLUTION_HEURISTIC,
+                    },
+                )
+                merged += 1
+            except (DuplicateServiceError, SQLAlchemyError, ValueError, RuntimeError, LookupError):
+                db.session.rollback()
+                failed += 1
+
+    return {
+        "processed": processed,
+        "merged": merged,
+        "failed": failed,
+        "skipped": skipped,
+        "timed_out": timed_out,
+        "dry_run": dry_run,
+    }
+
+
+class DuplicatesAutoMergeETLPlugin:
+    """C177 'duplicates' ETL plugin for deterministic heuristic FRBR auto-dedup."""
+
+    name = "duplicates"
+    description = "Auto-merge deterministic heuristic shared FRBR duplicate pairs."
+    default_budget_minutes = 30
+
+    def run(self, budget_seconds: float, context: Any) -> Any:
+        """Execute time-boxed heuristic auto-merge within ``context.deadline_monotonic``."""
+        from app.core.etl_orchestrator import ETLPluginResult
+
+        summary = run_heuristic_auto_merge(
+            budget_seconds=budget_seconds,
+            dry_run=context.dry_run,
+            deadline_monotonic=context.deadline_monotonic,
+        )
+        return ETLPluginResult(
+            processed=int(summary["processed"]),
+            updated=int(summary["merged"]),
+            failed=int(summary["failed"]),
+            skipped=int(summary["skipped"]),
+            timed_out=bool(summary["timed_out"]),
+            summary=summary,
+        )

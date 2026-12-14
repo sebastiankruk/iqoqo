@@ -37,6 +37,8 @@ import { useProfile } from "@/lib/api/hooks";
 import { useMyEscalations } from "@/lib/api/escalations";
 import { apiClient } from "@/lib/api/client";
 import { PermissionName } from "@/lib/permissions";
+import { classifyCoverType } from "@/lib/utils";
+import { refetchManifestationRealCover } from "@/lib/api/admin";
 import type { Item } from "@/types/frbr";
 import { EscalationTrigger } from "@/components/escalation/escalation-trigger";
 
@@ -71,6 +73,7 @@ import { useQueryClient } from "@tanstack/react-query";
 export function ItemActions({ item, compact = false }: { item: Item; compact?: boolean }) {
   const router = useRouter();
   const tAdmin = useTranslations("ItemDetail.adminActions");
+  const tCover = useTranslations("CoverRecheck");
   const regenerateCover = useRegenerateCover();
   const deleteItem = useDeleteItem();
   const qc = useQueryClient();
@@ -109,6 +112,9 @@ export function ItemActions({ item, compact = false }: { item: Item; compact?: b
     hasPermission(PermissionName.REGENERATE_COVER) &&
     Boolean(item.manifestation_id);
   const canEditCoverArt = hasPermission(PermissionName.EDIT_COVER) && Boolean(item.manifestation_id);
+  const rawCoverUrl = item.cover_url || item.manifestation_meta?.["cover_url"] || item.meta?.["cover_url"];
+  const coverMeta = (item.manifestation_meta || item.meta) as Record<string, unknown> | undefined;
+  const canRefetchRealCover = canEditCoverArt && (!rawCoverUrl || classifyCoverType(coverMeta) !== undefined);
   const canDeleteItem = canModifyItem && hasPermission(PermissionName.DELETE_ITEM);
 
   const showAdminActions =
@@ -281,6 +287,37 @@ export function ItemActions({ item, compact = false }: { item: Item; compact?: b
               <span>{tAdmin("regenerateCover")}</span>
             </Button>
           )}
+          {canRefetchRealCover && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="item-refetch-real-cover-btn"
+              disabled={isRefetchingCover}
+              onClick={async () => {
+                if (!item.manifestation_id) return;
+                setIsRefetchingCover(true);
+                try {
+                  const res = await refetchManifestationRealCover(item.manifestation_id);
+                  if (res.outcome === "replaced") {
+                    toast.success(tCover("replaced"));
+                    qc.invalidateQueries({ queryKey: queryKeys.item(item.id) });
+                    router.refresh();
+                  } else {
+                    toast.info(tCover("keptExisting"));
+                  }
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : tCover("failed"));
+                } finally {
+                  setIsRefetchingCover(false);
+                }
+              }}
+              className="w-full justify-start h-8 px-2 text-xs gap-2 font-medium"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isRefetchingCover ? "animate-spin" : ""}`} />
+              <span>{tCover("refetchRealCover")}</span>
+            </Button>
+          )}
           {canEditCoverArt && (
             <Button
               type="button"
@@ -379,6 +416,37 @@ export function ItemActions({ item, compact = false }: { item: Item; compact?: b
                     <RefreshCw className={`h-4 w-4 ${isRequesting ? "animate-spin" : ""}`} />
                     <span>{tAdmin("regenerateCover")}</span>
                   </DropdownMenuItem>
+                )}
+                {canRefetchRealCover && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="item-refetch-real-cover-btn"
+                    disabled={isRefetchingCover}
+                    onClick={async () => {
+                      if (!item.manifestation_id) return;
+                      setIsRefetchingCover(true);
+                      try {
+                        const res = await refetchManifestationRealCover(item.manifestation_id);
+                        if (res.outcome === "replaced") {
+                          toast.success(tCover("replaced"));
+                          qc.invalidateQueries({ queryKey: queryKeys.item(item.id) });
+                          router.refresh();
+                        } else {
+                          toast.info(tCover("keptExisting"));
+                        }
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : tCover("failed"));
+                      } finally {
+                        setIsRefetchingCover(false);
+                      }
+                    }}
+                    className="w-full justify-start h-8 px-2 text-xs gap-2 font-medium"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isRefetchingCover ? "animate-spin" : ""}`} />
+                    <span>{tCover("refetchRealCover")}</span>
+                  </Button>
                 )}
                 {canEditCoverArt && (
                   <DropdownMenuItem

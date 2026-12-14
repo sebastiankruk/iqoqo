@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "e361289e-b959-4c0a-83e5-e1090379380f",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/12-deployment-contract-backup-dr.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/12-deployment-contract-backup-dr.html",
+  "specification": {
+    "sha256": "21a2a9abaec2e88707efdc32a2337b83ac016fb248e9f3828df60b075a531c62",
+    "bytes": 2766
+  },
+  "artifact": {
+    "sha256": "02d481fee672d80a5ebc520e6f09d2f53d08984bb47e6c55effd603d9c82d8e0",
+    "bytes": 943503
+  }
+}

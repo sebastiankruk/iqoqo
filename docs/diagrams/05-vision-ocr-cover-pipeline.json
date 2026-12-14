@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Vision and Cover Pipeline (Simple)",
+    "output": "docs/diagrams/05-vision-ocr-cover-pipeline.html",
+    "quality_profile": "standard"
+  },
+  "stages": [
+    {
+      "label": "Photo"
+    },
+    {
+      "label": "Guard"
+    },
+    {
+      "label": "Extract"
+    },
+    {
+      "label": "Cover"
+    },
+    {
+      "label": "Audit"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "resize",
+      "type": "frontend",
+      "label": "Client Resize",
+      "sublabel": "JPEG, max 3840px",
+      "stage": 0,
+      "row": 1
+    },
+    {
+      "id": "guard",
+      "type": "security",
+      "label": "Upload Guard",
+      "sublabel": "100MP limit, verify()",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "gemini",
+      "type": "external",
+      "label": "Gemini",
+      "sublabel": "tier 1, cloud",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "ollama",
+      "type": "backend",
+      "label": "Ollama",
+      "sublabel": "tier 2, local",
+      "stage": 2,
+      "row": 1
+    },
+    {
+      "id": "tess",
+      "type": "backend",
+      "label": "Tesseract",
+      "sublabel": "tier 3, offline OCR",
+      "stage": 2,
+      "row": 2
+    },
+    {
+      "id": "covers",
+      "type": "backend",
+      "label": "7-Tier Covers",
+      "sublabel": "user photo to PIL fallback",
+      "stage": 3,
+      "row": 1
+    },
+    {
+      "id": "telemetry",
+      "type": "database",
+      "label": "LLM Telemetry",
+      "sublabel": "inventory.llm_telemetry",
+      "stage": 4,
+      "row": 1
+    }
+  ],
+  "flows": [
+    {
+      "from": "resize",
+      "to": "guard",
+      "label": "POST",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 25
+    },
+    {
+      "from": "guard",
+      "to": "gemini",
+      "label": "202 + Celery",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": 25
+    },
+    {
+      "from": "gemini",
+      "to": "ollama",
+      "label": "fail",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 25
+    },
+    {
+      "from": "ollama",
+      "to": "tess",
+      "label": "fail",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 25
+    },
+    {
+      "from": "ollama",
+      "to": "covers",
+      "label": "metadata",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 25
+    },
+    {
+      "from": "covers",
+      "to": "telemetry",
+      "label": "cost, status",
+      "variant": "default",
+      "route": "straight",
+      "labelDy": 25
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Safe Upload",
+      "items": [
+        "Phone photos shrunk before upload",
+        "Pixel-bomb guard rejects bad images"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "3-Tier Vision",
+      "items": [
+        "Gemini, then Ollama, then Tesseract",
+        "Tesseract works with LLM disabled"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Covers",
+      "items": [
+        "7 tiers, last is offline Pillow",
+        "Every LLM call logged to telemetry"
+      ]
+    }
+  ]
+}

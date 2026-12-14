@@ -51,6 +51,8 @@ import {
   findOfflineDuplicate,
   enqueueOfflineManualEntry,
   flushOfflineManualQueue,
+  enqueueOfflineBarcodeStub,
+  flushOfflineBarcodeQueue,
 } from "@/lib/capacitor/offline-cache";
 
 /**
@@ -188,6 +190,14 @@ export default function ScanPage() {
         if (res.synced > 0) {
           toast.success(`Synced ${res.synced} offline manual item${res.synced > 1 ? "s" : ""} to your library!`);
           queryClient.invalidateQueries({ queryKey: queryKeys.itemsAll });
+        }
+        const barcodeRes = await flushOfflineBarcodeQueue(async stubs => {
+          return await apiClient.post("/scan/offline-stubs", { stubs });
+        });
+        if (barcodeRes.synced > 0) {
+          toast.success(
+            `Synced ${barcodeRes.synced} offline barcode stub${barcodeRes.synced > 1 ? "s" : ""} for overnight enrichment.`
+          );
         }
       } catch {
         // Ignore background sync errors
@@ -403,6 +413,17 @@ export default function ScanPage() {
       const offlineMatch = await findOfflineDuplicate(query);
       if (offlineMatch) {
         toast.info(offlineMatch.matchType === "collection" ? t("offlineMatchCollection") : t("offlineMatchWishlist"));
+      } else if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const formatHint = formatToApiParam(activeFormat);
+        const stubPolicy: "owned" | "wishlist" | "catalog" =
+          policy === "wishlist" ? "wishlist" : policy === "catalog" ? "catalog" : "owned";
+        await enqueueOfflineBarcodeStub(query, {
+          format_hint: formatHint || undefined,
+          policy: stubPolicy,
+        });
+        toast.info(`Offline: queued barcode ${query} for overnight enrichment.`);
+        setQuickQuery("");
+        return;
       } else {
         toast.info(t("bottomSheet.lookupFailed"));
       }

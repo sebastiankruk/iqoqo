@@ -16,7 +16,7 @@ Talk like caveman
 - **Fast Short-Circuit**: `make mempalace-index` automatically caches scope SHA-256 fingerprints and skips unchanged scopes. Pass `ARGS=--force` only when forcing a complete re-index.
 
 ### 🕸️ CodeGraph CLI Dependency Mapping Directive
-- **On-Demand Execution**: Do NOT look for or expect an active CodeGraph MCP server. Use the `codegraph` CLI tool natively inside your terminal sandbox.
+- **On-Demand Execution**: Do NOT look for or expect an active CodeGraph MCP server. Use the `codegraph` CLI natively inside your terminal sandbox, invoked through the deterministic wrapper `scripts/codegraph.sh <args>` (prefers `.venv/bin/codegraph`, falls back to PATH; the examples below show the bare subcommands).
 - **Scope & Coverage**: CodeGraph indexes the **entire repository** across both languages: Python backend (`app/**`, `tests/**`) and Next.js frontend (`frontend/**` TypeScript/React/TSX).
 - **Mandatory First-Stop Navigation (STRICT NO-GREP FIRST)**: NEVER run `grep`, `grep_search`, `find_by_name`, or ripgrep for any code symbol, route, hook, or model before querying CodeGraph first:
   - Search routes & partial symbols: `codegraph query "<pattern>"` (e.g. `codegraph query "items/bulk"`, `codegraph query "useManifestation"`)
@@ -29,17 +29,11 @@ Talk like caveman
 - **HTTP Boundary Note**: Frontend API calls (`apiClient.post`) and Flask routes (`@api_bp.route`) do not share static AST edges across languages. Discover endpoints using `codegraph query "<route_path>"` rather than `codegraph node`.
 - **Zero Prompt-Context Overhead**: Do not attempt to retain full AST dependency trees in your short-term message loop. Use CLI queries to trace specific ripple paths only when planning structural changes.
 
-### 🕸️ Graphify Knowledge Graph Directive
-- **Primary Architecture Navigation (STRICT NO-GREP FIRST)**: Consult `graphify-out/graph.json` for architecture and cross-module questions before grepping raw files. Use `.venv/bin/graphify query "<question>"` for focused architecture questions, `.venv/bin/graphify path "<A>" "<B>"` for relationship tracing, and `.venv/bin/graphify explain "<concept>"` for deep dives. Grepping codebase for high-level structure without querying Graphify is strictly forbidden.
-- **Scoped Over Broad**: Prefer graphify query results (scoped subgraph) over reading `GRAPH_REPORT.md` (broad architecture review) or raw grep output.
-- **Version-Scoped AI Memory**: Only `.context/ai-memory/<current-version>/` is indexed. Current version is auto-detected from `package.json`. When releasing a new version, run `make graphify-index` to update the scope.
-- **Index Update**: RECOMMEND running `make graphify-update` after code changes.
-
-### 🧩 Memory Tools Integration Trio
-- **Integration**: Each of the 3 memory tools serves a distinct, non-overlapping question — ALWAYS consult before raw grep:
+### 🧩 Memory Tools Integration Duo
+- **Integration**: Each of the 2 memory tools serves a distinct, non-overlapping question — ALWAYS consult before raw grep:
   - **CodeGraph**: *"Where is symbol X defined, who calls it, and what will break if I change it?"*
-  - **Graphify**: *"What are the high-level architecture layers and how do modules connect?"*
   - **MemPalace**: *"Why did we decide this, and what architectural decisions were made in past releases?"*
+- **AI Memory Hygiene**: `.context/ai-memory/` keeps only the current and previous version plain; older versions and non-version folders are archived by `make ai-memory-archive ARGS=--apply` (dry run without `ARGS`). Read archives with `tar -xzOf .context/ai-memory/archive/versions/<name>.tar.gz`.
 
 ### 🤖 AiOps Environment Mode Directive
 - **Universal Standard for AI**: ALWAYS set `IQOQO_AI_MODE=1` in your environment before running any commands (e.g. `IQOQO_AI_MODE=1 make lint`, `IQOQO_AI_MODE=1 make test`, `IQOQO_AI_MODE=1 make status`, `IQOQO_AI_MODE=1 pytest`, `IQOQO_AI_MODE=1 make codegraph-sync`).
@@ -74,9 +68,9 @@ Talk like caveman
   - No inline hand-written CSS. Use the Tailwind theme tokens in `app/globals.css`.
 
 ### 🔄 Post-Session Knowledge Sync
-- **Fast Knowledge Sync Only**: After committing and pushing code changes, post-session sync is limited strictly to `make knowledge-sync` to keep CodeGraph and Graphify current (<45s, 0 LLM tokens).
+- **Fast Knowledge Sync Only**: After committing and pushing code changes, post-session sync is limited strictly to `make knowledge-sync` to keep CodeGraph current (<45s, 0 LLM tokens).
 - **No Automatic MemPalace End-of-Session Updates**: Never run automatic MemPalace updates or mining (`mempalace mine`, `mempalace-index`, `knowledge-sync-full`) at the end of interactive sessions or in automated agent hooks. Full MemPalace sync is reserved for scheduled release CI or manual execution.
-- **Version Sync**: When releasing a new version, the indexed ai-memory folder updates automatically on the next `/iqoqo-graphify index` run.
+- **Version Sync**: When releasing a new version, the indexed ai-memory folder is auto-detected from `package.json`, and `scripts/sync_version.py` archives the version that left the retention window.
 - **Linked Open Data:** Ensure all metadata is exposed or capable of being exposed as RDF/JSON-LD.
 - **Updated .env.example:** Updated `.env.example` to include the new required system variables (Auth keys, Admin details, and `NEXT_PUBLIC_FRONTEND_URL`).
 - **Do Not Hallucinate Metadata:** If an external service (e.g., ISBN lookup) fails, fail gracefully. Do not generate fake book covers or ISBNs.
