@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "973b8856-dff5-43b8-b414-372239460780",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/08-frbr-visual-relation-graph.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/08-frbr-visual-relation-graph.html",
+  "specification": {
+    "sha256": "b096b8a9d9e3a2c91bd1a6b8e99122c6b126802be2115fd667ddddb459e0f62c",
+    "bytes": 2196
+  },
+  "artifact": {
+    "sha256": "9d2c4bd2f032e09c628c2875d779d28f70832f854c6960b339d2238da56a6704",
+    "bytes": 937425
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "c2e8e0d6-ea15-4b16-b921-2b7d53f3f37e",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/14-federation-follow-sequence.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/14-federation-follow-sequence.html",
+  "specification": {
+    "sha256": "43112981707886ea3bd5cc96595b31cd8a32579c6bc9b64a54d6322c308b58b1",
+    "bytes": 2224
+  },
+  "artifact": {
+    "sha256": "895e61b4d076f9c7c909d52276af135fb4e5cb8bd0f617016d0bcaa4ba437e1c",
+    "bytes": 931048
+  }
+}

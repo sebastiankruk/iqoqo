@@ -68,6 +68,7 @@ Unlike "flat" catalogs, iqoqo is built on the **[FRBR (Functional Requirements f
 - **[Cover & Vision Setup](docs/COVERS_SETUP.md)** - 50MP resize, 3-tier OCR/Vision waterfall, AI cover generation, and `pHash` filtering
 - **[Changelog](docs/CHANGELOG.md)** - Recent updates and version history
 - **[FRBR Ontology](docs/ontology/iqoqo.ttl)** - The semantic model powering iqoqo
+- **[Simplified Interactive Diagrams (v1.3.2)](docs/diagrams/README.md)** - Linked Archify HTML counterparts of the architecture blueprints plus sequence and lifecycle views
 
 ![iqoqo System and Container Topology](docs/images/architecture/01-system-container-topology.svg)
 

@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Barcode Ingestion (Simple)",
+    "output": "docs/diagrams/04-barcode-serial-ingestion.html",
+    "quality_profile": "standard"
+  },
+  "stages": [
+    {
+      "label": "Scan"
+    },
+    {
+      "label": "Route"
+    },
+    {
+      "label": "Lookup"
+    },
+    {
+      "label": "Enrich"
+    },
+    {
+      "label": "Gate"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "scan",
+      "type": "frontend",
+      "label": "Scanner",
+      "sublabel": "/scan, single or batch",
+      "stage": 0,
+      "row": 1
+    },
+    {
+      "id": "router",
+      "type": "backend",
+      "label": "Prefix Router",
+      "sublabel": "978 ISBN, 977 ISSN, EAN",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "lookup",
+      "type": "backend",
+      "label": "Lookup API",
+      "sublabel": "GET /api/lookup",
+      "stage": 2,
+      "row": 1
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Valkey Cache",
+      "sublabel": "checked first",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "providers",
+      "type": "external",
+      "label": "Providers",
+      "sublabel": "books, music, movies, LEGO",
+      "stage": 3,
+      "row": 1
+    },
+    {
+      "id": "lake",
+      "type": "database",
+      "label": "Metadata Lake",
+      "sublabel": "raw_metadata_snapshots",
+      "stage": 3,
+      "row": 2
+    },
+    {
+      "id": "gate",
+      "type": "security",
+      "label": "Owned-Copy Gate",
+      "sublabel": "HTTP 409 if duplicate",
+      "stage": 4,
+      "row": 1
+    },
+    {
+      "id": "item",
+      "type": "database",
+      "label": "New Item",
+      "sublabel": "POST /api/items",
+      "stage": 4,
+      "row": 2
+    }
+  ],
+  "flows": [
+    {
+      "from": "scan",
+      "to": "router",
+      "label": "barcode",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 83
+    },
+    {
+      "from": "router",
+      "to": "lookup",
+      "label": "identifier",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 83
+    },
+    {
+      "from": "lookup",
+      "to": "cache",
+      "label": "check",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDy": 83
+    },
+    {
+      "from": "lookup",
+      "to": "providers",
+      "label": "miss",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 83
+    },
+    {
+      "from": "providers",
+      "to": "lake",
+      "label": "raw JSON",
+      "variant": "default",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 139
+    },
+    {
+      "from": "providers",
+      "to": "gate",
+      "label": "match",
+      "variant": "emphasis",
+      "route": "straight",
+      "labelDy": 83
+    },
+    {
+      "from": "gate",
+      "to": "item",
+      "label": "confirmed",
+      "variant": "default",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 139
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Capture",
+      "items": [
+        "Single or batch scan modes",
+        "Prefix picks ISBN, ISSN or EAN path"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Lookup",
+      "items": [
+        "Cache first, then providers",
+        "Raw payload kept in metadata lake"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Duplicate Gate",
+      "items": [
+        "Already-owned copy returns HTTP 409",
+        "User confirms before a new Item"
+      ]
+    }
+  ]
+}

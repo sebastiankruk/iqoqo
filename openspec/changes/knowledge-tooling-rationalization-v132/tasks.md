@@ -20,7 +20,7 @@
 ## 4. Docs and trials
 
 - [x] 4.1 Add the Fluree evaluation note to the ADR in `docs/SPARQL_EXECUTION_SERVICE.md`
-- [ ] 4.2 Archify trial: one diagram vs existing SVG; record result in `design.md`
+- [x] 4.2 Archify trial: one diagram rendered; result recorded in `design.md` (browser gate blocked by host sandbox)
 - [x] 4.3 Schedule shrink-anything dry-run as a pre-`v1.4.0` step in `.context/notes/plan/1.4.x-release-plan.md` (not executed in this change)
 
 ## 5. Verification

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "262feb08-3965-4942-8ff0-1ed106750125",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/01-system-container-topology.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/01-system-container-topology.html",
+  "specification": {
+    "sha256": "438d45bfad1c06a08cbc599119521da3a0b2e0a9bca394e9e417433301a54e34",
+    "bytes": 3007
+  },
+  "artifact": {
+    "sha256": "4e501343a42f092499e336fece8cb3869f1432d38771f89c4698fb99d54f78a6",
+    "bytes": 946045
+  }
+}

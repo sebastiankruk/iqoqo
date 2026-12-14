@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1e7786b5-8fa3-4359-b472-e07e4b2e491d",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/05-vision-ocr-cover-pipeline.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/05-vision-ocr-cover-pipeline.html",
+  "specification": {
+    "sha256": "ded3ce93c4b07c56d6f65c493e5a5793e45a4d2367c578cefe899ae3298f3fab",
+    "bytes": 3206
+  },
+  "artifact": {
+    "sha256": "1ca03f9c9235b9581178ddf8fd356f75159154f213a3f19efc3baf8142d2d338",
+    "bytes": 932746
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "af2754ee-6eb6-4904-99b1-c94055c10805",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/11-otel-openobserve-8-layer.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/11-otel-openobserve-8-layer.html",
+  "specification": {
+    "sha256": "6929a17f3653b84e2aee84ee1e8d5e4d05874c48d79de83a82754c59edf1664b",
+    "bytes": 3243
+  },
+  "artifact": {
+    "sha256": "35c43ba0838f96676c4f8ee9603a2e35c593717a23a4fb2a56ef824d714db531",
+    "bytes": 935018
+  }
+}

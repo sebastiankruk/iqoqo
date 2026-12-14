@@ -1,0 +1,132 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "iqoqo - Release Lifecycle",
+    "output": "docs/diagrams/15-release-lifecycle.html",
+    "quality_profile": "standard"
+  },
+  "mainPath": [
+    "branch",
+    "review",
+    "pr",
+    "ci",
+    "tagged",
+    "deployed"
+  ],
+  "states": [
+    {
+      "id": "branch",
+      "type": "start",
+      "label": "Release Branch",
+      "sublabel": "release/X.",
+      "tag": "start",
+      "step": "01"
+    },
+    {
+      "id": "review",
+      "type": "active",
+      "label": "Prep + Review",
+      "sublabel": "versions,",
+      "tag": "local",
+      "step": "02"
+    },
+    {
+      "id": "pr",
+      "type": "waiting",
+      "label": "Pull Request",
+      "sublabel": "release/X.",
+      "tag": "approval",
+      "step": "03"
+    },
+    {
+      "id": "ci",
+      "type": "active",
+      "label": "GitHub Actions",
+      "sublabel": "build imag",
+      "tag": "on merge",
+      "step": "04"
+    },
+    {
+      "id": "tagged",
+      "type": "decision",
+      "label": "Tag + Release",
+      "sublabel": "vX.Y.Z Git",
+      "tag": "gate",
+      "step": "05"
+    },
+    {
+      "id": "deployed",
+      "type": "success",
+      "label": "Prebuilt Deploy",
+      "sublabel": "compose pr",
+      "tag": "success",
+      "step": "06"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "branch-review",
+      "from": "branch",
+      "to": "review",
+      "label": "commi"
+    },
+    {
+      "id": "review-pr",
+      "from": "review",
+      "to": "pr",
+      "label": "open"
+    },
+    {
+      "id": "pr-ci",
+      "from": "pr",
+      "to": "ci",
+      "label": "merge"
+    },
+    {
+      "id": "ci-tagged",
+      "from": "ci",
+      "to": "tagged",
+      "label": "image"
+    },
+    {
+      "id": "tagged-deployed",
+      "from": "tagged",
+      "to": "deployed",
+      "label": "deplo"
+    },
+    {
+      "id": "pr-review",
+      "from": "pr",
+      "to": "review",
+      "label": "chang",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Before Merge",
+      "items": [
+        "Branch from main, bump versions, update CHANGELOG",
+        "Multi-persona review plus make lint"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "On Merge",
+      "items": [
+        "Version read from pyproject.toml",
+        "Backend, frontend, nginx images to GHCR"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Output",
+      "items": [
+        "Git tag vX.Y.Z",
+        "Formal GitHub Release with notes"
+      ]
+    }
+  ]
+}

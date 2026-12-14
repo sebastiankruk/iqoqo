@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - PostgreSQL Multi-Schema",
+    "output": "docs/diagrams/03-postgresql-multi-schema.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "catalog", "type": "database", "label": "catalog", "sublabel": "works, expressions, manifestations", "pos": [60, 60], "size": [170, 60] },
+    { "id": "inventory", "type": "database", "label": "inventory", "sublabel": "items, loans, wishlist intents", "pos": [330, 60], "size": [170, 60] },
+    { "id": "auth", "type": "database", "label": "auth", "sublabel": "users, roles, tokens", "pos": [600, 60], "size": [170, 60] },
+    { "id": "social", "type": "database", "label": "social", "sublabel": "feedback, notifications", "pos": [60, 200], "size": [170, 60] },
+    { "id": "federation", "type": "database", "label": "federation", "sublabel": "actors, followers, consents", "pos": [330, 200], "size": [170, 60] },
+    { "id": "config", "type": "database", "label": "config", "sublabel": "instance_settings", "pos": [600, 200], "size": [170, 60] },
+    { "id": "public", "type": "database", "label": "public", "sublabel": "alembic_version", "pos": [330, 340], "size": [170, 60] }
+  ],
+  "boundaries": [
+    { "kind": "security-group", "label": "PostgreSQL 18", "wraps": ["catalog", "inventory", "auth", "social", "federation", "config", "public"] }
+  ],
+  "connections": [
+    { "id": "inv-cat", "from": "inventory", "to": "catalog", "label": "manifestation_id", "variant": "emphasis" },
+    { "id": "inv-auth", "from": "inventory", "to": "auth", "label": "user_id" },
+    { "id": "soc-auth", "from": "social", "to": "auth", "label": "user_id", "variant": "dashed" },
+    { "id": "fed-auth", "from": "federation", "to": "auth", "label": "consent", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Catalog", "items": ["FRBR Work, Expression, Manifestation", "JSONB metadata snapshots"] },
+    { "dot": "emerald", "title": "Tenant data", "items": ["inventory holds physical Items", "auth, social and federation per user"] },
+    { "dot": "rose", "title": "Safety", "items": ["Fernet-encrypted credentials in config", "Linear Alembic migration history"] }
+  ]
+}

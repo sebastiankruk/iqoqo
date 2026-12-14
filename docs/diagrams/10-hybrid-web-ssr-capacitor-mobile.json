@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Web SSR + Capacitor Mobile",
+    "output": "docs/diagrams/10-hybrid-web-ssr-capacitor-mobile.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "Browser",
+      "sublabel": "desktop / tablet",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "phone",
+      "type": "external",
+      "label": "iOS / Android",
+      "sublabel": "native app",
+      "pos": [
+        40,
+        340
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "shared",
+      "type": "frontend",
+      "label": "Shared frontend",
+      "sublabel": "Next.js 16 + React 19",
+      "pos": [
+        250,
+        210
+      ],
+      "size": [
+        150,
+        60
+      ]
+    },
+    {
+      "id": "ssr",
+      "type": "backend",
+      "label": "Web SSR",
+      "sublabel": "Docker :3000",
+      "pos": [
+        470,
+        80
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "bff",
+      "type": "security",
+      "label": "BFF auth-exchange",
+      "sublabel": "HttpOnly cookie",
+      "pos": [
+        470,
+        190
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "cap",
+      "type": "frontend",
+      "label": "Capacitor 7 shell",
+      "sublabel": "static export",
+      "pos": [
+        470,
+        340
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "registry",
+      "type": "database",
+      "label": "Server registry",
+      "sublabel": "ServerProfile[]",
+      "pos": [
+        690,
+        340
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "secure",
+      "type": "security",
+      "label": "Secure storage",
+      "sublabel": "Keychain / EncryptedPrefs",
+      "pos": [
+        690,
+        450
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "offline",
+      "type": "database",
+      "label": "Offline cache",
+      "sublabel": "scan queue per server",
+      "pos": [
+        470,
+        450
+      ],
+      "size": [
+        140,
+        60
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Flask API",
+      "sublabel": "/api/*",
+      "pos": [
+        690,
+        130
+      ],
+      "size": [
+        140,
+        60
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "browser-ssr",
+      "from": "browser",
+      "to": "ssr",
+      "label": "pages",
+      "variant": "emphasis",
+      "labelDy": 28
+    },
+    {
+      "id": "shared-ssr",
+      "from": "shared",
+      "to": "ssr",
+      "label": "Target A",
+      "labelDy": 28
+    },
+    {
+      "id": "shared-cap",
+      "from": "shared",
+      "to": "cap",
+      "label": "Target B",
+      "labelDy": 28
+    },
+    {
+      "id": "phone-cap",
+      "from": "phone",
+      "to": "cap",
+      "label": "runs",
+      "variant": "emphasis",
+      "labelDy": 28
+    },
+    {
+      "id": "ssr-bff",
+      "from": "ssr",
+      "to": "bff"
+    },
+    {
+      "id": "ssr-api",
+      "from": "ssr",
+      "to": "api",
+      "label": "relative /api",
+      "labelDy": 28
+    },
+    {
+      "id": "cap-api",
+      "from": "cap",
+      "to": "api",
+      "label": "baseUrl + Bearer",
+      "variant": "emphasis",
+      "labelDy": 28
+    },
+    {
+      "id": "cap-registry",
+      "from": "cap",
+      "to": "registry"
+    },
+    {
+      "id": "registry-secure",
+      "from": "registry",
+      "to": "secure",
+      "label": "token per server",
+      "labelDy": 28
+    },
+    {
+      "id": "cap-offline",
+      "from": "cap",
+      "to": "offline",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "One codebase",
+      "items": [
+        "Shared Next.js frontend",
+        "CAPACITOR_BUILD picks Docker SSR or static export"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Web target",
+      "items": [
+        "SSR for SEO and JSON-LD",
+        "BFF swaps tokens for HttpOnly cookies"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Mobile target",
+      "items": [
+        "Multi-server registry, per-server tokens",
+        "Offline cache and scan queue isolated per server"
+      ]
+    }
+  ]
+}

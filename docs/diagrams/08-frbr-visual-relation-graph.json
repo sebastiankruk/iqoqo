@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - FRBR Visual Relation Graph",
+    "output": "docs/diagrams/08-frbr-visual-relation-graph.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "user", "type": "external", "label": "User", "sublabel": "anchor entity page", "pos": [40, 200], "size": [140, 60] },
+    { "id": "ui", "type": "backend", "label": "FRBRRelationGraph", "sublabel": "radial canvas + inspector", "pos": [250, 200], "size": [160, 60] },
+    { "id": "api", "type": "backend", "label": "Graph API", "sublabel": "validates hops 1..6", "pos": [480, 200], "size": [140, 60] },
+    { "id": "prune", "type": "backend", "label": "Visibility Pruning", "sublabel": "C173 consent", "pos": [690, 200], "size": [150, 60] },
+    { "id": "bfs", "type": "backend", "label": "Bounded BFS", "sublabel": "build_neighborhood()", "pos": [690, 320], "size": [150, 60] },
+    { "id": "lod", "type": "backend", "label": "LOD Dedupe", "sublabel": "lod:digest nodes (C164)", "pos": [480, 320], "size": [150, 60] },
+    { "id": "pg", "type": "database", "label": "PostgreSQL", "sublabel": "catalog + inventory", "pos": [690, 80], "size": [150, 60] }
+  ],
+  "connections": [
+    { "id": "user-ui", "from": "user", "to": "ui", "label": "open" },
+    { "id": "ui-api", "from": "ui", "to": "api", "label": "request", "variant": "emphasis" },
+    { "id": "api-prune", "from": "api", "to": "prune" },
+    { "id": "prune-pg", "from": "prune", "to": "pg", "label": "read" },
+    { "id": "prune-bfs", "from": "prune", "to": "bfs" },
+    { "id": "bfs-lod", "from": "bfs", "to": "lod" },
+    { "id": "lod-api", "from": "lod", "to": "api", "label": "nodes[], edges[], meta", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Traversal", "items": ["1 to 6 hops from the anchor", "Fan-out throttled at deep hops"] },
+    { "dot": "emerald", "title": "Edges", "items": ["7 categories: frbr, series, parts, derivatives, contributors, maps, lod", "same_as and see_also styled apart"] },
+    { "dot": "rose", "title": "Privacy", "items": ["Items shown by ownership, friendship or consent", "Hidden anchor returns 404"] }
+  ]
+}

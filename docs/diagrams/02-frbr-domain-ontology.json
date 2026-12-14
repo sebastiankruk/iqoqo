@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - FRBR Domain Ontology",
+    "output": "docs/diagrams/02-frbr-domain-ontology.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "work", "type": "backend", "label": "Work (F1)", "sublabel": "catalog.works", "pos": [40, 160], "size": [150, 60] },
+    { "id": "expr", "type": "backend", "label": "Expression (F2)", "sublabel": "catalog.expressions", "pos": [260, 160], "size": [150, 60] },
+    { "id": "manif", "type": "backend", "label": "Manifestation (F3)", "sublabel": "catalog.manifestations", "pos": [480, 160], "size": [160, 60] },
+    { "id": "item", "type": "database", "label": "Item (F5)", "sublabel": "inventory.items", "pos": [710, 160], "size": [150, 60] },
+    { "id": "serial", "type": "external", "label": "Serial Work (F18)", "sublabel": "issues under ISSN", "pos": [40, 300], "size": [150, 60] },
+    { "id": "container", "type": "external", "label": "Container Work (F16)", "sublabel": "LEGO, board games", "pos": [260, 300], "size": [150, 60] },
+    { "id": "relation", "type": "external", "label": "WorkRelation", "sublabel": "adaptation, sequel", "pos": [40, 20], "size": [150, 60] },
+    { "id": "intent", "type": "external", "label": "UserWorkIntent", "sublabel": "wishlist", "pos": [480, 300], "size": [160, 60] }
+  ],
+  "connections": [
+    { "id": "w-e", "from": "work", "to": "expr", "label": "realised in", "variant": "emphasis" },
+    { "id": "e-m", "from": "expr", "to": "manif", "label": "embodied in", "variant": "emphasis" },
+    { "id": "m-i", "from": "manif", "to": "item", "label": "exemplar", "variant": "emphasis" },
+    { "id": "s-w", "from": "serial", "to": "work", "variant": "dashed" },
+    { "id": "c-w", "from": "container", "to": "work", "variant": "dashed" },
+    { "id": "r-w", "from": "relation", "to": "work", "variant": "dashed" },
+    { "id": "i-m", "from": "intent", "to": "manif", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Backbone", "items": ["Work, Expression, Manifestation, Item", "Each tier has its own table"] },
+    { "dot": "emerald", "title": "Extensions", "items": ["Serial and Container works", "Work relations and wishlist intents"] },
+    { "dot": "rose", "title": "Ownership", "items": ["Item is the tenant-owned copy", "Language lives on Expression, carrier on Manifestation"] }
+  ]
+}

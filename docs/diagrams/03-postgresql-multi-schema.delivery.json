@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1e86d2bf-513d-43ba-859c-f0cf2e312b9b",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/03-postgresql-multi-schema.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/03-postgresql-multi-schema.html",
+  "specification": {
+    "sha256": "c7124f7114a3d340c594733d4c9169914647b118bce8adf000df6df80502bc97",
+    "bytes": 2238
+  },
+  "artifact": {
+    "sha256": "d370fdd875f06772b960cc041d3a1cfa1e7e37154a87ccd2d58f8f874f95b7c9",
+    "bytes": 936259
+  }
+}

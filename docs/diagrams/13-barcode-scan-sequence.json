@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "iqoqo - Barcode Scan to Item",
+    "output": "docs/diagrams/13-barcode-scan-sequence.html",
+    "quality_profile": "standard"
+  },
+  "participants": [
+    { "id": "user", "type": "external", "label": "User", "sublabel": "camera scan" },
+    { "id": "ui", "type": "frontend", "label": "Frontend", "sublabel": "ZXing scanner" },
+    { "id": "api", "type": "backend", "label": "Flask API", "sublabel": "ingestion" },
+    { "id": "strat", "type": "backend", "label": "Strategies", "sublabel": "app/strategies" },
+    { "id": "prov", "type": "external", "label": "Providers", "sublabel": "OpenLibrary, Google Books..." },
+    { "id": "db", "type": "database", "label": "PostgreSQL", "sublabel": "FRBR tables" }
+  ],
+  "messages": [
+    { "id": "scan", "from": "user", "to": "ui", "y": 160, "label": "scan barcode", "variant": "default" },
+    { "id": "submit", "from": "ui", "to": "api", "y": 190, "label": "submit ISBN / barcode", "variant": "emphasis" },
+    { "id": "resolve", "from": "api", "to": "strat", "y": 220, "label": "resolve metadata", "variant": "default" },
+    { "id": "lookup", "from": "strat", "to": "prov", "y": 250, "label": "provider lookup", "variant": "dashed" },
+    { "id": "meta", "from": "prov", "to": "strat", "y": 280, "label": "metadata", "variant": "return" },
+    { "id": "meta2", "from": "strat", "to": "api", "y": 310, "label": "normalized metadata", "variant": "return" },
+    { "id": "dup", "from": "api", "to": "db", "y": 340, "label": "Manifestation by isbn13?", "variant": "emphasis" },
+    { "id": "dupres", "from": "db", "to": "api", "y": 370, "label": "found / not found", "variant": "return" },
+    { "id": "create", "from": "api", "to": "db", "y": 400, "label": "create Work..Manifestation, Item", "variant": "default" },
+    { "id": "done", "from": "api", "to": "ui", "y": 430, "label": "Item created", "variant": "return" }
+  ],
+  "activations": [
+    { "participant": "ui", "from": 185, "to": 435, "type": "frontend" },
+    { "participant": "api", "from": 185, "to": 435, "type": "backend" },
+    { "participant": "strat", "from": 215, "to": 315, "type": "backend" },
+    { "participant": "prov", "from": 245, "to": 285, "type": "external" },
+    { "participant": "db", "from": 335, "to": 405, "type": "database" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Lookup", "items": ["Strategy registry routes barcodes and ISBNs", "Providers: OpenLibrary, Google Books, others"] },
+    { "dot": "emerald", "title": "Dedup", "items": ["Existing Manifestation found by ISBN is reused", "Work reused by title, else created"] },
+    { "dot": "rose", "title": "FRBR", "items": ["Work, Expression, Manifestation, Item", "Item is the user's own copy"] }
+  ]
+}

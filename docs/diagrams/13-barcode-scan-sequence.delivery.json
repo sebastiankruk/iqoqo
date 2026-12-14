@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "4b23af7a-7488-4b1e-9115-115c82a4597b",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/13-barcode-scan-sequence.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/13-barcode-scan-sequence.html",
+  "specification": {
+    "sha256": "fc325cf56df0cc1885e707d3350f096d9f78cac18e5077f1c8515af6d123c3eb",
+    "bytes": 2775
+  },
+  "artifact": {
+    "sha256": "001e0c5d762a7b0a919854c04ace695bb5cdbbc7d5b6b3a9a718f91ae02df51e",
+    "bytes": 935196
+  }
+}

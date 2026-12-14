@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "62cb69b2-8719-4602-b09c-fecb92077b90",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/04-barcode-serial-ingestion.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/04-barcode-serial-ingestion.html",
+  "specification": {
+    "sha256": "da9f40fa48271252ca62bba8140840e7395a06298be5989737ae46a09669a68d",
+    "bytes": 3508
+  },
+  "artifact": {
+    "sha256": "7c63064349249a30804e83d69a33d534cc97ce83a822860838d6383f7f9518ee",
+    "bytes": 934563
+  }
+}

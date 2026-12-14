@@ -110,3 +110,4 @@ graphify-out
 # iqoqo-mempalace runtime state (config files ARE committed)
 .iqoqo-mempalace/
 .tmp/
+.archify/

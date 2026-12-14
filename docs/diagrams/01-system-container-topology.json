@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Container Topology",
+    "output": "docs/diagrams/01-system-container-topology.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "browser", "type": "external", "label": "Browser / Mobile", "sublabel": "SPA + Capacitor 7", "pos": [40, 200], "size": [140, 60] },
+    { "id": "ap", "type": "external", "label": "ActivityPub / Crawlers", "sublabel": "S2S + RDF feeds", "pos": [40, 320], "size": [140, 60] },
+    { "id": "cli", "type": "external", "label": "iqoqo-cli", "sublabel": "operator, Docker Compose", "pos": [40, 80], "size": [140, 60] },
+    { "id": "cf", "type": "cloud", "label": "Cloudflare", "sublabel": "WAF + CDN", "pos": [250, 260], "size": [130, 60] },
+    { "id": "nginx", "type": "cloud", "label": "nginx", "sublabel": ":8000 -> :80", "pos": [450, 260], "size": [130, 60] },
+    { "id": "frontend", "type": "backend", "label": "frontend", "sublabel": "Next.js 16 SSR :3000", "pos": [660, 160], "size": [140, 60] },
+    { "id": "web", "type": "backend", "label": "web", "sublabel": "Flask + Gunicorn :5000", "pos": [660, 280], "size": [140, 60] },
+    { "id": "worker", "type": "backend", "label": "worker", "sublabel": "Celery threads", "pos": [660, 400], "size": [140, 60] },
+    { "id": "sparql", "type": "backend", "label": "sparql-runner", "sublabel": "internal :5050", "pos": [880, 400], "size": [140, 60] },
+    { "id": "valkey", "type": "database", "label": "Valkey", "sublabel": "shared cache + broker", "pos": [880, 160], "size": [140, 60] },
+    { "id": "pg", "type": "database", "label": "PostgreSQL", "sublabel": "multi-schema FRBR", "pos": [880, 280], "size": [140, 60] }
+  ],
+  "boundaries": [
+    { "kind": "security-group", "label": "Docker bridge iqoqo_default", "wraps": ["nginx", "frontend", "web", "worker", "sparql", "valkey", "pg"] }
+  ],
+  "connections": [
+    { "id": "browser-cf", "from": "browser", "to": "cf", "label": "HTTPS", "variant": "emphasis" },
+    { "id": "ap-cf", "from": "ap", "to": "cf", "label": "HTTP Sigs" },
+    { "id": "cf-nginx", "from": "cf", "to": "nginx" },
+    { "id": "nginx-frontend", "from": "nginx", "to": "frontend", "label": "UI" },
+    { "id": "nginx-web", "from": "nginx", "to": "web", "label": "/api" },
+    { "id": "web-pg", "from": "web", "to": "pg", "label": "SQL" },
+    { "id": "web-valkey", "from": "web", "to": "valkey", "label": "cache", "variant": "dashed" },
+    { "id": "web-worker", "from": "web", "to": "worker", "label": "enqueue", "variant": "dashed" },
+    { "id": "worker-sparql", "from": "worker", "to": "sparql", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Edge", "items": ["Cloudflare WAF + CDN", "nginx routes UI, API and feeds"] },
+    { "dot": "emerald", "title": "Core", "items": ["Next.js SSR and Flask API", "Celery worker, shared Valkey"] },
+    { "dot": "rose", "title": "Trust", "items": ["sparql-runner internal only", "No external /metrics"] }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "0a69fb18-b4d6-4142-83ff-6d940d49acae",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/06-privacy-bulk-share-matrix.json",
+  "output": "/home/sebastiankruk/Development/iqoqo/docs/diagrams/06-privacy-bulk-share-matrix.html",
+  "specification": {
+    "sha256": "46a30d20acc9977fa04fa7df24f24bd129d9bd7b9e6b378dca91f2d03b28aad1",
+    "bytes": 2564
+  },
+  "artifact": {
+    "sha256": "daf366e72c34516782858ad9f755db957f67444d61f8c21426fec25a24872cc0",
+    "bytes": 942068
+  }
+}

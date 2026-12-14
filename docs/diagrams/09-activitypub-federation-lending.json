@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - ActivityPub Federation & Lending",
+    "output": "docs/diagrams/09-activitypub-federation-lending.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "disc", "type": "backend", "label": "Discovery", "sublabel": "WebFinger, NodeInfo, actors", "pos": [40, 80], "size": [160, 60] },
+    { "id": "keys", "type": "backend", "label": "RSA-2048 Keys", "sublabel": "Fernet encrypted", "pos": [40, 200], "size": [160, 60] },
+    { "id": "out", "type": "backend", "label": "Outbound Dispatch", "sublabel": "Celery federation queue", "pos": [40, 320], "size": [160, 60] },
+    { "id": "queue", "type": "database", "label": "Valkey", "sublabel": "federation queue", "pos": [40, 440], "size": [160, 60] },
+    { "id": "inbox", "type": "backend", "label": "Inbox Gate", "sublabel": "POST /api/federation/inbox", "pos": [380, 200], "size": [170, 60] },
+    { "id": "trust", "type": "backend", "label": "Trust Matrix", "sublabel": "trusted / untrusted / blocked", "pos": [380, 320], "size": [170, 60] },
+    { "id": "pg", "type": "database", "label": "PostgreSQL", "sublabel": "federation schema", "pos": [620, 320], "size": [150, 60] },
+    { "id": "lend", "type": "backend", "label": "Lending Review", "sublabel": "/admin/lending", "pos": [620, 200], "size": [150, 60] },
+    { "id": "ledger", "type": "database", "label": "Custody Ledger", "sublabel": "ItemCustodyEvent, CIDOC CRM", "pos": [620, 80], "size": [150, 60] }
+  ],
+  "boundaries": [
+    { "kind": "security-group", "label": "Node Alpha (origin)", "wraps": ["disc", "keys", "out", "queue"] },
+    { "kind": "security-group", "label": "Node Beta (custodian)", "wraps": ["inbox", "trust", "pg", "lend", "ledger"] }
+  ],
+  "connections": [
+    { "id": "out-queue", "from": "out", "to": "queue", "variant": "dashed" },
+    { "id": "keys-out", "from": "keys", "to": "out", "label": "sign" },
+    { "id": "out-inbox", "from": "out", "to": "inbox", "label": "signed POST", "variant": "emphasis" },
+    { "id": "disc-inbox", "from": "disc", "to": "inbox", "label": "discover", "variant": "dashed" },
+    { "id": "inbox-trust", "from": "inbox", "to": "trust" },
+    { "id": "trust-pg", "from": "trust", "to": "pg" },
+    { "id": "inbox-lend", "from": "inbox", "to": "lend", "label": "Offer" },
+    { "id": "lend-ledger", "from": "lend", "to": "ledger", "label": "Accept" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Signed S2S", "items": ["ActivityStreams 2.0, server-to-server only", "HTTP Signatures with SHA-256 digest"] },
+    { "dot": "emerald", "title": "Lending Flow", "items": ["Offer, custodian review, signed Accept, Return", "Append-only custody ledger"] },
+    { "dot": "rose", "title": "Trust Gate", "items": ["Signature, 300 s skew and actor checks", "blocked peers dropped at the gate"] }
+  ]
+}

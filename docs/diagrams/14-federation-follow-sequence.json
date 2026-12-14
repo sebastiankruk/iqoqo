@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "iqoqo - Federation Follow (S2S)",
+    "output": "docs/diagrams/14-federation-follow-sequence.html",
+    "quality_profile": "standard"
+  },
+  "participants": [
+    { "id": "alpha", "type": "backend", "label": "Node Alpha", "sublabel": "sending instance" },
+    { "id": "beta", "type": "backend", "label": "Node Beta", "sublabel": "receiving instance" },
+    { "id": "sig", "type": "security", "label": "Signature Gate", "sublabel": "HTTP Signatures" },
+    { "id": "user", "type": "external", "label": "Local User", "sublabel": "profile consent" }
+  ],
+  "messages": [
+    { "id": "wf", "from": "alpha", "to": "beta", "y": 160, "label": "WebFinger acct:user@domain", "variant": "default" },
+    { "id": "wfr", "from": "beta", "to": "alpha", "y": 190, "label": "Actor URI", "variant": "return" },
+    { "id": "follow", "from": "alpha", "to": "beta", "y": 225, "label": "signed Follow", "variant": "emphasis" },
+    { "id": "verify", "from": "beta", "to": "sig", "y": 255, "label": "verify signature", "variant": "security" },
+    { "id": "verified", "from": "sig", "to": "beta", "y": 285, "label": "ok / blocked peer dropped", "variant": "return" },
+    { "id": "auto", "from": "beta", "to": "user", "y": 320, "label": "auto_accept_follows? (trusted peer)", "variant": "dashed" },
+    { "id": "accept", "from": "beta", "to": "alpha", "y": 355, "label": "Accept", "variant": "return" }
+  ],
+  "activations": [
+    { "participant": "alpha", "from": 155, "to": 360, "type": "backend" },
+    { "participant": "beta", "from": 155, "to": 360, "type": "backend" },
+    { "participant": "sig", "from": 250, "to": 290, "type": "security" },
+    { "participant": "user", "from": 315, "to": 325, "type": "external" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Discovery", "items": ["WebFinger resolves user to Actor URI", "Public keys come from Actor dereferencing"] },
+    { "dot": "rose", "title": "Trust", "items": ["draft-cavage-http-signatures-12 verified", "Blocked instances dropped at the gate"] },
+    { "dot": "emerald", "title": "Consent", "items": ["auto_accept_follows applies to trusted peers", "Otherwise manual confirmation"] }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "iqoqo v1.3.2 - Privacy and Sharing (Simple)",
+    "output": "docs/diagrams/06-privacy-bulk-share-matrix.html",
+    "quality_profile": "standard"
+  },
+  "components": [
+    { "id": "owner", "type": "external", "label": "Owner", "sublabel": "sets visibility", "pos": [40, 160], "size": [140, 60] },
+    { "id": "default", "type": "frontend", "label": "Account Default", "sublabel": "/profile", "pos": [260, 60], "size": [140, 60] },
+    { "id": "item", "type": "frontend", "label": "Per-Item Override", "sublabel": "item page", "pos": [260, 160], "size": [140, 60] },
+    { "id": "bulk", "type": "frontend", "label": "Bulk Update", "sublabel": "1..100 items", "pos": [260, 260], "size": [140, 60] },
+    { "id": "state", "type": "database", "label": "Visibility State", "sublabel": "private, friends, public", "pos": [480, 160], "size": [150, 60] },
+    { "id": "consent", "type": "security", "label": "Federation Consent", "sublabel": "opt-out gate", "pos": [480, 280], "size": [150, 60] },
+    { "id": "share", "type": "backend", "label": "Share Link", "sublabel": "visibility_scope token", "pos": [480, 40], "size": [150, 60] },
+    { "id": "viewers", "type": "external", "label": "Viewers", "sublabel": "anon, friend, owner", "pos": [720, 160], "size": [140, 60] }
+  ],
+  "connections": [
+    { "id": "owner-default", "from": "owner", "to": "default" },
+    { "id": "owner-item", "from": "owner", "to": "item" },
+    { "id": "owner-bulk", "from": "owner", "to": "bulk" },
+    { "id": "default-state", "from": "default", "to": "state", "label": "inherit" },
+    { "id": "item-state", "from": "item", "to": "state", "label": "PUT" },
+    { "id": "bulk-state", "from": "bulk", "to": "state", "label": "PATCH", "variant": "emphasis" },
+    { "id": "state-consent", "from": "state", "to": "consent", "variant": "dashed" },
+    { "id": "share-viewers", "from": "share", "to": "viewers", "label": "scope", "variant": "dashed" },
+    { "id": "state-viewers", "from": "state", "to": "viewers", "label": "filtered", "variant": "emphasis" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "Three Levels", "items": ["private: owner only", "friends_only: owner and friends", "public: everyone"] },
+    { "dot": "cyan", "title": "Three Controls", "items": ["Account default, per-item, bulk", "Bulk changes 1..100 items at once"] },
+    { "dot": "emerald", "title": "Share Links", "items": ["Scope: public_only, friends_and_public, all", "Friends unlock friends_only on public_only"] }
+  ]
+}

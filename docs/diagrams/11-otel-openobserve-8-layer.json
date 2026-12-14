@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "iqoqo v1.3.2 - OpenTelemetry to OpenObserve",
+    "output": "docs/diagrams/11-otel-openobserve-8-layer.html",
+    "quality_profile": "standard"
+  },
+  "stages": [
+    {
+      "label": "Sources"
+    },
+    {
+      "label": "Collector"
+    },
+    {
+      "label": "Store"
+    },
+    {
+      "label": "Query"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "browser",
+      "type": "external",
+      "label": "Browser RUM",
+      "sublabel": "Web Vitals",
+      "stage": 0,
+      "row": 0,
+      "tag": "L5"
+    },
+    {
+      "id": "nginx",
+      "type": "cloud",
+      "label": "Nginx edge",
+      "sublabel": "ngx_otel_module",
+      "stage": 0,
+      "row": 1,
+      "tag": "L6"
+    },
+    {
+      "id": "apps",
+      "type": "backend",
+      "label": "App services",
+      "sublabel": "Next.js, Flask, Celery, LLM",
+      "stage": 0,
+      "row": 2,
+      "tag": "L1-L4, L7"
+    },
+    {
+      "id": "infra",
+      "type": "database",
+      "label": "Infra",
+      "sublabel": "PostgreSQL, Valkey, Docker",
+      "stage": 0,
+      "row": 3,
+      "tag": "L8"
+    },
+    {
+      "id": "collector",
+      "type": "messagebus",
+      "label": "otel-collector",
+      "sublabel": ":4317 gRPC, :4318 HTTP",
+      "stage": 1,
+      "row": 1,
+      "tag": "gateway"
+    },
+    {
+      "id": "oo",
+      "type": "database",
+      "label": "OpenObserve",
+      "sublabel": "Parquet streams",
+      "stage": 2,
+      "row": 1,
+      "tag": "5080"
+    },
+    {
+      "id": "sql",
+      "type": "external",
+      "label": "ANSI SQL API",
+      "sublabel": "POST /api/default/_search",
+      "stage": 3,
+      "row": 1,
+      "tag": "SREs + agents"
+    }
+  ],
+  "flows": [
+    {
+      "from": "browser",
+      "to": "oo",
+      "label": "/rum/ bypass",
+      "classification": "rate-limited",
+      "variant": "security"
+    },
+    {
+      "from": "nginx",
+      "to": "collector",
+      "label": "OTLP gRPC",
+      "classification": ":4317",
+      "variant": "emphasis"
+    },
+    {
+      "from": "apps",
+      "to": "collector",
+      "label": "OTLP http",
+      "classification": ":4318",
+      "variant": "emphasis"
+    },
+    {
+      "from": "infra",
+      "to": "collector",
+      "label": "scrapes",
+      "classification": "pull receivers",
+      "variant": "dashed"
+    },
+    {
+      "from": "collector",
+      "to": "oo",
+      "label": "batched OTLP",
+      "classification": "redacted",
+      "variant": "emphasis"
+    },
+    {
+      "from": "oo",
+      "to": "sql",
+      "label": "SQL query",
+      "classification": "no PromQL",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Fan-in",
+      "items": [
+        "Apps export OTLP to one collector",
+        "Nginx uses gRPC :4317, others HTTP :4318"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Store",
+      "items": [
+        "OpenObserve keeps traces, metrics and logs as Parquet",
+        "Browser RUM goes direct via Nginx /rum/"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Guardrails",
+      "items": [
+        "Authorization headers redacted",
+        "/metrics blocked with 404; OpenObserve bound to loopback"
+      ]
+    }
+  ]
+}

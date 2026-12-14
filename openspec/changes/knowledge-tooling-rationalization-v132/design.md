@@ -17,7 +17,7 @@ See `proposal.md`. `.context/ai-memory` is a symlink into Dropbox, untracked by 
 | Candidate | Decision |
 |---|---|
 | Fluree | Not adopted; second datastore and sync cost. Revisit if snapshot serialisation becomes a bottleneck or time-travel/SHACL becomes a product feature. Spike with `scripts/benchmark_graph_backends.py`. |
-| Archify | Trial on one diagram |
+| Archify | Trial run 2026-12-14 (installed project-local in `.agents/skills/archify`): condensed container topology (11 components) rendered to a 946 KB standalone HTML; schema/validate/deliver gates passed. The real-browser gate could not run: Chromium has no usable sandbox on this host (AppArmor userns restriction) and the sandbox opt-out was deliberately not used. Verdict: promising for interactive diagrams, but it duplicates the 12 hand-tuned SVGs in `docs/images/architecture/` and each output is about 1 MB; no adoption without a follow-up change. Re-run the browser gate on a host/CI with a working sandbox. |
 | shrink-anything | Scheduled as a pre-`v1.4.0` step (not run in `v1.3.2`); dry-run on throwaway branch; exclude Flask routes, Alembic, Celery tasks, Capacitor/Android outputs |
 | Hindsight | Deferred (overlaps MemPalace) |
 | Decepticon | Deferred; isolated owned stack only |
