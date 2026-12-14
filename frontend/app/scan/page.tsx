@@ -416,7 +416,7 @@ export default function ScanPage() {
       } else if (typeof navigator !== "undefined" && !navigator.onLine) {
         const formatHint = formatToApiParam(activeFormat);
         const stubPolicy: "owned" | "wishlist" | "catalog" =
-          policy === "wishlist" ? "wishlist" : policy === "catalog" || policy === "catalog_only" ? "catalog" : "owned";
+          policy === "wishlist" ? "wishlist" : policy === "catalog" ? "catalog" : "owned";
         await enqueueOfflineBarcodeStub(query, {
           format_hint: formatHint || undefined,
           policy: stubPolicy,
