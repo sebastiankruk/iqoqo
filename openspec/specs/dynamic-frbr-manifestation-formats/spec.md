@@ -1,7 +1,8 @@
 # dynamic-frbr-manifestation-formats Specification
 
 ## Purpose
-TBD
+
+Defines taxonomy-driven grouped Manifestation format selection in the FRBR Editor and automated synchronization tests against `shared/taxonomy.yaml`.
 
 ## Requirements
 

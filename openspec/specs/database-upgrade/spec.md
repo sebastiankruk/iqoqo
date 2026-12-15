@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - Safe PostgreSQL and Redis upgrade process.
+Defines the safe, automated PostgreSQL 16-to-18 logical dump/restore migration and Redis 8 container upgrade process across dev, preview, and prod environments.
 
 ## Requirements
 

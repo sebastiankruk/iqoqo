@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD
+Defines backend pytest coverage requirements for entity audit logging, append-only item custody events, and loan eligibility enforcement.
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD
+Defines Vitest and React Testing Library component test coverage requirements for facet accessibility, URL sync, and frontend UI behaviors.
 
 ## Requirements
 

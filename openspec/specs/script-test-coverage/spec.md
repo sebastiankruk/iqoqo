@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD
+Defines BATS and script test coverage requirements for operational and maintenance scripts, including `scripts/fix_physical_kinds.py`.
 
 ## Requirements
 
