@@ -691,14 +691,6 @@ export interface FrbrSplitPayload {
   new_entity_attrs: Record<string, unknown>;
 }
 
-/** Preview of the impact of a relation management operation. */
-export interface FrbrImpactPreview {
-  entity_type: string;
-  entity_id: number;
-  children_count: number;
-  children: Array<{ id: number; label: string }>;
-}
-
 export type SemanticLinkEntityType = "work" | "expression" | "manifestation" | "contributor";
 
 export type FormalLodAuthority =

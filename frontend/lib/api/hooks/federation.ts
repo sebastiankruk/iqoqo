@@ -20,7 +20,6 @@ import {
   updateInstanceTrust,
   removeFederationInstance,
   getFederationActivities,
-  getFederationKeyFingerprint,
 } from "@/lib/api/federation";
 import { queryKeys } from "./query-keys";
 import type { FederationActivityFilters, TrustLevel } from "@/types/federation";
@@ -84,16 +83,5 @@ export function useFederationActivities(page: number = 1, filters?: FederationAc
     queryKey: queryKeys.federationActivities(page, filters as Record<string, string | undefined>),
     queryFn: () => getFederationActivities(page, filters),
     staleTime: 10000,
-  });
-}
-
-/**
- * Hook to fetch the instance actor public key SHA-256 fingerprint.
- */
-export function useFederationKeyFingerprint() {
-  return useQuery({
-    queryKey: queryKeys.federationKeyFingerprint,
-    queryFn: () => getFederationKeyFingerprint(),
-    staleTime: 60000,
   });
 }

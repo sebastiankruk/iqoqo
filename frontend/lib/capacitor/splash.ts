@@ -30,20 +30,3 @@ export async function hideSplashScreen(): Promise<void> {
     }
   }
 }
-
-/**
- * Shows the native splash screen if running in a native Capacitor shell.
- *
- * @returns {Promise<void>}
- */
-export async function showSplashScreen(): Promise<void> {
-  if (isNativeApp()) {
-    try {
-      await SplashScreen.show({
-        autoHide: false,
-      });
-    } catch {
-      // Ignore in non-supported environments
-    }
-  }
-}

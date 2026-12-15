@@ -700,12 +700,6 @@ def _lookup_bn_primo_outcome(
     )
 
 
-def _lookup_biblioteka_narodowa(isbn: str) -> dict[str, Any] | None:
-    """Fetch metadata from the National Library of Poland API."""
-    outcome = _lookup_biblioteka_narodowa_outcome(isbn)
-    return outcome.metadata if outcome.status == ISBNProviderOutcomeStatus.SUCCESS else None
-
-
 def _merge_metadata_gaps(primary: dict[str, Any], secondary: dict[str, Any], primary_name: str, secondary_name: str) -> dict[str, Any]:
     """Merge missing fields from secondary provider into primary metadata.
 

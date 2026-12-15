@@ -805,23 +805,6 @@ export function useLogReadingSession(itemId: number) {
 /* ── Rest of the hooks ─────────────────────────────────────────────────────── */
 
 /**
- * Custom hook to lookup an ISBN.
- *
- * @param isbn - ISBN string
- * @param enabled - Whether the query is enabled
- * @returns {import('@tanstack/react-query').UseQueryResult<IsbnMeta>} Query result
- */
-export function useIsbnLookup(isbn: string, enabled = false) {
-  return useQuery({
-    queryKey: queryKeys.isbn(isbn),
-    queryFn: () => apiFetch<IsbnMeta>(`/isbn/${isbn}`),
-    enabled: enabled && isbn.length >= 10,
-    retry: false,
-    staleTime: Infinity,
-  });
-}
-
-/**
  * Custom hook to add a new item.
  *
  * @returns {import('@tanstack/react-query').UseMutationResult<{ item_id: number; manifestation_id: number }, Error, { isbn?: string; manifestation_id?: number; metadata?: IsbnMeta }>} Mutation result
@@ -962,19 +945,6 @@ export function useDeleteItem() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.stats() });
       qc.invalidateQueries({ queryKey: ["items"] });
-    },
-  });
-}
-
-/**
- * Custom hook to search for an ISBN.
- *
- * @returns {import('@tanstack/react-query').UseMutationResult<IsbnMeta, Error, string>} Mutation result
- */
-export function useIsbnSearch() {
-  return useMutation({
-    mutationFn: async (isbn: string) => {
-      return apiFetch<IsbnMeta>(`/isbn/${isbn}`);
     },
   });
 }

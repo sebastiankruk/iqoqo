@@ -29,7 +29,6 @@ logger = logging.getLogger(__name__)
 SPARQL_PROTOCOL_VERSION = "1.0"
 MAX_QUERY_LENGTH = 10240  # 10 KB
 MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024  # 10 MB
-MAX_RESULT_BYTES = 10 * 1024 * 1024  # 10 MB
 DEFAULT_DEADLINE_SECONDS = 15.0
 MAX_DEADLINE_SECONDS = 30.0
 MAX_SCOPE_EXPIRY_SECONDS = 60.0
@@ -119,11 +118,6 @@ class SPARQLProtocolException(Exception):
 def compute_string_digest(data: str) -> str:
     """Compute hex SHA-256 digest of utf-8 string."""
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
-
-
-def compute_bytes_digest(data: bytes) -> str:
-    """Compute hex SHA-256 digest of bytes payload."""
-    return hashlib.sha256(data).hexdigest()
 
 
 def compute_envelope_signature(

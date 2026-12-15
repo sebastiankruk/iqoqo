@@ -84,18 +84,13 @@ export function sanitizeAllowedHost(hostCandidate: string): string | null {
   }
 }
 
-/** Legacy boolean check delegating to sanitizeAllowedHost. */
-export function isAllowedHost(hostWithPort: string): boolean {
-  return sanitizeAllowedHost(hostWithPort) !== null;
-}
-
 /**
  * Determine the absolute origin the browser should be sent back to.
  *
  * Prefers an explicitly configured frontend URL. Otherwise it reconstructs one
  * from the request, and that is where the trust boundary sits: forwarding
  * headers are attacker-controlled unless the Host is allowlisted first, which
- * `isAllowedHost` does. The allowlist is the security control here, not this
+ * `sanitizeAllowedHost` does. The allowlist is the security control here, not this
  * function.
  *
  * @param request - The incoming exchange request

@@ -232,18 +232,6 @@ class AccountActionToken(db.Model):  # type: ignore[name-defined]
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
-    @property
-    def is_outstanding(self) -> bool:
-        """Whether this token may still be presented.
-
-        Read-side only.  Acceptance still re-checks under a row lock in
-        :mod:`app.core.account_tokens`; a property here exists for the API
-        surfaces that only report state.
-        """
-        if self.consumed_at is not None:
-            return False
-        return _as_utc(self.expires_at) > datetime.now(UTC)
-
     @classmethod
     def purge_expired(cls, now: datetime | None = None) -> int:
         """Delete rows whose expiry has passed and return how many went away.

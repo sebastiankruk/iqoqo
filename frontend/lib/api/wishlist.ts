@@ -93,16 +93,6 @@ export function useWishlist(params?: Record<string, unknown>, enabled = true) {
   });
 }
 
-/** Fetch a single wishlist entry by ID. */
-export function useWishlistItem(id: number | null) {
-  return useQuery({
-    queryKey: wishlistQueryKeys.detail(id!),
-    queryFn: () => fetchWishlistItem(id!),
-    enabled: id !== null && id > 0,
-    staleTime: 5_000,
-  });
-}
-
 /** Create a new wishlist entry. */
 export function useCreateWishlistItem() {
   const queryClient = useQueryClient();

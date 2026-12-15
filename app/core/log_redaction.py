@@ -114,11 +114,6 @@ def register_secret(value: str | None) -> None:
         _secrets.append(value)
 
 
-def clear_registered_secrets() -> None:
-    """Forget every registered secret.  For test isolation."""
-    _secrets.clear()
-
-
 def redact_text(text: str) -> str:
     """Return *text* with every recognised credential replaced.
 

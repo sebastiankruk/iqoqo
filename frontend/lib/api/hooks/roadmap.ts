@@ -100,28 +100,6 @@ export function useCreateRoadmap() {
 }
 
 /**
- * Custom hook to delete a reading roadmap.
- *
- * @returns Mutation result
- */
-export function useDeleteRoadmap() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (roadmapId: number) => {
-      const res = await apiClient.delete(`/v1/roadmaps/${roadmapId}`);
-      return res.data;
-    },
-    onSuccess: (_, roadmapId) => {
-      qc.setQueryData(queryKeys.roadmaps, (old: RoadmapData[] | undefined) => {
-        if (!old) return old;
-        return old.filter(r => r.id !== roadmapId);
-      });
-      void qc.invalidateQueries({ queryKey: queryKeys.roadmaps });
-    },
-  });
-}
-
-/**
  * Custom hook to add an item to a reading roadmap.
  *
  * @returns Mutation result

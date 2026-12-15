@@ -39,9 +39,6 @@ _AUTH: str | None = "auth" if _USE_PG else None
 #: FK prefix — ``"auth."`` in PostgreSQL, ``""`` in SQLite.
 _AUTH_PFX: str = f"{_AUTH}." if _AUTH else ""
 
-#: Valid loan request statuses.
-LOAN_REQUEST_STATUSES: tuple[str, ...] = ("pending", "approved", "rejected")
-
 
 class LoanRequest(db.Model):  # type: ignore[name-defined]
     """

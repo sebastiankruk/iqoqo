@@ -1493,22 +1493,6 @@ class DataManager:
         lod_subq = _subq(exclude_lod=True)
         loc_subq = _subq(exclude_locations=True)
 
-        # ── Helpers: per-facet join paths ──────────────────────────────
-        def _apply_joins(q, *join_pairs):
-            for join_cls, condition in join_pairs:
-                q = q.join(join_cls, condition)
-            return q
-
-        def _outerjoin_items(q):
-            """Outer-join Item so entities without Items are still counted."""
-            if target_entity == "works":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            if target_entity == "expressions":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            if target_entity == "manifestations":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            return q  # items: already Item-native
-
         # ── Join to Expression (needed for category counts) ───────────
         def _join_to_expression(q):
             if target_entity == "works":
