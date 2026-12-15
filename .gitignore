@@ -110,4 +110,9 @@ graphify-out
 # iqoqo-mempalace runtime state (config files ARE committed)
 .iqoqo-mempalace/
 .tmp/
+
+# archify
+skills-lock.json
 .archify/
+.agents/skills/archify-pr
+.agents/skills/archify

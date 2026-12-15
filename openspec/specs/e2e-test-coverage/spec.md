@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD
+Defines Playwright end-to-end test coverage requirements for cross-FRBR filtering, facet URL synchronization, and critical browsing workflows.
 
 ## Requirements
 

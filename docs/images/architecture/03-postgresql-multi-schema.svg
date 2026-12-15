@@ -52,10 +52,10 @@
 
   <!-- Header -->
   <rect x="24" y="20" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="44" y="50" class="title">iqoqo v1.3.2 — PostgreSQL 18 Multi-Schema Physical Database &amp; Merge Integrity</text>
+  <text x="44" y="50" class="title">iqoqo v1.3.3 — PostgreSQL 18 Multi-Schema Physical Database &amp; Merge Integrity</text>
   <text x="44" y="72" class="subtitle">Blueprint 3 of 12 • 7 Isolated PostgreSQL Schemas, JSONB Metadata Lake (C160/C161), &amp; FRBR Entity Merge Foreign-Key Graph</text>
   <rect x="1390" y="34" width="166" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
-  <text x="1473" y="54" text-anchor="middle" class="badge">iqoqo v1.3.2 • PG 18</text>
+  <text x="1473" y="54" text-anchor="middle" class="badge">iqoqo v1.3.3 • PG 18</text>
 
   <!-- Schema 1: catalog (Primary FRBR + Metadata Lake) -->
   <rect x="24" y="108" width="980" height="530" rx="12" fill="#EFF6FF" fill-opacity="0.65" stroke="#3B82F6" stroke-width="1.8"/>

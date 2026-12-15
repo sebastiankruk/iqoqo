@@ -29,8 +29,10 @@ on:
 jobs:
   # ---------------------------------------------------------------------------
   # Android — produces a debug APK for direct ADB / sideload installation
+  # Manual dispatch only (`workflow_dispatch`) to avoid Maven Central 429 flakes
   # ---------------------------------------------------------------------------
   build-android:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_SECRET: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -47,6 +49,7 @@ jobs:
         with:
           java-version: "21"
           distribution: "temurin"
+          cache: "gradle"
 
       - name: Install frontend dependencies
         run: cd frontend && npm ci
