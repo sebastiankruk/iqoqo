@@ -184,6 +184,6 @@ test.describe("Social Discovery Hub, Public Profile Actions & Friend Collection 
     await friendSelect.selectOption("carol_books");
 
     await expect.poll(() => requestedOwnerUsername).toBe("carol_books");
-    await expect(page.getByTestId("collection-grid").getByText("Carol's Dune")).toBeVisible();
+    await expect(page.getByTestId("card-title").filter({ hasText: "Carol's Dune" })).toBeVisible();
   });
 });
