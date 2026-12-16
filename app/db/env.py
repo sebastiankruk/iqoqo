@@ -21,6 +21,12 @@ import os
 from urllib.parse import quote
 
 
+def is_postgresql_url(url: str | None = None) -> bool:
+    """Return True when the given URL (or ambient DATABASE_URL) targets PostgreSQL."""
+    raw = (url if url is not None else os.environ.get("DATABASE_URL", "")).strip().lower()
+    return raw.startswith(("postgresql://", "postgresql+", "postgres://", "postgres+"))
+
+
 def resolve_database_url() -> str | None:
     """Return DATABASE_URL or derive a PostgreSQL URL from POSTGRES_* variables."""
     explicit = os.environ.get("DATABASE_URL", "").strip()

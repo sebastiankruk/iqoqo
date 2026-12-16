@@ -35,8 +35,14 @@ def create_notification(
     payload: dict[str, Any] | None = None,
     actor_uri: str | None = None,
     target_iri: str | None = None,
+    *,
+    commit: bool = False,
 ) -> Notification | None:
-    """Create and persist an in-app notification for a user.
+    """Create an in-app notification for a user inside an isolated savepoint.
+
+    Defaults to ``commit=False`` so callers control the outer transaction boundary:
+    a notification failure rolls back only its SAVEPOINT and never corrupts the
+    enclosing business transaction. Callers without an outer commit pass ``commit=True``.
 
     Args:
         user_id: UUID of recipient user.
@@ -44,9 +50,11 @@ def create_notification(
         payload: Metadata for UI rendering and direct actions.
         actor_uri: ActivityPub actor URI or user IRI that originated the event.
         target_iri: URI of target item, work, or entity.
+        commit: When ``True``, commit the session immediately; otherwise flush
+            inside a savepoint and leave commit to the caller.
 
     Returns:
-        Persisted Notification record, or None on failure.
+        Persisted/flushed Notification record, or None on failure.
     """
     try:
         parsed_user_id = uuid.UUID(str(user_id)) if not isinstance(user_id, uuid.UUID) else user_id
@@ -57,10 +65,14 @@ def create_notification(
             target_iri=str(target_iri) if target_iri else None,
             payload_json=payload or {},
         )
-        db.session.add(notification)
-        db.session.commit()
+        with db.session.begin_nested():
+            db.session.add(notification)
+            db.session.flush()
+        if commit:
+            db.session.commit()
         return notification
     except (SQLAlchemyError, ValueError, TypeError) as exc:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         logger.warning("Failed to persist notification for user %s: %s", user_id, exc)
         return None

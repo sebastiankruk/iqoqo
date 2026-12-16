@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import heapq
 import logging
 import threading
 import time
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache import cache
@@ -43,7 +44,6 @@ from app.db.core import (
     Manifestation,
     OfflineScanStub,
     SemanticLink,
-    UserWorkIntent,
 )
 from app.db.settings import InstanceSettings
 
@@ -56,6 +56,7 @@ MAX_BUDGET_MINUTES = 240
 DEFAULT_COOLDOWN_DAYS = 7
 MAX_OFFLINE_STUB_ATTEMPTS = 5
 _BATCH_SIZE = 50
+MAX_ROUND_ROBIN_CANDIDATES = 1000
 _ITEM_ETL_ERRORS = (
     SQLAlchemyError,
     ValueError,
@@ -326,26 +327,14 @@ def _create_stub_ownership(stub: OfflineScanStub, manifestation: Manifestation) 
 
     if stub.policy == "wishlist":
         if manifestation.expression and manifestation.expression.work_id:
-            existing_intent = (
-                db.session.execute(
-                    select(UserWorkIntent).where(
-                        UserWorkIntent.user_id == stub.user_id,
-                        UserWorkIntent.work_id == manifestation.expression.work_id,
-                    )
-                )
-                .scalars()
-                .first()
+            from app.core.wishlist_service import upsert_wishlist_intent_for_manifestation
+
+            want_status = next((s for s in statuses if s.startswith("want_to_")), statuses[0])
+            upsert_wishlist_intent_for_manifestation(
+                user_id=stub.user_id,
+                manifestation=manifestation,
+                status=want_status,
             )
-            if existing_intent is None:
-                want_status = next((s for s in statuses if s.startswith("want_to_")), statuses[0])
-                intent = UserWorkIntent(
-                    user_id=stub.user_id,
-                    work_id=manifestation.expression.work_id,
-                    expression_id=manifestation.expression_id,
-                    manifestation_id=manifestation.id,
-                    status=want_status,
-                )
-                db.session.add(intent)
         return None
 
     if is_federation_head_mode():
@@ -499,7 +488,8 @@ class MetadataETLPlugin:
     def _process_round_robin_staleness(self, context: ETLRunContext, result: ETLPluginResult) -> None:
         cutoff = datetime.now(UTC) - timedelta(days=context.cooldown_days)
         last_id = 0
-        candidates: list[tuple[datetime, int]] = []
+        # Min-heap keyed on (-timestamp, -mid, mid) retains only the oldest MAX_ROUND_ROBIN_CANDIDATES rows in O(1) memory.
+        oldest_heap: list[tuple[float, int, int]] = []
 
         while not context.is_expired():
             rows = db.session.execute(
@@ -514,6 +504,7 @@ class MetadataETLPlugin:
                 last_id = mid
                 meta = meta or {}
                 raw_ts = meta.get("metadata_recheck_at")
+                ts_val = 0.0
                 if raw_ts and not context.force:
                     try:
                         parsed = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00"))
@@ -521,14 +512,17 @@ class MetadataETLPlugin:
                             parsed = parsed.replace(tzinfo=UTC)
                         if parsed > cutoff:
                             continue
-                        candidates.append((parsed, mid))
-                        continue
+                        ts_val = parsed.timestamp()
                     except ValueError:
-                        pass
-                candidates.append((datetime.min.replace(tzinfo=UTC), mid))
+                        ts_val = 0.0
+                entry = (-ts_val, -mid, mid)
+                if len(oldest_heap) < MAX_ROUND_ROBIN_CANDIDATES:
+                    heapq.heappush(oldest_heap, entry)
+                else:
+                    heapq.heappushpop(oldest_heap, entry)
 
-        candidates.sort(key=lambda pair: (pair[0], pair[1]))
-        for _, mid in candidates:
+        candidates = sorted(oldest_heap, key=lambda item: (-item[0], -item[1]))
+        for _, _, mid in candidates:
             if context.is_expired():
                 result.timed_out = True
                 return
@@ -596,70 +590,54 @@ class LodETLPlugin:
             )
         )
 
-        # Priority 1: unlinked manifestations (keyset paginated)
-        unlinked_ids: list[int] = []
-        last_id = 0
-        while not context.is_expired():
-            batch = list(
-                db.session.execute(
-                    select(Manifestation.id)
-                    .where(Manifestation.id > last_id)
-                    .where(~manif_subq.exists())
-                    .where(~work_subq.exists())
-                    .order_by(Manifestation.id.asc())
-                    .limit(_BATCH_SIZE)
-                )
-                .scalars()
-                .all()
-            )
-            if not batch:
+        # Stream Priority 1 (unlinked) then Priority 2 (linked) in bounded keyset pages
+        processed_in_p1: set[int] = set()
+        for is_p1 in (True, False):
+            if result.timed_out:
                 break
-            last_id = batch[-1]
-            unlinked_ids.extend(batch)
-
-        # Priority 2: remaining manifestations
-        unlinked_set = set(unlinked_ids)
-        linked_ids: list[int] = []
-        last_id = 0
-        while not context.is_expired():
-            batch = list(
-                db.session.execute(
-                    select(Manifestation.id).where(Manifestation.id > last_id).order_by(Manifestation.id.asc()).limit(_BATCH_SIZE)
-                )
-                .scalars()
-                .all()
-            )
-            if not batch:
-                break
-            last_id = batch[-1]
-            linked_ids.extend(mid for mid in batch if mid not in unlinked_set)
-
-        ordered_ids = unlinked_ids + linked_ids
-        preloaded = preload_contributor_work_titles(ordered_ids) if ordered_ids and not context.dry_run else {}
-
-        for mid in ordered_ids:
-            if context.is_expired():
-                result.timed_out = True
-                break
-            result.processed += 1
-            if context.dry_run:
-                result.skipped += 1
-                continue
-            try:
-                links = resolve_manifestation_links(
-                    mid,
-                    fast_mode=True,
-                    preloaded_contributor_titles=preloaded,
-                )
-                db.session.commit()
-                if links:
-                    result.updated += 1
+            last_id = 0
+            while True:
+                if context.is_expired():
+                    result.timed_out = True
+                    break
+                stmt = select(Manifestation.id).where(Manifestation.id > last_id)
+                if is_p1:
+                    stmt = stmt.where(~manif_subq.exists()).where(~work_subq.exists())
                 else:
-                    result.skipped += 1
-            except _ITEM_ETL_ERRORS as exc:
-                db.session.rollback()
-                logger.warning("LOD ETL plugin failed for manifestation %s: %s", mid, exc)
-                result.failed += 1
+                    stmt = stmt.where(or_(manif_subq.exists(), work_subq.exists()))
+                batch = list(db.session.execute(stmt.order_by(Manifestation.id.asc()).limit(_BATCH_SIZE)).scalars().all())
+                if not batch:
+                    break
+                last_id = batch[-1]
+                todo = batch if is_p1 else [mid for mid in batch if mid not in processed_in_p1]
+                if not todo:
+                    continue
+                preloaded = preload_contributor_work_titles(todo) if not context.dry_run else {}
+                for mid in todo:
+                    if context.is_expired():
+                        result.timed_out = True
+                        break
+                    result.processed += 1
+                    if is_p1:
+                        processed_in_p1.add(mid)
+                    if context.dry_run:
+                        result.skipped += 1
+                        continue
+                    try:
+                        links = resolve_manifestation_links(
+                            mid,
+                            fast_mode=True,
+                            preloaded_contributor_titles=preloaded,
+                        )
+                        db.session.commit()
+                        if links:
+                            result.updated += 1
+                        else:
+                            result.skipped += 1
+                    except _ITEM_ETL_ERRORS as exc:
+                        db.session.rollback()
+                        logger.warning("LOD ETL plugin failed for manifestation %s: %s", mid, exc)
+                        result.failed += 1
 
         result.summary = {
             "processed": result.processed,

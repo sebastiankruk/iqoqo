@@ -53,13 +53,13 @@ class ItemCreateSchema(BaseModel):
     cumulative_issue_number: int | None = Field(default=None, ge=1)
     publication_year: int | None = Field(default=None, ge=1400, le=2100)
     publication_month: int | None = Field(default=None, ge=1, le=12)
-    tags: list[str] | None = Field(default=None, description="List of tags to apply to the item")
+    tags: list[str] | None = Field(default=None, max_length=100, description="List of tags to apply to the item")
     meta: dict[str, Any] | None = Field(default_factory=dict)
-    collection_id: int | None = Field(default=None, description="Optional collection folder to add the item into")
-    manifestation_id: int | None = Field(default=None, description="The manifestation ID to shelve an item under")
+    collection_id: int | None = Field(default=None, gt=0, description="Optional collection folder to add the item into")
+    manifestation_id: int | None = Field(default=None, gt=0, description="The manifestation ID to shelve an item under")
     local_barcode: str | None = Field(default=None, max_length=64, description="Local barcode or inventory asset tag")
-    lent_to_user_id: str | None = Field(default=None, description="The user ID who borrowed the item")
-    lent_to_name: str | None = Field(default=None, description="The name of the borrower")
+    lent_to_user_id: str | None = Field(default=None, max_length=64, description="The user ID who borrowed the item")
+    lent_to_name: str | None = Field(default=None, max_length=255, description="The name of the borrower")
 
     @model_validator(mode="before")
     @classmethod
@@ -116,11 +116,19 @@ class ItemBulkCreateSchema(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    manifestation_ids: list[int] = Field(..., min_length=1, description="List of manifestation IDs to add")
+    manifestation_ids: list[int] = Field(..., min_length=1, max_length=200, description="List of manifestation IDs to add")
     status: str | None = Field(default=None, description="The progress status of the items")
     collection_status: str | None = Field(default="available", description="The physical status of the items")
     visibility: str | None = Field(default=None, description="The visibility tier of the items ('public', 'friends_only', 'private')")
     is_hidden: bool | None = Field(default=None, description="Whether the items are hidden from public profiles")
+
+    @field_validator("manifestation_ids")
+    @classmethod
+    def validate_manifestation_ids(cls, v: list[int]) -> list[int]:
+        """Ensure all manifestation identifiers are positive integers."""
+        if any(mid <= 0 for mid in v):
+            raise ValueError("All manifestation_ids must be positive integers.")
+        return v
 
     @field_validator("status")
     @classmethod
@@ -156,21 +164,21 @@ class ItemUpdateSchema(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    status: str | None = None
-    collection_status: str | None = None
-    condition: str | None = None
+    status: str | None = Field(default=None, max_length=64)
+    collection_status: str | None = Field(default=None, max_length=64)
+    condition: str | None = Field(default=None, max_length=100)
     local_barcode: str | None = Field(default=None, max_length=64, description="Local barcode or inventory asset tag")
     physical_location: str | None = Field(default=None, max_length=255, description="Physical storage location (e.g. 'Study / Shelf 2')")
-    lent_to_user_id: str | None = None
-    lent_to_name: str | None = None
-    visibility: str | None = None
+    lent_to_user_id: str | None = Field(default=None, max_length=64)
+    lent_to_name: str | None = Field(default=None, max_length=255)
+    visibility: str | None = Field(default=None, max_length=32)
     is_hidden: bool | None = None
-    tags: list[str] | None = None
+    tags: list[str] | None = Field(default=None, max_length=100)
     map_insert_present: bool | None = None
     build_status: Literal["sealed", "built", "incomplete", "parted_out"] | None = None
     missing_pieces_count: int | None = Field(default=None, ge=0)
     instructions_included: bool | None = None
-    box_condition: str | None = None
+    box_condition: str | None = Field(default=None, max_length=100)
     meta: dict[str, Any] | None = None
 
     @model_validator(mode="before")
@@ -283,19 +291,21 @@ class ItemManualCreateSchema(BaseModel):
 
     model_config = ConfigDict(extra="allow")  # Store all extra fields in meta
 
-    Title: str = Field(..., min_length=1)
+    Title: str = Field(..., min_length=1, max_length=500)
     Authors: list[str] | str | None = Field(default_factory=list)
-    Format: str | None = "text"
-    ISBN: str | None = None
-    PublicationDate: str | None = None
-    Description: str | None = None
-    status: str | None = None
-    collection_status: str | None = "available"
+    Format: str | None = Field(default="text", max_length=50)
+    ISBN: str | None = Field(default=None, max_length=32)
+    PublicationDate: str | None = Field(default=None, max_length=64)
+    Description: str | None = Field(default=None, max_length=20000)
+    status: str | None = Field(default=None, max_length=64)
+    collection_status: str | None = Field(default="available", max_length=64)
     local_barcode: str | None = Field(default=None, max_length=64, description="Local barcode or inventory asset tag")
-    tags: list[str] | None = None
-    lent_to_user_id: str | None = Field(default=None, description="The user ID who borrowed the item")
-    lent_to_name: str | None = Field(default=None, description="The name of the borrower")
-    visibility: str | None = Field(default=None, description="The visibility tier of the item ('public', 'friends_only', 'private')")
+    tags: list[str] | None = Field(default=None, max_length=100)
+    lent_to_user_id: str | None = Field(default=None, max_length=64, description="The user ID who borrowed the item")
+    lent_to_name: str | None = Field(default=None, max_length=255, description="The name of the borrower")
+    visibility: str | None = Field(
+        default=None, max_length=32, description="The visibility tier of the item ('public', 'friends_only', 'private')"
+    )
     is_hidden: bool | None = Field(default=None, description="Whether the item is hidden from public profiles")
     cumulative_issue_number: int | None = Field(default=None, ge=1)
     publication_year: int | None = Field(default=None, ge=1400, le=2100)
@@ -369,12 +379,12 @@ class ScanBarcodeSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     barcode: str | None = Field(default=None, max_length=128)
-    manifestation_id: int | None = None
-    format: str | None = None
-    collection_status: str | None = "available"
+    manifestation_id: int | None = Field(default=None, gt=0)
+    format: str | None = Field(default=None, max_length=50)
+    collection_status: str | None = Field(default="available", max_length=64)
     policy: str | None = "inventory"
-    lent_to_user_id: str | None = None
-    lent_to_name: str | None = None
+    lent_to_user_id: str | None = Field(default=None, max_length=64)
+    lent_to_name: str | None = Field(default=None, max_length=255)
     meta: dict[str, Any] | None = None
     visibility: str | None = None
     is_hidden: bool | None = None
@@ -451,13 +461,15 @@ class ItemLendSchema(BaseModel):
     )
     borrower_id: str | None = Field(
         default=None,
+        max_length=64,
         description="The UUID of the borrower user, if known.",
     )
     borrower_name: str | None = Field(
         default=None,
+        max_length=255,
         description="The display name of the borrower.",
     )
-    notes: str | None = Field(default=None, description="Optional notes for the loan request.")
+    notes: str | None = Field(default=None, max_length=2000, description="Optional notes for the loan request.")
 
     @field_validator("borrower_id")
     @classmethod
@@ -471,9 +483,9 @@ class ExpressionUpdateSchema(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    work_id: int | None = None
-    content_type: str | None = None
-    language: str | None = None
+    work_id: int | None = Field(default=None, gt=0)
+    content_type: str | None = Field(default=None, max_length=50)
+    language: str | None = Field(default=None, max_length=32)
     kind: str | None = Field(default=None, max_length=50, description="Expression kind (e.g. live_performance)")
     meta: dict[str, Any] | None = None
 
@@ -483,12 +495,12 @@ class ManifestationFrbrUpdateSchema(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    expression_id: int | None = None
+    expression_id: int | None = Field(default=None, gt=0)
     isbn13: str | None = Field(default=None, max_length=20)
     upc: str | None = Field(default=None, max_length=20)
     ean: str | None = Field(default=None, max_length=20)
     publisher: str | None = Field(default=None, max_length=255)
-    publication_date: str | None = None
+    publication_date: str | None = Field(default=None, max_length=64)
     format_type: str | None = Field(default=None, max_length=50, description="Carrier format type (e.g. hardcover, paperback, vinyl)")
     format: str | None = Field(default=None, max_length=50, description="Carrier format (e.g. vinyl, cd, bluray)")
     label: str | None = Field(default=None, max_length=500, description="Label or studio name")
@@ -513,7 +525,7 @@ class FeedbackUpdateSchema(BaseModel):
     status: str | None = Field(default=None, description="Updated status of the ticket")
     feedback_type: str | None = Field(default=None, description="Updated feedback type")
     description: str | None = Field(default=None, min_length=1, max_length=20000, description="Updated description")
-    comment: str | None = Field(default=None, description="Comment text to add to the ticket")
+    comment: str | None = Field(default=None, max_length=10000, description="Comment text to add to the ticket")
 
     @field_validator("status")
     @classmethod
@@ -609,7 +621,7 @@ class FrbrSplitSchema(BaseModel):
 
     entity_type: str = Field(..., description="The entity type to split (work, expression, or manifestation)")
     source_id: int = Field(..., gt=0, description="The ID of the source entity")
-    child_ids: list[int] = Field(..., min_length=1, description="IDs of children to move to the new entity")
+    child_ids: list[int] = Field(..., min_length=1, max_length=500, description="IDs of children to move to the new entity")
     new_entity_attrs: dict[str, Any] = Field(..., description="Attributes for the new entity")
 
     @field_validator("entity_type")
@@ -767,7 +779,7 @@ class WorkLinkScanRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    engine: str = "heuristic"
+    engine: Literal["heuristic", "llama"] = "heuristic"
     threshold: float = Field(default=0.70, ge=0.0, le=1.0)
     limit: int | None = Field(default=None, ge=1, le=5000)
     dry_run: bool = False
@@ -778,7 +790,7 @@ class WorkLinkAcceptRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    relation_type: str | None = None
+    relation_type: str | None = Field(default=None, max_length=64)
     source_work_id: int | None = Field(default=None, ge=1)
     target_work_id: int | None = Field(default=None, ge=1)
     notes: str | None = Field(default=None, max_length=2000)
@@ -791,5 +803,5 @@ class WorkLinkCreateRequest(BaseModel):
 
     source_work_id: int = Field(ge=1)
     target_work_id: int = Field(ge=1)
-    relation_type: str = "is_adaptation_of"
+    relation_type: str = Field(default="is_adaptation_of", max_length=64)
     notes: str | None = Field(default=None, max_length=2000)

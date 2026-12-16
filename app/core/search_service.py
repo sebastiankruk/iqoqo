@@ -20,7 +20,6 @@ Routes queries to PostgreSQL FTS when available, with ILIKE fallback for SQLite.
 
 import dataclasses
 import logging
-import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -32,6 +31,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.api.filters import CatalogFilterBuilder, escape_ilike_term
 from app.db import db
 from app.db.contributions import Contributor, ExpressionContribution, WorkContribution
+from app.db.env import is_postgresql_url
 from app.db.models import Expression, Item, Manifestation, Work
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 # Schema prefixes — mirrors the logic in app/db/core.py.
 # Raw SQL must qualify table names when PostgreSQL named schemas are in use.
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 _CATALOG = "catalog." if _USE_PG else ""
 _INVENTORY = "inventory." if _USE_PG else ""
 _ALLOWED_SCHEMA_PREFIXES = frozenset({("", ""), ("catalog.", "inventory.")})
@@ -160,7 +160,10 @@ def build_ilike_search_clause(q: str) -> Any:
         match(_meta_text(Work.meta["author"])),
         match(_meta_text(Work.meta["tags"])),
         match(_meta_text(Work.meta["genres"])),
+        match(Manifestation.publisher),
+        match(Manifestation.label),
         Manifestation.isbn13.ilike(search_term),
+        Manifestation.ean.ilike(search_term),
         Manifestation.upc.ilike(search_term),
         Manifestation.barcode.ilike(search_term),
         Manifestation.catalog_number.ilike(search_term),
@@ -352,7 +355,7 @@ class SearchService:
         w_tsvector_expr = "w.fts_simple"
         m_tsvector_expr = "m.fts_simple"
         w_search_vector_expr = "w.search_vector"
-        tsquery_expr = "websearch_to_tsquery('simple', immutable_unaccent(:q))"
+        tsquery_expr = "websearch_to_tsquery('simple', public.immutable_unaccent(:q))"
         params = {"q": q, "limit": limit, "offset": offset}
 
         contributor_search_sql = f"""
@@ -360,15 +363,15 @@ class SearchService:
                 SELECT 1 FROM {catalog_prefix}work_contributions wc
                 JOIN {catalog_prefix}contributors c ON c.id = wc.contributor_id
                 WHERE wc.work_id = w.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
             OR EXISTS (
                 SELECT 1 FROM {catalog_prefix}expression_contributions ec
                 JOIN {catalog_prefix}contributors c ON c.id = ec.contributor_id
                 WHERE ec.expression_id = e.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
-            OR to_tsvector('simple', immutable_unaccent(
+            OR to_tsvector('simple', public.immutable_unaccent(
                 coalesce((w.meta::jsonb) ->> 'authors', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'author', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'tags', '') || ' ' ||
@@ -411,6 +414,8 @@ class SearchService:
                 " AND (m.isbn13 IS NULL OR m.isbn13 = '')"
                 " AND (m.upc IS NULL OR m.upc = '')"
                 " AND (m.ean IS NULL OR m.ean = '')"
+                " AND (m.barcode IS NULL OR m.barcode = '')"
+                " AND (m.catalog_number IS NULL OR m.catalog_number = '')"
                 " AND (m.meta ->> 'barcode' IS NULL OR m.meta ->> 'barcode' = '')"
                 " AND (m.meta ->> 'catalog_number' IS NULL OR m.meta ->> 'catalog_number' = '')"
             )
@@ -523,22 +528,22 @@ class SearchService:
         w_tsvector_expr = "w.fts_simple"
         m_tsvector_expr = "m.fts_simple"
         w_search_vector_expr = "w.search_vector"
-        tsquery_expr = "websearch_to_tsquery('simple', immutable_unaccent(:q))"
+        tsquery_expr = "websearch_to_tsquery('simple', public.immutable_unaccent(:q))"
 
         contributor_search_sql = f"""
             EXISTS (
                 SELECT 1 FROM {catalog_prefix}work_contributions wc
                 JOIN {catalog_prefix}contributors c ON c.id = wc.contributor_id
                 WHERE wc.work_id = w.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
             OR EXISTS (
                 SELECT 1 FROM {catalog_prefix}expression_contributions ec
                 JOIN {catalog_prefix}contributors c ON c.id = ec.contributor_id
                 WHERE ec.expression_id = e.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
-            OR to_tsvector('simple', immutable_unaccent(
+            OR to_tsvector('simple', public.immutable_unaccent(
                 coalesce((w.meta::jsonb) ->> 'authors', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'author', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'tags', '') || ' ' ||
@@ -634,6 +639,8 @@ class SearchService:
                 " AND (m.isbn13 IS NULL OR m.isbn13 = '')"
                 " AND (m.upc IS NULL OR m.upc = '')"
                 " AND (m.ean IS NULL OR m.ean = '')"
+                " AND (m.barcode IS NULL OR m.barcode = '')"
+                " AND (m.catalog_number IS NULL OR m.catalog_number = '')"
                 " AND (m.meta ->> 'barcode' IS NULL OR m.meta ->> 'barcode' = '')"
                 " AND (m.meta ->> 'catalog_number' IS NULL OR m.meta ->> 'catalog_number' = '')"
             )
@@ -814,6 +821,8 @@ class SearchService:
                     db.or_(Manifestation.isbn13.is_(None), Manifestation.isbn13 == ""),
                     db.or_(Manifestation.upc.is_(None), Manifestation.upc == ""),
                     db.or_(Manifestation.ean.is_(None), Manifestation.ean == ""),
+                    db.or_(Manifestation.barcode.is_(None), Manifestation.barcode == ""),
+                    db.or_(Manifestation.catalog_number.is_(None), Manifestation.catalog_number == ""),
                     db.or_(
                         Manifestation.meta["barcode"].as_string().is_(None),
                         Manifestation.meta["barcode"].as_string() == "",

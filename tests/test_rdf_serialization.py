@@ -1471,3 +1471,29 @@ def test_c166_formal_lod_vs_custom_url_rdf_and_graph_semantics(app) -> None:
         lod_edges = [e for e in graph_payload["edges"] if e.get("category") == "lod"]
         assert any(e["relation"] == "same_as" and "wikidata" in e["label"] for e in lod_edges)
         assert any(e["relation"] == "see_also" and e["label"] == "seeAlso (URL)" for e in lod_edges)
+
+
+def test_stream_collection_to_rdf_turtle_emits_prefix_once():
+    """Chunked Turtle streaming emits @prefix declarations only on the initial chunk."""
+    items = [
+        {
+            "id": f"item-{idx}",
+            "manifestation_id": f"m-{idx}",
+            "expression_id": f"e-{idx}",
+            "work_id": f"w-{idx}",
+            "title": f"Book {idx}",
+            "content_type": "text",
+        }
+        for idx in range(3)
+    ]
+    chunks = list(stream_collection_to_rdf(items, "https://iqoqo.test", output_format="turtle", chunk_size=1))
+    assert len(chunks) == 3
+    assert chunks[0].count("@prefix") >= 1
+    assert "@prefix" not in chunks[1]
+    assert "@prefix" not in chunks[2]
+
+    full_ttl = "".join(chunks)
+    parsed = Graph()
+    parsed.parse(data=full_ttl, format="turtle")
+    for idx in range(3):
+        assert (URIRef(f"https://iqoqo.test/items/item-{idx}"), RDF.type, FRBR.Item) in parsed

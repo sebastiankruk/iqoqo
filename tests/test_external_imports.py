@@ -364,3 +364,47 @@ def test_preview_batch_prefetch_none_catno_and_lake_cleanup(app, client) -> None
         sample_manif = db.session.execute(select(Manifestation).where(Manifestation.publisher == "Indie")).scalars().first()
         assert sample_manif is not None
         assert "publisher" not in (sample_manif.meta or {})
+
+
+def test_discogs_music_status_performer_role_and_partial_dates(app) -> None:
+    """Discogs music defaults to want_to_listen/performer ExpressionContribution; Goodreads normalizes ISBN-10 and partial dates."""
+    from app.core.import_service import _parse_date
+    from app.db.models import ExpressionContribution, WorkContribution
+
+    assert _parse_date("2024-05") is not None
+    assert _parse_date("2024") is not None
+    assert _parse_date("2024-05-01T12:00:00Z") is not None
+    assert _parse_date("Jan 15, 2024") is not None
+
+    gr_isbn10_csv = (
+        "Book Id,Title,Author,ISBN,ISBN13,My Rating,Publisher,Binding,Year Published,Date Read,Bookshelves,Exclusive Shelf\n"
+        '77,ISBN10 Only Book,Test Author,="0306406152",,4,Press Co,Hardcover,2020,2024-05,,read\n'
+    )
+    gr_rows = parse_goodreads_csv(gr_isbn10_csv)
+    assert gr_rows[0]["isbn13"] == "9780306406157"
+
+    dc_rows = parse_discogs_csv(DISCOGS_SAMPLE)
+    assert dc_rows[0]["status"] == "want_to_listen"
+
+    with app.app_context():
+        user = _make_user("discogs_role@iqoqo.org", with_write_item=True)
+        res = execute_import_rows(user.id, "discogs_csv", dc_rows)
+        assert res["created_items"] == 1
+
+        item = db.session.execute(select(Item).where(Item.owner_id == user.id)).scalar_one()
+        assert item.status == "want_to_listen"
+        expr_contribs = (
+            db.session.execute(
+                select(ExpressionContribution).where(ExpressionContribution.expression_id == item.manifestation.expression_id)
+            )
+            .scalars()
+            .all()
+        )
+        assert len(expr_contribs) == 1
+        assert expr_contribs[0].role == "performer"
+        assert (
+            db.session.execute(select(WorkContribution).where(WorkContribution.work_id == item.manifestation.expression.work_id))
+            .scalars()
+            .all()
+            == []
+        )

@@ -114,7 +114,7 @@ def _extract_replay_fields(payload: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "title": str(title).strip() if isinstance(title, str) and title.strip() else None,
-        "publisher": str(publisher).strip() if isinstance(publisher, str) and publisher.strip() else None,
+        "publisher": str(publisher).strip()[:255] if isinstance(publisher, str) and publisher.strip() else None,
         "authors": authors,
         "genres": genres,
         "publication_year": parsed_year,
@@ -238,7 +238,7 @@ class MetadataLakeService:
             if extracted["publisher"] and not manif.publisher:
                 updated_fields.append("manifestation.publisher")
                 if not dry_run:
-                    manif.publisher = extracted["publisher"]
+                    manif.publisher = str(extracted["publisher"]).strip()[:255]
                     manif_prov["publisher"] = snapshot.source
             if extracted["publication_year"] and not manif.publication_year:
                 updated_fields.append("manifestation.publication_year")

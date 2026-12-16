@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, distinct, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.item_access import friend_item_filter, public_item_filter
 from app.db import db
@@ -103,7 +103,12 @@ def _invalidate_redis_facets(backend: Any, prefixes: tuple[str, ...]) -> None:
     key_prefix = getattr(backend, "key_prefix", "") or ""
     for prefix in prefixes:
         pattern = f"{key_prefix}{prefix}*"
-        batch = list(client.scan_iter(match=pattern, count=200))
+        batch: list[Any] = []
+        for key in client.scan_iter(match=pattern, count=200):
+            batch.append(key)
+            if len(batch) >= 200:
+                client.delete(*batch)
+                batch.clear()
         if batch:
             client.delete(*batch)
 
@@ -258,21 +263,24 @@ class DataManager:
             "items": [],
         }
 
-        # Export works
-        for work in Work.query.all():
-            data["works"].append(_export_work_row(work))
-
-        # Export expressions
-        for expr in Expression.query.all():
-            data["expressions"].append(_export_expression_row(expr))
-
-        # Export manifestations
-        for manif in Manifestation.query.all():
-            data["manifestations"].append(_export_manifestation_row(manif))
-
-        # Export items
-        for item in Item.query.all():
-            data["items"].append(_export_item_row(item))
+        for section_key, model_cls, serializer in (
+            ("works", Work, _export_work_row),
+            ("expressions", Expression, _export_expression_row),
+            ("manifestations", Manifestation, _export_manifestation_row),
+            ("items", Item, _export_item_row),
+        ):
+            last_id = 0
+            while True:
+                rows = (
+                    db.session.execute(select(model_cls).where(model_cls.id > last_id).order_by(model_cls.id.asc()).limit(1000))
+                    .scalars()
+                    .all()
+                )
+                if not rows:
+                    break
+                for row in rows:
+                    data[section_key].append(serializer(row))
+                last_id = rows[-1].id
 
         return data
 
@@ -312,8 +320,6 @@ class DataManager:
         # Open a dedicated connection-scoped session so the streaming cursor
         # is independent of the request-scoped session's lifecycle.  This is
         # what lets the ``finally`` clause below guarantee cleanup on abort.
-        session = db.session
-        session.remove()
         connection = db.engine.connect()
         session = Session(bind=connection)
 
@@ -610,6 +616,10 @@ class DataManager:
     @staticmethod
     def clear_all_data(commit: bool = True) -> None:
         """Clear all data from the database. Use with caution!"""
+        from app.db.roadmap import ReadingRoadmap, RoadmapItem
+
+        RoadmapItem.query.delete()
+        ReadingRoadmap.query.delete()
         Item.query.delete()
         Manifestation.query.delete()
         Expression.query.delete()
@@ -1160,6 +1170,7 @@ class DataManager:
                 pub_conds.append(
                     or_(
                         Manifestation.publisher.ilike(p_term),
+                        db.case((Expression.content_type == "music", Manifestation.label), else_=None).ilike(p_term),
                         Manifestation.meta["Publisher"].as_string().ilike(p_term),
                         Manifestation.meta["publisher"].as_string().ilike(p_term),
                         db.and_(Expression.content_type == "music", Manifestation.meta["label"].as_string().ilike(p_term)),
@@ -1306,6 +1317,14 @@ class DataManager:
         since their facet calculation issues the largest number of correlated
         subqueries.
         """
+        if scope == "friends":
+            if friend_ids is None and owner_id:
+                from app.core.friend_service import get_friend_user_ids
+
+                friend_ids = list(get_friend_user_ids(owner_id))
+            elif friend_ids is None:
+                friend_ids = []
+
         cache_params = {
             "borrowed_only": borrowed_only,
             "category": category,
@@ -1330,6 +1349,8 @@ class DataManager:
             cache_params["locations"] = sorted(locations)
         if scope != "own":
             cache_params["scope"] = scope
+        if scope == "friends":
+            cache_params["friend_ids"] = sorted(str(fid) for fid in (friend_ids or []))
         cache_key = normalize_facet_cache_key(cache_params, owner_id)
 
         from app.core.cache import cache
@@ -1337,14 +1358,6 @@ class DataManager:
         cached = cache.get(cache_key)
         if cached is not None:
             return cached
-
-        if scope == "friends":
-            if friend_ids is None and owner_id:
-                from app.core.friend_service import get_friend_user_ids
-
-                friend_ids = list(get_friend_user_ids(owner_id))
-            elif friend_ids is None:
-                friend_ids = []
 
         stats = DataManager._compute_faceted_stats(
             owner_id=owner_id,
@@ -1825,6 +1838,7 @@ class DataManager:
         # ── Publisher counts ──────────────────────────────────────────────
         coalesced_pub = func.coalesce(  # pylint: disable=assignment-from-no-return
             Manifestation.publisher,
+            db.case((Expression.content_type == "music", Manifestation.label), else_=None),
             Manifestation.meta["Publisher"].as_string(),
             Manifestation.meta["publisher"].as_string(),
             db.case((Expression.content_type == "music", Manifestation.meta["label"].as_string()), else_=None),
@@ -1920,7 +1934,13 @@ class DataManager:
         # ── Append Virtual Intents to counts (when view == 'items' and owner_id) ──
         if owner_id and view == "items":
             intents = (
-                db.session.query(UserWorkIntent).filter(UserWorkIntent.user_id == owner_id, UserWorkIntent.status != "fulfilled").all()
+                db.session.execute(
+                    select(UserWorkIntent)
+                    .options(selectinload(UserWorkIntent.work).selectinload(Work.expressions).selectinload(Expression.manifestations))
+                    .where(UserWorkIntent.user_id == owner_id, UserWorkIntent.status != "fulfilled")
+                )
+                .scalars()
+                .all()
             )
 
             # Prefetch SemanticLinks for works and manifestations of user intents
@@ -1971,6 +1991,8 @@ class DataManager:
                     for man in expr.manifestations:
                         if man.publisher:
                             intent_pubs.add(man.publisher)
+                        if expr.content_type == "music" and man.label:
+                            intent_pubs.add(man.label)
                         if man.meta:
                             for key in ["Publisher", "publisher", "label"]:
                                 if key == "label" and expr.content_type != "music":
@@ -1980,8 +2002,9 @@ class DataManager:
                                     intent_pubs.update(v for v in val if isinstance(v, str))
                                 elif isinstance(val, str):
                                     intent_pubs.add(val)
-                        if man.meta and man.meta.get("format"):
-                            intent_formats.add(man.meta["format"])
+                        fmt_val = man.format or man.format_type or (man.meta.get("format") if man.meta else None)
+                        if fmt_val:
+                            intent_formats.add(fmt_val)
 
                 intent_genres: set[str] = set()
                 if work.meta:
@@ -2145,8 +2168,8 @@ def get_distribution_stats(owner_id: Any = None) -> dict[str, list[dict[str, Any
     type_results = db.session.execute(stmt_type).all()
     by_type = [{"type": r.type or "unknown", "count": r.count} for r in type_results]
 
-    # 2. By format (Manifestation.meta['format'])
-    format_expr = Manifestation.meta["format"].as_string()
+    # 2. By format (promoted format/format_type with Manifestation.meta['format'] fallback)
+    format_expr = func.coalesce(Manifestation.format, Manifestation.format_type, Manifestation.meta["format"].as_string())
     stmt_format = (
         select(format_expr.label("format"), func.count(Item.id).label("count"))  # pylint: disable=not-callable
         .select_from(Item)

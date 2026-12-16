@@ -820,20 +820,24 @@ class GraphService:
                         _node_key("item", it.id), _node_key("manifestation", it.manifestation_id), "exemplifies", "frbr", "exemplifies"
                     )
 
-        if "series" in allowed_categories and present_work_ids:
+        if "series" in allowed_categories and present_work_ids and len(edges) < effective_max_edges:
             for sm in (
-                db.session.execute(select(WorkSeriesMembership).where(WorkSeriesMembership.work_id.in_(present_work_ids))).scalars().all()
+                db.session.execute(
+                    select(WorkSeriesMembership).where(WorkSeriesMembership.work_id.in_(present_work_ids)).limit(effective_max_edges)
+                )
+                .scalars()
+                .all()
             ):
                 seq_lbl = f"in series (#{sm.sequence})" if sm.sequence else "in series"
                 add_edge(_node_key("work", sm.work_id), _node_key("work", sm.series_work_id), "in_series", "series", seq_lbl)
 
-        if "parts_expansions" in allowed_categories:
+        if "parts_expansions" in allowed_categories and len(edges) < effective_max_edges:
             if present_work_ids:
                 for wp in (
                     db.session.execute(
-                        select(WorkPart).where(
-                            or_(WorkPart.container_work_id.in_(present_work_ids), WorkPart.part_work_id.in_(present_work_ids))
-                        )
+                        select(WorkPart)
+                        .where(or_(WorkPart.container_work_id.in_(present_work_ids), WorkPart.part_work_id.in_(present_work_ids)))
+                        .limit(effective_max_edges)
                     )
                     .scalars()
                     .all()
@@ -848,12 +852,14 @@ class GraphService:
                     )
                 for wel in (
                     db.session.execute(
-                        select(WorkExpansionLink).where(
+                        select(WorkExpansionLink)
+                        .where(
                             or_(
                                 WorkExpansionLink.base_work_id.in_(present_work_ids),
                                 WorkExpansionLink.expansion_work_id.in_(present_work_ids),
                             )
                         )
+                        .limit(effective_max_edges)
                     )
                     .scalars()
                     .all()
@@ -867,7 +873,11 @@ class GraphService:
                     )
             if present_work_ids:
                 for ca in (
-                    db.session.execute(select(ContainerAggregation).where(ContainerAggregation.container_work_id.in_(present_work_ids)))
+                    db.session.execute(
+                        select(ContainerAggregation)
+                        .where(ContainerAggregation.container_work_id.in_(present_work_ids))
+                        .limit(effective_max_edges)
+                    )
                     .scalars()
                     .all()
                 ):
@@ -888,10 +898,14 @@ class GraphService:
                             "contains",
                         )
 
-        if "contributors" in allowed_categories and present_person_ids:
+        if "contributors" in allowed_categories and present_person_ids and len(edges) < effective_max_edges:
             if present_work_ids:
                 for wc in (
-                    db.session.execute(select(WorkContribution).where(WorkContribution.work_id.in_(present_work_ids))).scalars().all()
+                    db.session.execute(
+                        select(WorkContribution).where(WorkContribution.work_id.in_(present_work_ids)).limit(effective_max_edges)
+                    )
+                    .scalars()
+                    .all()
                 ):
                     add_edge(
                         _node_key("work", wc.work_id),
@@ -902,7 +916,11 @@ class GraphService:
                     )
             if present_expr_ids:
                 for ec in (
-                    db.session.execute(select(ExpressionContribution).where(ExpressionContribution.expression_id.in_(present_expr_ids)))
+                    db.session.execute(
+                        select(ExpressionContribution)
+                        .where(ExpressionContribution.expression_id.in_(present_expr_ids))
+                        .limit(effective_max_edges)
+                    )
                     .scalars()
                     .all()
                 ):
@@ -916,7 +934,9 @@ class GraphService:
             if present_man_ids:
                 for mc in (
                     db.session.execute(
-                        select(ManifestationContribution).where(ManifestationContribution.manifestation_id.in_(present_man_ids))
+                        select(ManifestationContribution)
+                        .where(ManifestationContribution.manifestation_id.in_(present_man_ids))
+                        .limit(effective_max_edges)
                     )
                     .scalars()
                     .all()
@@ -1045,6 +1065,7 @@ class GraphService:
                     SemanticLink.status == "accepted",
                 )
                 .order_by(SemanticLink.id.asc())
+                .limit(MAX_GRAPH_NODES_DEEP)
             )
             .scalars()
             .all()
@@ -1071,7 +1092,11 @@ class GraphService:
         # 1. FRBR backbone: Work <- realizes - Expression
         if "frbr" in allowed_categories:
             expressions = (
-                db.session.execute(select(Expression).where(Expression.work_id == work.id).order_by(Expression.id.asc())).scalars().all()
+                db.session.execute(
+                    select(Expression).where(Expression.work_id == work.id).order_by(Expression.id.asc()).limit(MAX_GRAPH_NODES_DEEP)
+                )
+                .scalars()
+                .all()
             )
             for expr in expressions:
                 expr_key = enqueue_neighbor("expression", expr, next_hop)
@@ -1086,6 +1111,7 @@ class GraphService:
                     .options(selectinload(WorkSeriesMembership.series))
                     .where(WorkSeriesMembership.work_id == work.id)
                     .order_by(WorkSeriesMembership.sequence.asc(), WorkSeriesMembership.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1103,6 +1129,7 @@ class GraphService:
                     .options(selectinload(WorkSeriesMembership.work))
                     .where(WorkSeriesMembership.series_work_id == work.id)
                     .order_by(WorkSeriesMembership.sequence.asc(), WorkSeriesMembership.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1121,6 +1148,7 @@ class GraphService:
                     select(WorkPart)
                     .where(WorkPart.container_work_id == work.id)
                     .order_by(WorkPart.sequence.asc(), WorkPart.part_work_id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1136,7 +1164,12 @@ class GraphService:
                             add_edge(work_key, p_key, "has_part", "parts_expansions", f"has part (#{wp.sequence or 0})")
 
             containers = (
-                db.session.execute(select(WorkPart).where(WorkPart.part_work_id == work.id).order_by(WorkPart.container_work_id.asc()))
+                db.session.execute(
+                    select(WorkPart)
+                    .where(WorkPart.part_work_id == work.id)
+                    .order_by(WorkPart.container_work_id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
+                )
                 .scalars()
                 .all()
             )
@@ -1170,6 +1203,7 @@ class GraphService:
                     .options(selectinload(WorkExpansionLink.expansion_work))
                     .where(WorkExpansionLink.base_work_id == work.id)
                     .order_by(WorkExpansionLink.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1186,6 +1220,7 @@ class GraphService:
                     .options(selectinload(ContainerAggregation.aggregated_work), selectinload(ContainerAggregation.aggregated_item))
                     .where(ContainerAggregation.container_work_id == work.id)
                     .order_by(ContainerAggregation.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1244,6 +1279,7 @@ class GraphService:
                     select(WorkContribution)
                     .where(WorkContribution.work_id == work.id)
                     .order_by(WorkContribution.sequence.asc(), WorkContribution.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1304,6 +1340,7 @@ class GraphService:
                     select(ExpressionContribution)
                     .where(ExpressionContribution.expression_id == expr.id)
                     .order_by(ExpressionContribution.sequence.asc(), ExpressionContribution.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1381,6 +1418,7 @@ class GraphService:
                     select(ManifestationContribution)
                     .where(ManifestationContribution.manifestation_id == manifestation.id)
                     .order_by(ManifestationContribution.sequence.asc(), ManifestationContribution.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()
@@ -1423,6 +1461,7 @@ class GraphService:
                         ContainerAggregation.aggregated_item_id == item.id,
                     )
                     .order_by(ContainerAggregation.id.asc())
+                    .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
                 .all()

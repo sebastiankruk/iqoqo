@@ -9,6 +9,7 @@ import logging
 import re
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -28,10 +29,10 @@ from urllib.parse import quote, urlsplit, urlunsplit
 # along with this program.  If not, see <https://www.gnu.org/licenses/>
 #
 import bleach
+import sqlalchemy
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import OWL, RDF, RDFS, XSD
-from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.sql import func
@@ -46,10 +47,14 @@ from app.core.taxonomy import FORMAT_ALIAS_TO_CATEGORY, FORMAT_TO_CATEGORY
 from app.db.audio import Contributor, ExpressionContribution, WorkContribution, WorkPart
 from app.db.contributions import WorkSeriesMembership
 from app.db.core import (
+    DUPLICATE_STATUS_DISMISSED,
+    DUPLICATE_STATUS_MERGED,
+    DUPLICATE_STATUS_PENDING,
     EXPRESSION_KIND_LIVE_PERFORMANCE,
     EXPRESSION_KINDS,
     WORK_LINK_TYPE_IS_EXPANSION_OF,
     WORK_LINK_TYPES,
+    DuplicateCandidate,
     EntityAuditLog,
     Expression,
     ImageScan,
@@ -526,6 +531,7 @@ def create_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
     raw_payload: dict[str, Any] | None = None,
     format_type: str | None = None,
     *,
+    cover_url: str | None = None,
     issue_number: str | None = None,
     cumulative_issue_number: int | None = None,
     volume: str | None = None,
@@ -617,13 +623,12 @@ def create_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         barcode = meta.get("barcode") or meta.get("identifier") or ean or upc or isbn13
     if catalog_number is None:
         catalog_number = meta.get("catalog_number") or meta.get("catno") or meta.get("sku")
+    resolved_cover_url = cover_url or (str(meta.get("cover_url")).strip() if meta.get("cover_url") else None)
 
-    # Prune promoted keys from metadata (case-insensitive)
-    promoted_keys = ["isbn13", "isbn", "publisher", "format_type"]
-    for key in promoted_keys:
-        keys_to_remove = [k for k in meta.keys() if isinstance(k, str) and k.lower() == key.lower()]
-        for k in keys_to_remove:
-            del meta[k]
+    # Prune promoted and cross-tier leak keys from metadata (case-insensitive)
+    pruned_keys_lower = {"isbn13", "isbn", "publisher", "format_type", "authors", "author", "mechanics", "work_kind", "issn"}
+    for k in [key for key in meta.keys() if isinstance(key, str) and key.lower() in pruned_keys_lower]:
+        del meta[k]
 
     resolved_issue = issue_number or meta.get("issue_number")
     resolved_cum = cumulative_issue_number if cumulative_issue_number is not None else meta.get("cumulative_issue_number")
@@ -640,6 +645,7 @@ def create_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         ean=ean,
         publisher=publisher,
         publication_date=publication_date,
+        cover_url=resolved_cover_url,
         format_type=format_type,
         format=format,
         label=label,
@@ -1631,7 +1637,16 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
             raise ValueError(f"Expression with id {expression_id} not found")
         manif.expression_id = expression_id
     if isbn13 is not None:
-        manif.isbn13 = isbn13.replace("-", "").replace(" ", "").strip() if isbn13 else None
+        if isbn13:
+            from app.core.f3_validation import ISBNValidationError, normalize_isbn
+
+            try:
+                manif.isbn13 = normalize_isbn(isbn13)
+            except ISBNValidationError:
+                cleaned_isbn = isbn13.replace("-", "").replace(" ", "").strip().upper()
+                manif.isbn13 = cleaned_isbn[:13] if cleaned_isbn else None
+        else:
+            manif.isbn13 = None
     if upc is not None:
         manif.upc = upc
     if ean is not None:
@@ -1685,11 +1700,16 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         if ("isbn13" in meta or "isbn" in meta) and isbn13 is None:
             cand_isbn = meta.get("isbn13") or meta.get("isbn")
             if cand_isbn:
-                manif.isbn13 = str(cand_isbn).replace("-", "").replace(" ", "").strip()
+                from app.core.f3_validation import ISBNValidationError, normalize_isbn
 
-        for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"):
-            current_meta.pop(k, None)
-        for k in [key for key in current_meta if str(key).lower() == "format"]:
+                try:
+                    manif.isbn13 = normalize_isbn(str(cand_isbn))
+                except ISBNValidationError:
+                    cleaned_isbn = str(cand_isbn).replace("-", "").replace(" ", "").strip().upper()
+                    manif.isbn13 = cleaned_isbn[:13] if cleaned_isbn else None
+
+        pruned_lower = {"isbn13", "isbn", "publisher", "format_type", "authors", "author", "mechanics", "work_kind", "issn"}
+        for k in [key for key in current_meta if str(key).lower() in pruned_lower or str(key).lower() == "format"]:
             current_meta.pop(k, None)
 
         manif.meta = current_meta
@@ -1700,10 +1720,10 @@ def update_manifestation(  # pylint: disable=too-many-arguments,too-many-positio
         if manif.meta or effective_format:
             current_meta = dict(manif.meta or {})
             modified = False
-            for k in ("isbn13", "isbn", "publisher", "Publisher", "format_type"):
-                if k in current_meta:
-                    current_meta.pop(k, None)
-                    modified = True
+            pruned_lower = {"isbn13", "isbn", "publisher", "format_type", "authors", "author", "mechanics", "work_kind", "issn"}
+            for k in [key for key in current_meta if str(key).lower() in pruned_lower]:
+                current_meta.pop(k, None)
+                modified = True
             if format_type is not None or format is not None:
                 for k in [key for key in current_meta if str(key).lower() == "format"]:
                     current_meta.pop(k, None)
@@ -1841,10 +1861,14 @@ def apply_custodian_provider_merge(
     # Handle Manifestation tier
     manif_sel = selections.get("manifestation") or {}
     if manif_sel:
+        from datetime import date
+
+        from app.core.f3_validation import ISBNValidationError, normalize_isbn, validate_format_type
+
         manif_meta = dict(manif.meta or {})
         manif_prov = dict(manif_meta.get("_provenance") or {})
         for field, item in manif_sel.items():
-            if field == "_provenance" or field == "provenance":
+            if field in ("_provenance", "provenance"):
                 continue
             val = item.get("value") if isinstance(item, dict) and "value" in item else item
             prov = item.get("provider") if isinstance(item, dict) else selections.get("_provenance", {}).get(field)
@@ -1855,19 +1879,58 @@ def apply_custodian_provider_merge(
                 diff_log["manifestation"]["publisher"] = {"before": old_val, "after": manif.publisher}
             elif field in ("publication_date", "PublicationDate", "date") and val is not None:
                 old_val = str(manif.publication_date) if manif.publication_date else None
-                manif.publication_date = str(val).strip()
-                diff_log["manifestation"]["publication_date"] = {"before": old_val, "after": manif.publication_date}
-            elif field in ("isbn13", "isbn") and val is not None:
+                parsed_date: date | None = val if isinstance(val, date) else None
+                if parsed_date is None:
+                    try:
+                        parsed_date = date.fromisoformat(str(val).strip()[:10])
+                    except ValueError:
+                        parsed_date = None
+                if parsed_date is not None:
+                    manif.publication_date = parsed_date
+                    diff_log["manifestation"]["publication_date"] = {"before": old_val, "after": parsed_date.isoformat()}
+            elif field in ("isbn13", "isbn", "ISBN13", "ISBN") and val is not None:
                 old_val = manif.isbn13
-                clean_isbn = str(val).replace("-", "").replace(" ", "").strip()
-                manif.isbn13 = clean_isbn
-                diff_log["manifestation"]["isbn13"] = {"before": old_val, "after": clean_isbn}
+                try:
+                    clean_isbn = normalize_isbn(str(val))
+                except ISBNValidationError:
+                    stripped = str(val).replace("-", "").replace(" ", "").strip().upper()
+                    clean_isbn = stripped[:13] if stripped else None
+                if clean_isbn:
+                    manif.isbn13 = clean_isbn
+                    diff_log["manifestation"]["isbn13"] = {"before": old_val, "after": clean_isbn}
             elif field in ("cover_url", "cover") and val is not None:
                 old_val = manif.cover_url or manif_meta.get("cover_url")
                 clean_cover = str(val).strip()
                 manif.cover_url = clean_cover
                 manif_meta["cover_url"] = clean_cover
                 diff_log["manifestation"]["cover_url"] = {"before": old_val, "after": clean_cover}
+            elif field in ("format", "Format", "format_type", "FORMAT_TYPE") and val is not None:
+                old_val = manif.format_type or manif.format
+                clean_fmt = validate_format_type(str(val), strict=False)
+                if clean_fmt:
+                    manif.format = clean_fmt
+                    manif.format_type = clean_fmt
+                    diff_log["manifestation"]["format_type"] = {"before": old_val, "after": clean_fmt}
+            elif field in ("label", "Label") and val is not None:
+                old_val = manif.label
+                manif.label = str(val).strip()[:255]
+                diff_log["manifestation"]["label"] = {"before": old_val, "after": manif.label}
+            elif field == "barcode" and val is not None:
+                old_val = manif.barcode
+                manif.barcode = str(val).strip()[:50]
+                diff_log["manifestation"]["barcode"] = {"before": old_val, "after": manif.barcode}
+            elif field == "ean" and val is not None:
+                old_val = manif.ean
+                manif.ean = str(val).strip()[:20]
+                diff_log["manifestation"]["ean"] = {"before": old_val, "after": manif.ean}
+            elif field == "upc" and val is not None:
+                old_val = manif.upc
+                manif.upc = str(val).strip()[:20]
+                diff_log["manifestation"]["upc"] = {"before": old_val, "after": manif.upc}
+            elif field in ("catalog_number", "catno") and val is not None:
+                old_val = manif.catalog_number
+                manif.catalog_number = str(val).strip()[:100]
+                diff_log["manifestation"]["catalog_number"] = {"before": old_val, "after": manif.catalog_number}
             elif val is not None:
                 old_val = manif_meta.get(field)
                 manif_meta[field] = val
@@ -1878,6 +1941,9 @@ def apply_custodian_provider_merge(
 
         if manif_prov:
             manif_meta["_provenance"] = manif_prov
+        pruned_lower = {"isbn13", "isbn", "publisher", "format_type", "authors", "author", "mechanics", "work_kind", "issn"}
+        for k in [key for key in manif_meta if str(key).lower() in pruned_lower]:
+            manif_meta.pop(k, None)
         sanitize_metadata_description(manif_meta)
         manif.meta = manif_meta
 
@@ -2117,6 +2183,8 @@ def merge_frbr_entities(
     source_id: int,
     target_id: int,
     user_id: Any | None = None,
+    *,
+    commit: bool = True,
 ) -> Any:
     """Merge two entities at the same FRBR level, reparenting children and contributions.
 
@@ -2131,6 +2199,9 @@ def merge_frbr_entities(
         source_id: The ID of the source entity (to be deleted).
         target_id: The ID of the target entity (to be kept).
         user_id: Optional UUID of the acting user for audit logging.
+        commit: When ``True`` (default), commit on success and roll back on
+            failure; when ``False``, flush changes so a caller's transaction
+            owns commit and rollback.
 
     Returns:
         The target entity (with merged children and metadata).
@@ -2143,23 +2214,29 @@ def merge_frbr_entities(
     if source_id == target_id:
         raise ValueError("Cannot merge an entity with itself")
 
-    source = _get_entity_or_raise(entity_type, source_id)
-    target = _get_entity_or_raise(entity_type, target_id)
-
-    if entity_type == "expression":
-        if source.language != target.language:
-            raise ValueError(f"Cannot merge Expressions with different languages: {source.language!r} vs {target.language!r}")
-        if source.content_type != target.content_type:
-            raise ValueError(f"Cannot merge Expressions with different content types: {source.content_type!r} vs {target.content_type!r}")
+    _get_entity_or_raise(entity_type, source_id)
+    _get_entity_or_raise(entity_type, target_id)
 
     entity_cls = _ENTITY_CLASS_MAP[entity_type]
 
     try:
         # Lock both rows in ascending id order so a concurrent merge of the same
-        # pair cannot interleave and double-consolidate.
+        # pair cannot interleave and double-consolidate, then validate against
+        # the locked DB state.
         locked = frbr_merge.lock_pair(entity_cls, source_id, target_id)
-        if len(locked) != 2:
+        by_id = {row.id: row for row in locked}
+        if source_id not in by_id or target_id not in by_id:
             raise ValueError("One of the entities no longer exists; the merge was aborted")
+        source = by_id[source_id]
+        target = by_id[target_id]
+
+        if entity_type == "expression":
+            if source.language != target.language:
+                raise ValueError(f"Cannot merge Expressions with different languages: {source.language!r} vs {target.language!r}")
+            if source.content_type != target.content_type:
+                raise ValueError(
+                    f"Cannot merge Expressions with different content types: {source.content_type!r} vs {target.content_type!r}"
+                )
 
         # Re-point every referencing table for this tier.  Child entities and
         # contributions are included in the map, so this replaces the previous
@@ -2190,12 +2267,52 @@ def merge_frbr_entities(
             extra_diff=extra_diff,
         )
 
+        # Tombstone pending duplicate candidates referencing the source entity
+        # in the same transaction so no stale review row outlives the merge.
+        now = datetime.now(UTC)
+        db.session.execute(
+            update(DuplicateCandidate)
+            .where(
+                DuplicateCandidate.entity_tier == entity_type,
+                DuplicateCandidate.status == DUPLICATE_STATUS_PENDING,
+                or_(
+                    and_(DuplicateCandidate.source_id == source_id, DuplicateCandidate.target_id == target_id),
+                    and_(DuplicateCandidate.source_id == target_id, DuplicateCandidate.target_id == source_id),
+                ),
+            )
+            .values(
+                status=DUPLICATE_STATUS_MERGED,
+                resolved_at=now,
+                resolved_by_id=user_id,
+            )
+        )
+        db.session.execute(
+            update(DuplicateCandidate)
+            .where(
+                DuplicateCandidate.entity_tier == entity_type,
+                DuplicateCandidate.status == DUPLICATE_STATUS_PENDING,
+                or_(
+                    DuplicateCandidate.source_id == source_id,
+                    DuplicateCandidate.target_id == source_id,
+                ),
+            )
+            .values(
+                status=DUPLICATE_STATUS_DISMISSED,
+                resolved_at=now,
+                resolved_by_id=user_id,
+            )
+        )
+
         # Drop the source with a Core-level DELETE; an ORM delete would cascade
         # delete-orphan over re-pointed children (see frbr_merge.delete_source_row).
         frbr_merge.delete_source_row(source)
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         raise
 
     return target
@@ -4063,20 +4180,20 @@ def _eager_load_items_fallback(items: list[Any]) -> list[Any]:
     needs_hydration = False
     for it in orm_items:
         try:
-            insp = sa_inspect(it)
+            insp = sqlalchemy.inspect(it)
             if hasattr(it, "manifestation_id"):
                 if "manifestation" in insp.unloaded:
                     needs_hydration = True
                     break
                 m = it.manifestation
                 if m is not None:
-                    m_insp = sa_inspect(m)
+                    m_insp = sqlalchemy.inspect(m)
                     if "expression" in m_insp.unloaded:
                         needs_hydration = True
                         break
                     e = m.expression
                     if e is not None:
-                        e_insp = sa_inspect(e)
+                        e_insp = sqlalchemy.inspect(e)
                         if "work" in e_insp.unloaded:
                             needs_hydration = True
                             break
@@ -4086,7 +4203,7 @@ def _eager_load_items_fallback(items: list[Any]) -> list[Any]:
                     break
                 e = it.expression
                 if e is not None:
-                    e_insp = sa_inspect(e)
+                    e_insp = sqlalchemy.inspect(e)
                     if "work" in e_insp.unloaded:
                         needs_hydration = True
                         break
@@ -4180,6 +4297,7 @@ def stream_collection_to_rdf(
         elif output_format == "turtle":
             chunk_ttl = g.serialize(format="turtle")
             if first_chunk:
+                first_chunk = False
                 yield chunk_ttl
             else:
                 lines = [

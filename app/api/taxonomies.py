@@ -78,7 +78,9 @@ def extract_taxonomies_data(
     if category:
         base_item_q = base_item_q.filter(Expression.content_type == category)
     if format_filter:
-        base_item_q = base_item_q.filter(Manifestation.meta["format"].as_string() == format_filter)
+        base_item_q = base_item_q.filter(
+            func.coalesce(Manifestation.format, Manifestation.format_type, Manifestation.meta["format"].as_string()) == format_filter
+        )
     if genre_filter:
         base_item_q = base_item_q.filter(
             db.or_(
@@ -113,6 +115,7 @@ def extract_taxonomies_data(
 
     coalesced_pub = func.coalesce(  # pylint: disable=assignment-from-no-return
         Manifestation.publisher,
+        db.case((Expression.content_type == "music", Manifestation.label), else_=None),
         Manifestation.meta["Publisher"].as_string(),
         Manifestation.meta["publisher"].as_string(),
         db.case((Expression.content_type == "music", Manifestation.meta["label"].as_string()), else_=None),
@@ -165,7 +168,10 @@ def extract_taxonomies_data(
 
     genres_set: set[str] = set()
     if w_ids:
-        works_meta = db.session.query(Work.meta).filter(Work.id.in_(w_ids)).all()
+        works_meta: list[Any] = []
+        for idx in range(0, len(w_ids), 500):
+            chunk = w_ids[idx : idx + 500]
+            works_meta.extend(db.session.query(Work.meta).filter(Work.id.in_(chunk)).all())
         for row in works_meta:
             meta = row[0]
             if meta:

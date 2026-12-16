@@ -351,7 +351,19 @@ def _delete_account_rows(user: User) -> int:
     Returns:
         The number of rows removed by explicit bulk statements.
     """
+    from app.db.core import Item
+    from app.db.roadmap import RoadmapItem
+
     removed = 0
+    # Clear roadmap entries referencing this user's roadmaps or items before deleting
+    # ReadingRoadmap / Item rows (prevents RESTRICT/ordering issues across SQLite & PG).
+    user_roadmap_ids = select(ReadingRoadmap.id).where(ReadingRoadmap.user_id == user.id)
+    user_item_ids = select(Item.id).where(Item.owner_id == user.id)
+    rm_result = db.session.execute(
+        delete(RoadmapItem).where((RoadmapItem.roadmap_id.in_(user_roadmap_ids)) | (RoadmapItem.item_id.in_(user_item_ids)))
+    )
+    removed += int(getattr(rm_result, "rowcount", 0) or 0)
+
     for model, column in NOT_NULL_USER_REFERENCES:
         result = db.session.execute(delete(model).where(getattr(model, column) == user.id))
         removed += int(getattr(result, "rowcount", 0) or 0)

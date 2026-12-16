@@ -345,25 +345,35 @@ def get_wishlist() -> Response | tuple[Response, int]:
         paginated_intents = db.session.execute(stmt.order_by(*order_clauses).limit(limit).offset(offset)).scalars().unique().all()
         paginated = [_serialize_intent(intent, user_id) for intent in paginated_intents]
     else:
-        # Pre-filter for work_type, medium_type, and category (applied post-serialization)
+        # Bounded streaming batch scan for post-serialization filters (avoids loading all rows at once)
         from app.core.taxonomy import FORMAT_ALIAS_TO_CATEGORY
 
-        all_intents = db.session.execute(stmt.order_by(*order_clauses)).scalars().unique().all()
-        data = []
-        for intent in all_intents:
-            serialized = _serialize_intent(intent, user_id)
-            if work_type_filter and serialized.get("work_type") != work_type_filter:
-                continue
-            if medium_type_filter and serialized.get("medium_type") != medium_type_filter:
-                continue
-            if normalized_categories:
-                raw_cat = (serialized.get("content_type") or "").strip().lower()
-                resolved_cat = FORMAT_ALIAS_TO_CATEGORY.get(raw_cat, raw_cat)
-                if resolved_cat not in normalized_categories and raw_cat not in normalized_categories:
+        paginated = []
+        total = 0
+        scan_offset = 0
+        batch_size = 200
+        ordered_stmt = stmt.order_by(*order_clauses)
+        while True:
+            batch = db.session.execute(ordered_stmt.limit(batch_size).offset(scan_offset)).scalars().unique().all()
+            if not batch:
+                break
+            for intent in batch:
+                serialized = _serialize_intent(intent, user_id)
+                if work_type_filter and serialized.get("work_type") != work_type_filter:
                     continue
-            data.append(serialized)
-        total = len(data)
-        paginated = data[offset : offset + limit]
+                if medium_type_filter and serialized.get("medium_type") != medium_type_filter:
+                    continue
+                if normalized_categories:
+                    raw_cat = (serialized.get("content_type") or "").strip().lower()
+                    resolved_cat = FORMAT_ALIAS_TO_CATEGORY.get(raw_cat, raw_cat)
+                    if resolved_cat not in normalized_categories and raw_cat not in normalized_categories:
+                        continue
+                if total >= offset and len(paginated) < limit:
+                    paginated.append(serialized)
+                total += 1
+            if len(batch) < batch_size:
+                break
+            scan_offset += batch_size
 
     return jsonify(
         {
@@ -437,6 +447,9 @@ def create_wishlist_item() -> Response | tuple[Response, int]:  # pylint: disabl
         db.session.commit()
         serialized = _serialize_intent(intent, user_id)
         return jsonify({"success": True, "data": serialized, "error": None}), 201
+    except db.exc.IntegrityError:
+        db.session.rollback()
+        return jsonify({"success": False, "data": None, "error": "Wishlist entry already exists for this target"}), 409
     except (db.exc.SQLAlchemyError, db.exc.DBAPIError) as e:
         db.session.rollback()
         logger.exception("Failed to create wishlist item for user %s: %s", user_id, e)

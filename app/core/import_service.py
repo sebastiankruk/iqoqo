@@ -30,6 +30,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.cache import cache
+from app.core.f3_validation import ISBNValidationError, normalize_isbn
+from app.core.frbr_service import derive_sort_title
 from app.core.metadata_lake_service import MetadataLakeService, normalize_identifier
 from app.core.taxonomy import MediaCategory, MediaFormat
 from app.db import db
@@ -37,6 +39,7 @@ from app.db.models import (
     ITEM_VISIBILITIES,
     Contributor,
     Expression,
+    ExpressionContribution,
     Item,
     ItemStatusLog,
     Manifestation,
@@ -109,16 +112,35 @@ def _parse_date(raw: Any) -> datetime | None:
     text = sanitize_csv_cell(raw)
     if not text:
         return None
+    normalized_iso = text[:-1] + "+00:00" if text.endswith("Z") else text
     try:
-        parsed = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(normalized_iso)
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except ValueError:
         pass
-    for fmt in ("%Y/%m/%d", "%Y-%m-%d", "%d/%m/%Y"):
+    for fmt in ("%Y/%m/%d", "%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%b %d, %Y", "%B %d, %Y", "%Y-%m", "%Y"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=UTC)
         except ValueError:
             continue
+    return None
+
+
+def _normalize_import_isbn13(isbn13: Any, isbn10: Any) -> str | None:
+    """Resolve and normalize ISBN-13 / ISBN-10 candidates to canonical 13-digit ISBN-13."""
+    for candidate in (isbn13, isbn10):
+        if not candidate or not isinstance(candidate, str):
+            continue
+        cleaned = re.sub(r"[-\s]+", "", candidate.strip()).upper()
+        if not cleaned:
+            continue
+        try:
+            normalized = normalize_isbn(cleaned)
+            if normalized:
+                return normalized
+        except ISBNValidationError:
+            if len(cleaned) == 13 and cleaned.isdigit():
+                return cleaned
     return None
 
 
@@ -171,8 +193,9 @@ def parse_goodreads_csv(csv_text: str) -> list[dict[str, Any]]:
 
         title = sanitize_csv_cell(raw_row.get("Title"))
         author = sanitize_csv_cell(raw_row.get("Author"))
-        isbn13 = _clean_goodreads_isbn(raw_row.get("ISBN13"))
-        isbn10 = _clean_goodreads_isbn(raw_row.get("ISBN"))
+        raw_isbn13 = _clean_goodreads_isbn(raw_row.get("ISBN13"))
+        raw_isbn10 = _clean_goodreads_isbn(raw_row.get("ISBN"))
+        isbn13 = _normalize_import_isbn13(raw_isbn13, raw_isbn10)
         publisher = sanitize_csv_cell(raw_row.get("Publisher"))
         pub_year = _parse_int(raw_row.get("Year Published")) or _parse_int(raw_row.get("Original Publication Year"))
         shelf = sanitize_csv_cell(raw_row.get("Exclusive Shelf")) or "read"
@@ -185,7 +208,7 @@ def parse_goodreads_csv(csv_text: str) -> list[dict[str, Any]]:
             s.strip() for s in raw_shelves.split(",") if s.strip() and s.strip().lower() not in ("read", "to-read", "currently-reading")
         ]
         binding = sanitize_csv_cell(raw_row.get("Binding"))
-        external_id = sanitize_csv_cell(raw_row.get("Book Id")) or isbn13 or isbn10 or f"row-{idx + 1}"
+        external_id = sanitize_csv_cell(raw_row.get("Book Id")) or isbn13 or raw_isbn10 or f"row-{idx + 1}"
 
         sanitized_raw = {sanitize_csv_cell(k): sanitize_csv_cell(v) for k, v in raw_row.items() if k is not None}
         rows.append(
@@ -196,8 +219,8 @@ def parse_goodreads_csv(csv_text: str) -> list[dict[str, Any]]:
                 "title": title,
                 "authors": [author] if author else [],
                 "isbn13": isbn13,
-                "isbn10": isbn10,
-                "identifier": isbn13 or isbn10,
+                "isbn10": raw_isbn10,
+                "identifier": isbn13 or raw_isbn10,
                 "publisher": publisher or None,
                 "publication_year": pub_year,
                 "format": _map_goodreads_format(binding),
@@ -257,7 +280,7 @@ def parse_discogs_csv(csv_text: str) -> list[dict[str, Any]]:
                 "format": _map_discogs_format(fmt),
                 "media_category": MediaCategory.MUSIC,
                 "exclusive_shelf": "owned",
-                "status": "want_to_read",
+                "status": "want_to_listen",
                 "date_read": None,
                 "my_rating": rating,
                 "genres": [],
@@ -347,7 +370,7 @@ def fetch_discogs_user_collection(username: str, token: str | None = None, *, ma
                 "format": _map_discogs_format(fmt_name),
                 "media_category": MediaCategory.MUSIC,
                 "exclusive_shelf": "owned",
-                "status": "want_to_read",
+                "status": "want_to_listen",
                 "date_read": None,
                 "my_rating": _parse_int(rel.get("rating")) or None,
                 "genres": [sanitize_csv_cell(g) for g in (info.get("genres") or []) if g],
@@ -359,7 +382,7 @@ def fetch_discogs_user_collection(username: str, token: str | None = None, *, ma
 
 
 def _find_matching_manifestation(row: dict[str, Any]) -> Manifestation | None:
-    isbn13 = row.get("isbn13")
+    isbn13 = _normalize_import_isbn13(row.get("isbn13"), row.get("isbn10"))
     isbn10 = row.get("isbn10")
     catno = _normalize_catalog_number(row.get("catalog_number"))
     title = row.get("title")
@@ -367,7 +390,7 @@ def _find_matching_manifestation(row: dict[str, Any]) -> Manifestation | None:
     conditions = []
     if isbn13:
         conditions.append(Manifestation.isbn13 == isbn13)
-    if isbn10:
+    if isbn10 and isbn10 != isbn13:
         conditions.append(Manifestation.isbn13 == isbn10)
     if catno:
         conditions.append(Manifestation.catalog_number == catno)
@@ -399,7 +422,14 @@ def _prefetch_preview_manifestations(
     rows: list[dict[str, Any]],
 ) -> tuple[dict[str, int], dict[str, int], dict[tuple[str, str | None], int]]:
     """Batch-load matching Manifestation IDs for preview rows in chunked SQL IN queries."""
-    isbns = sorted({val for row in rows for val in (row.get("isbn13"), row.get("isbn10")) if val})
+    isbns = sorted(
+        {
+            val
+            for row in rows
+            for val in (row.get("isbn13"), row.get("isbn10"), _normalize_import_isbn13(row.get("isbn13"), row.get("isbn10")))
+            if val
+        }
+    )
     catnos = sorted({c for row in rows if (c := _normalize_catalog_number(row.get("catalog_number")))})
     titles = sorted({t for row in rows if (t := row.get("title"))})
 
@@ -463,8 +493,10 @@ def preview_import_rows(
             status_cls = "unresolvable"
         else:
             catno = _normalize_catalog_number(row.get("catalog_number"))
+            norm_isbn13 = _normalize_import_isbn13(row.get("isbn13"), row.get("isbn10"))
             existing_manif_id = (
                 by_isbn.get(str(row.get("isbn13") or ""))
+                or (by_isbn.get(norm_isbn13) if norm_isbn13 else None)
                 or by_isbn.get(str(row.get("isbn10") or ""))
                 or (by_catno.get(catno) if catno else None)
                 or by_title_fmt.get((str(title), row.get("format")))
@@ -605,8 +637,17 @@ def execute_import_rows(
                 if row.get("genres"):
                     work_meta["genres"] = row["genres"]
 
-                work = Work(title=title, meta=work_meta)
+                work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
                 db.session.add(work)
+                db.session.flush()
+
+                is_music = row.get("media_category") == MediaCategory.MUSIC
+                expr = Expression(
+                    work_id=work.id,
+                    content_type=row.get("media_category") or MediaCategory.TEXT,
+                    language="en",
+                )
+                db.session.add(expr)
                 db.session.flush()
 
                 for seq, author_name in enumerate(row.get("authors") or []):
@@ -617,31 +658,38 @@ def execute_import_rows(
                         contrib = Contributor(name=author_name, type="person")
                         db.session.add(contrib)
                         db.session.flush()
-                    db.session.add(
-                        WorkContribution(
-                            work_id=work.id,
-                            contributor_id=contrib.id,
-                            role="artist" if row.get("media_category") == MediaCategory.MUSIC else "author",
-                            sequence=seq,
+                    if is_music:
+                        db.session.add(
+                            ExpressionContribution(
+                                expression_id=expr.id,
+                                contributor_id=contrib.id,
+                                role="performer",
+                                sequence=seq,
+                            )
                         )
-                    )
+                    else:
+                        db.session.add(
+                            WorkContribution(
+                                work_id=work.id,
+                                contributor_id=contrib.id,
+                                role="author",
+                                sequence=seq,
+                            )
+                        )
 
-                expr = Expression(
-                    work_id=work.id,
-                    content_type=row.get("media_category") or MediaCategory.TEXT,
-                    language="en",
-                )
-                db.session.add(expr)
-                db.session.flush()
-
+                raw_pub = row.get("publisher")
+                clean_pub = str(raw_pub).strip()[:255] if isinstance(raw_pub, str) and raw_pub.strip() else None
+                raw_fmt = row.get("format") or MediaFormat.BOOK
+                clean_fmt = str(raw_fmt).strip().lower()[:50] if str(raw_fmt).strip() else MediaFormat.BOOK
                 manif = Manifestation(
                     expression_id=expr.id,
-                    isbn13=row.get("isbn13") or row.get("isbn10"),
+                    isbn13=_normalize_import_isbn13(row.get("isbn13"), row.get("isbn10")),
                     catalog_number=_normalize_catalog_number(row.get("catalog_number")),
-                    publisher=row.get("publisher"),
+                    publisher=clean_pub,
+                    label=clean_pub if is_music else None,
                     publication_year=row.get("publication_year"),
-                    format=row.get("format") or MediaFormat.BOOK,
-                    format_type=row.get("format") or MediaFormat.BOOK,
+                    format=clean_fmt,
+                    format_type=clean_fmt,
                     meta={"title": title},
                 )
                 db.session.add(manif)
@@ -690,10 +738,11 @@ def execute_import_rows(
             ):
                 skipped_owned += 1
             else:
+                default_status = "want_to_listen" if row.get("media_category") == MediaCategory.MUSIC else "want_to_read"
                 new_item = Item(
                     manifestation_id=manif.id,
                     owner_id=user_id,
-                    status=row.get("status") or "want_to_read",
+                    status=row.get("status") or default_status,
                     collection_status="available",
                     physical_location=row.get("physical_location"),
                     visibility=norm_vis,

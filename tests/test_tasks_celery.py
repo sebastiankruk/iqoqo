@@ -303,3 +303,109 @@ def test_batch_link_catalog_lod_task_writes_heartbeat_and_clears_on_finish(app):
         assert cache.get(LOD_ACTIVE_TASK_CACHE_KEY) is None
         assert get_lod_task_meta(task_id) is None
         assert InstanceSettings.get_value("ACTIVE_LOD_TASK_ID") is None
+
+
+def test_context_task_get_app_is_thread_safe_and_celery_timeouts_configured():
+    """Concurrent ContextTask.get_app calls initialize Flask once; timeouts & prefetch configured."""
+    import threading
+    import time
+
+    from app.core.celery_app import ContextTask, celery
+
+    assert celery.conf.worker_prefetch_multiplier == 1
+    assert celery.conf.broker_transport_options == {
+        "socket_connect_timeout": 2,
+        "socket_timeout": 2,
+        "retry_on_timeout": False,
+    }
+    assert celery.conf.redis_socket_connect_timeout == 2
+    assert celery.conf.redis_socket_timeout == 2
+    assert celery.conf.redis_retry_on_timeout is False
+
+    saved_app = ContextTask._flask_app
+    create_calls = 0
+    sentinel_app = object()
+
+    def _slow_create_app():
+        nonlocal create_calls
+        create_calls += 1
+        time.sleep(0.02)
+        return sentinel_app
+
+    try:
+        ContextTask._flask_app = None
+        results: list[object] = []
+        with patch("app.create_app", side_effect=_slow_create_app):
+
+            def _worker():
+                results.append(ContextTask.get_app())
+
+            threads = [threading.Thread(target=_worker) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=2)
+
+        assert create_calls == 1
+        assert results == [sentinel_app] * 4
+    finally:
+        ContextTask._flask_app = saved_app
+
+
+def test_lod_relink_kombu_error_returns_503(app, client, admin_headers):
+    """Broker unavailability on manifestation LOD relink returns 503 rather than mock-task-id."""
+    from kombu.exceptions import OperationalError as KombuOperationalError
+
+    from app.db import db
+    from app.db.models import Expression, Manifestation, Work
+
+    with app.app_context():
+        work = Work(title="Queue Test Work")
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, language="eng")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, publisher="Test Pub")
+        db.session.add(manif)
+        db.session.commit()
+        manif_id = manif.id
+
+    with patch("app.core.tasks.link_manifestation_lod_task.delay", side_effect=KombuOperationalError("Broker down")):
+        res = client.post(
+            f"/api/manifestations/{manif_id}/semantic-links/relink",
+            headers=admin_headers,
+        )
+    assert res.status_code == 503
+    body = res.get_json()
+    assert body["success"] is False
+    assert "mock-task-id" not in str(body)
+
+
+def test_lod_cleanup_validates_and_bounds_batch_size(app, client, admin_headers):
+    """POST /admin/lod/cleanup rejects out-of-range batch_size and bounds task SQL query."""
+    from app.core.tasks import cleanup_lod_links_task
+    from app.db import db
+    from app.db.models import SemanticLink
+
+    with app.app_context():
+        for idx in range(3):
+            db.session.add(
+                SemanticLink(
+                    entity_type="work",
+                    entity_id=idx + 1,
+                    authority="wikidata",
+                    external_uri=f"https://www.wikidata.org/entity/Q{9000 + idx}",
+                    pref_label=f"Cleanup Test {idx}",
+                    confidence=0.95,
+                    status="accepted",
+                )
+            )
+        db.session.commit()
+
+        bounded = cleanup_lod_links_task(dry_run=True, batch_size=2, actor_id=1)
+        assert bounded["total_evaluated"] == 2
+
+    assert client.post("/api/v1/admin/lod/cleanup", json={"batch_size": 0}, headers=admin_headers).status_code == 400
+    assert client.post("/api/v1/admin/lod/cleanup", json={"batch_size": 501}, headers=admin_headers).status_code == 400
+    assert client.post("/api/v1/admin/lod/cleanup", json={"batch_size": True}, headers=admin_headers).status_code == 400

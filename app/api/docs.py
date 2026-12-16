@@ -51,7 +51,7 @@ def _get_route_tag(path: str) -> str:
         return "Items"
     if any(path.startswith(f"/api/{prefix}") for prefix in ("work", "expression", "manifestation", "collections", "catalog")):
         return "Catalog"
-    if path.startswith("/api/scanner") or path.startswith("/api/isbn"):
+    if path.startswith("/api/scanner") or path.startswith("/api/scan") or path.startswith("/api/v1/scan") or path.startswith("/api/isbn"):
         return "Scanner"
     if path.startswith("/api/lending"):
         return "Lending"
@@ -59,7 +59,7 @@ def _get_route_tag(path: str) -> str:
         return "Notifications"
     if path.startswith("/api/wishlist"):
         return "Wishlist"
-    if path.startswith("/api/events"):
+    if path.startswith("/api/events") or path.startswith("/api/v1/events"):
         return "Events"
     if path.startswith("/api/sparql") or path.startswith("/sparql"):
         return "SPARQL"
@@ -223,7 +223,7 @@ def create_spec() -> APISpec:
                 "totp_enabled": {"type": "boolean", "description": "True if TOTP two-factor authentication is active."},
                 "default_item_visibility": {
                     "type": "string",
-                    "enum": ["private", "friends_only", "public"],
+                    "enum": ["public", "friends_only", "shared", "private"],
                     "description": "Default visibility assigned to new collection items.",
                 },
                 "federated_profile": {"type": "boolean", "description": "True if public WebFinger and Actor profile are enabled."},
@@ -332,8 +332,8 @@ def create_spec() -> APISpec:
                 "collection_status": {"type": "string", "description": "Inventory status (available, lent, lost, wish_list)."},
                 "visibility": {
                     "type": "string",
-                    "enum": ["private", "friends_only", "public"],
-                    "description": "Three-tier visibility level.",
+                    "enum": ["public", "friends_only", "shared", "private"],
+                    "description": "Four-tier visibility level.",
                 },
                 "is_hidden": {"type": "boolean", "description": "Privacy flag indicating item is excluded from federation."},
             },
@@ -592,7 +592,10 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 }
                             },
                         }
-                elif openapi_path == "/api/admin/maintenance/repair-authors" and method == "post":
+                elif (
+                    openapi_path in ("/api/admin/maintenance/repair-authors", "/api/v1/admin/maintenance/repair-authors")
+                    and method == "post"
+                ):
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {
                             "required": False,
@@ -691,7 +694,7 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "in": "query",
                         "required": False,
                         "schema": {"type": "string"},
-                        "description": "Comma-separated visibility filter (public, friends_only, private, hidden).",
+                        "description": "Comma-separated visibility filter (public, friends_only, shared, private, hidden).",
                     }
                     expr_kind_param = {
                         "name": "expression_kind",
@@ -1023,12 +1026,12 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                             "pages_read": {
                                                 "type": ["integer", "null"],
                                                 "minimum": 1,
-                                                "maximum": 50000,
+                                                "maximum": 5000,
                                                 "description": "Optional number of pages read during the session.",
                                             },
                                             "note": {
                                                 "type": ["string", "null"],
-                                                "maxLength": 500,
+                                                "maxLength": 280,
                                                 "description": "Optional private note for the reading session.",
                                             },
                                         },
@@ -1504,7 +1507,7 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/scan/offline-stubs" and method == "post":
+                elif openapi_path in ("/api/scan/offline-stubs", "/api/v1/scan/offline-stubs") and method == "post":
                     operation["requestBody"] = {
                         "required": True,
                         "content": {
@@ -1534,7 +1537,10 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/admin/etl/plugins/{plugin_name}" and method in ("put", "patch"):
+                elif openapi_path in ("/api/admin/etl/plugins/{plugin_name}", "/api/v1/admin/etl/plugins/{plugin_name}") and method in (
+                    "put",
+                    "patch",
+                ):
                     operation["requestBody"] = {
                         "required": True,
                         "content": {
@@ -1550,7 +1556,7 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/admin/covers/refetch-ai" and method == "post":
+                elif openapi_path in ("/api/admin/covers/refetch-ai", "/api/v1/admin/covers/refetch-ai") and method == "post":
                     operation["requestBody"] = {
                         "required": False,
                         "content": {

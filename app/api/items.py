@@ -1004,7 +1004,8 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
         )
     except (db.exc.SQLAlchemyError, db.exc.DBAPIError) as e:
         db.session.rollback()
-        return jsonify({"success": False, "data": None, "error": str(e)}), 500
+        logger.exception("Failed to update physical item %s: %s", item_id, e)
+        return jsonify({"success": False, "data": None, "error": "An internal database error occurred while processing the request."}), 500
 
 
 @api_bp.route("/items/<int:item_id>", methods=["PUT", "PATCH"])
@@ -1016,6 +1017,10 @@ def update_item(item_id: int):
     Only positive IDs are accepted. Wishlist operations are handled by
     the dedicated ``/api/wishlist`` blueprint.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user_id = getattr(g, "user_id", None)
     user = db.session.get(User, user_id) if user_id else None
     return _update_physical_item(item_id, user_id, user)
@@ -1028,6 +1033,22 @@ def _delete_physical_item(item_id: int, user_id: uuid.UUID | None) -> tuple[Resp
 
     if not user_id or not verify_item_ownership(item_id, user_id):
         return jsonify({"success": False, "data": None, "error": "Forbidden"}), 403
+
+    from app.db.roadmap import RoadmapItem
+
+    referenced = db.session.execute(select(RoadmapItem.id).where(RoadmapItem.item_id == item_id).limit(1)).scalar_one_or_none()
+    if referenced is not None:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "Item cannot be deleted because it is referenced by a reading roadmap. Remove the roadmap entry first.",
+                    "code": 409,
+                }
+            ),
+            409,
+        )
 
     user_obj = db.session.get(User, user_id)
     item_clone = Item(id=item.id, is_hidden=item.is_hidden, manifestation_id=item.manifestation_id)
@@ -1069,6 +1090,10 @@ def delete_item(item_id: int):
 
     Only the item is removed; the manifestation it referenced is left intact,
     because a work may still be shelved on another copy."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user_id = getattr(g, "user_id", None)
     try:
         return _delete_physical_item(item_id, user_id)
@@ -1087,7 +1112,8 @@ def delete_item(item_id: int):
                 ),
                 409,
             )
-        return jsonify({"success": False, "data": None, "error": str(e)}), 500
+        logger.exception("Failed to delete physical item %s: %s", item_id, e)
+        return jsonify({"success": False, "data": None, "error": "An internal database error occurred while processing the request."}), 500
 
 
 @api_bp.route("/items/<int:item_id>/collections", methods=["GET"])
@@ -1179,6 +1205,10 @@ def add_item_to_collection(item_id: int) -> Response | tuple[Response, int]:
     authenticated user. Virtual wishlist items (item_id < 0) are rejected
     because they have no physical copy to shelve.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     validated, err = _guard_add_item_to_collection(item_id)
     if err is not None:
         return err
@@ -1208,6 +1238,10 @@ def remove_item_from_collection(item_id: int, collection_id: int) -> Response | 
 
     Removes the UserCollectionItem association without deleting the Item itself.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user_id = getattr(g, "user_id", None)
 
     item = db.session.get(Item, item_id)

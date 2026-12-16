@@ -21,6 +21,7 @@ import logging
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import Any
 
 from flask import Response, g, jsonify, make_response, request, send_from_directory, stream_with_context
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
@@ -437,6 +438,117 @@ def export_data():
     return response
 
 
+def _rdf_graph_to_import_data(rdf_graph: Any) -> dict[str, Any]:
+    """Convert an SHACL-validated RDF graph into native DataManager.import_data JSON shape."""
+    from rdflib import RDF, RDFS, Namespace
+
+    schema_ns = Namespace("https://schema.org/")
+    schema_http = Namespace("http://schema.org/")
+    dcterms = Namespace("http://purl.org/dc/terms/")
+    frbr = Namespace("http://purl.org/vocab/frbr/core#")
+    frbrer = Namespace("http://iflastandards.info/ns/frbr/frbrer/")
+
+    work_types = {frbr.Work, frbrer.Work}
+    expr_types = {frbr.Expression, frbrer.Expression}
+    manif_types = {
+        frbr.Manifestation,
+        frbrer.Manifestation,
+        schema_ns.CreativeWork,
+        schema_ns.Book,
+        schema_http.CreativeWork,
+        schema_http.Book,
+    }
+
+    def _first_lit(subject: Any, *predicates: Any) -> str | None:
+        for pred in predicates:
+            for obj in rdf_graph.objects(subject, pred):
+                text = str(obj).strip()
+                if text:
+                    return text
+        return None
+
+    def _first_ref(subject: Any, *predicates: Any) -> Any:
+        for pred in predicates:
+            for obj in rdf_graph.objects(subject, pred):
+                return obj
+        return None
+
+    typed_subjects: dict[Any, set[Any]] = {}
+    for subj, _, rdf_type in rdf_graph.triples((None, RDF.type, None)):
+        typed_subjects.setdefault(subj, set()).add(rdf_type)
+
+    work_nodes: list[Any] = []
+    expr_nodes: list[Any] = []
+    manif_nodes: list[Any] = []
+    for subj, types in typed_subjects.items():
+        if types & manif_types and not (types & expr_types) and not (types & work_types):
+            manif_nodes.append(subj)
+        elif types & expr_types:
+            expr_nodes.append(subj)
+        elif types & work_types:
+            work_nodes.append(subj)
+
+    work_map = {node: idx for idx, node in enumerate(work_nodes, start=1)}
+    expr_map = {node: idx for idx, node in enumerate(expr_nodes, start=1)}
+
+    # Collect manifestation titles for Works that omit a standalone title triple
+    work_fallback_title: dict[Any, str] = {}
+    manifestations_out: list[dict[str, Any]] = []
+    for idx, m_node in enumerate(manif_nodes, start=1):
+        expr_ref = _first_ref(m_node, frbrer.embodimentOf, frbr.embodimentOf)
+        if expr_ref is None:
+            continue
+        if expr_ref not in expr_map:
+            expr_nodes.append(expr_ref)
+            expr_map[expr_ref] = len(expr_nodes)
+        title = _first_lit(m_node, schema_ns.name, schema_http.name, dcterms.title, RDFS.label) or "Untitled"
+        work_ref = _first_ref(expr_ref, frbrer.expressionOf, frbr.realizationOf, frbr.expressionOf)
+        if work_ref is not None and work_ref not in work_fallback_title:
+            work_fallback_title[work_ref] = title
+        manifestations_out.append(
+            {
+                "id": idx,
+                "expression_id": expr_map[expr_ref],
+                "isbn13": _first_lit(m_node, schema_ns.isbn, schema_http.isbn),
+                "title": title,
+                "publisher": _first_lit(m_node, schema_ns.publisher, schema_http.publisher),
+            }
+        )
+
+    expressions_out: list[dict[str, Any]] = []
+    for expr_node in expr_nodes:
+        work_ref = _first_ref(expr_node, frbrer.expressionOf, frbr.realizationOf, frbr.expressionOf)
+        if work_ref is None:
+            continue
+        if work_ref not in work_map:
+            work_nodes.append(work_ref)
+            work_map[work_ref] = len(work_nodes)
+        expressions_out.append(
+            {
+                "id": expr_map[expr_node],
+                "work_id": work_map[work_ref],
+                "language": _first_lit(expr_node, schema_ns.inLanguage, schema_http.inLanguage, dcterms.language) or "en",
+                "expression_type": "text",
+            }
+        )
+
+    works_out: list[dict[str, Any]] = []
+    for w_node in work_nodes:
+        w_title = (
+            _first_lit(w_node, schema_ns.name, schema_http.name, dcterms.title, RDFS.label)
+            or work_fallback_title.get(w_node)
+            or "Untitled Work"
+        )
+        works_out.append({"id": work_map[w_node], "title": w_title})
+
+    return {
+        "works": works_out,
+        "expressions": expressions_out,
+        "manifestations": manifestations_out,
+        "items": [],
+    }
+
+
 @api_bp.route("/admin/import", methods=["POST"])
 @require_auth
 @admin_required
@@ -446,13 +558,34 @@ def import_data():
         clear_existing = request.args.get("clear_existing", "false").lower() == "true"
 
         # Detect RDF format imports and validate with SHACL
-        content_type = request.content_type or ""
-        if content_type in ("text/turtle", "application/ld+json") or request.args.get("format") in ("turtle", "json-ld"):
-            rdf_format = "turtle" if "turtle" in content_type or request.args.get("format") == "turtle" else "json-ld"
-            rdf_data = request.get_data(as_text=True)
+        content_type = (request.content_type or "").split(";", 1)[0].strip().lower()
+        fmt_arg = (request.args.get("format") or "").strip().lower()
+        is_rdf_request = content_type in ("text/turtle", "application/ld+json") or fmt_arg in ("turtle", "json-ld")
+        if is_rdf_request:
+            rdf_format = "turtle" if ("turtle" in content_type or fmt_arg == "turtle") else "json-ld"
+            if "file" in request.files:
+                rdf_data = request.files["file"].read().decode("utf-8", errors="replace")
+            else:
+                rdf_data = request.get_data(as_text=True)
+            if not rdf_data or not rdf_data.strip():
+                return jsonify({"error": "No RDF data provided"}), 400
+            from rdflib import Graph
+            from rdflib.exceptions import Error as RdflibError
+
             conforms, report = validate_rdf_string(rdf_data, rdf_format)
             if not conforms:
                 return jsonify({"error": "SHACL validation failed", "report": report}), 422
+            rdf_graph = Graph()
+            try:
+                rdf_graph.parse(data=rdf_data, format=rdf_format)
+            except (RdflibError, ValueError, SyntaxError, TypeError, LookupError) as parse_exc:
+                logger.warning("Failed to parse %s RDF payload after SHACL check: %s", rdf_format, parse_exc)
+                return jsonify({"error": f"Invalid {rdf_format} RDF payload"}), 400
+            data = _rdf_graph_to_import_data(rdf_graph)
+            if not any(data.get(k) for k in ("works", "expressions", "manifestations")):
+                return jsonify({"error": "No importable FRBR entities found in RDF payload"}), 400
+            counts = DataManager.import_data(data, clear_existing=clear_existing, default_owner_id=g.user_id)
+            return jsonify({"status": "success", "imported": counts})
 
         if request.is_json:
             data = request.get_json(silent=True)
@@ -468,10 +601,12 @@ def import_data():
         return jsonify({"status": "success", "imported": counts})
     except ValueError as e:
         db.session.rollback()
-        return jsonify({"error": str(e)}), 400
+        logger.warning("Data import validation error: %s", e)
+        return jsonify({"error": "Invalid import data"}), 400
     except (TypeError, KeyError, SQLAlchemyError) as e:
         db.session.rollback()
-        return jsonify({"error": str(e)}), 500
+        logger.exception("Data import failed: %s", e)
+        return jsonify({"error": "Import failed due to a server error"}), 500
 
 
 @api_bp.route("/admin/clear", methods=["DELETE"])
@@ -493,4 +628,6 @@ def clear_data():
         DataManager.clear_all_data()
         return jsonify({"status": "success", "message": "All data cleared"})
     except (SQLAlchemyError, DBAPIError) as e:
-        return jsonify({"error": str(e)}), 500
+        db.session.rollback()
+        logger.exception("Failed clearing instance data: %s", e)
+        return jsonify({"error": "Failed to clear data due to a database error"}), 500

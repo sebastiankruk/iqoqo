@@ -22,6 +22,7 @@ from sqlalchemy import or_, select
 from app.core.frbr_service import (
     add_expression_contribution,
     add_work_contribution,
+    derive_sort_title,
     get_or_create_contributor,
     get_or_create_live_performance_expression,
 )
@@ -41,11 +42,108 @@ WORK_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"publisher"})
 #: Keys belonging exclusively to Work/Expression tiers that must not leak into Manifestation.meta.
 MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = frozenset({"Authors", "mechanics", "Mechanics", "work_kind", "issn"})
 _MANIFESTATION_DISALLOWED_META_KEYS: frozenset[str] = MANIFESTATION_DISALLOWED_META_KEYS
+_MANIFESTATION_PRUNED_KEYS_LOWER: frozenset[str] = frozenset(
+    {"authors", "author", "mechanics", "work_kind", "issn", "isbn13", "isbn", "publisher", "format_type"}
+)
 
 
 def _strip_cross_tier_manifestation_keys(meta_dict: dict[str, Any]) -> dict[str, Any]:
-    """Remove Work/Expression-tier keys from a Manifestation metadata dictionary."""
-    return {k: v for k, v in meta_dict.items() if k not in _MANIFESTATION_DISALLOWED_META_KEYS}
+    """Remove Work/Expression-tier and promoted F3 keys from a Manifestation metadata dictionary."""
+    return {
+        k: v
+        for k, v in meta_dict.items()
+        if k not in _MANIFESTATION_DISALLOWED_META_KEYS and str(k).lower() not in _MANIFESTATION_PRUNED_KEYS_LOWER
+    }
+
+
+def _normalize_ingest_isbn13(raw_isbn: Any) -> str | None:
+    """Normalize raw ISBN-10/13 to canonical ISBN-13 with safe fallback for synthetic IDs."""
+    if not raw_isbn or not isinstance(raw_isbn, str):
+        return None
+    text_val = raw_isbn.strip()
+    if not text_val:
+        return None
+    from app.core.f3_validation import ISBNValidationError, normalize_isbn
+
+    try:
+        return normalize_isbn(text_val)
+    except ISBNValidationError:
+        cleaned = "".join(ch for ch in text_val.upper() if ch.isdigit() or ch == "X")
+        return cleaned if cleaned and len(cleaned) <= 13 else None
+
+
+def _parse_ingest_pub_year(meta: dict[str, Any]) -> int | None:
+    raw = meta.get("publication_year") or meta.get("year")
+    if raw in (None, ""):
+        return None
+    s = str(raw).strip()[:4]
+    return int(s) if len(s) == 4 and s.isdigit() else None
+
+
+def _parse_ingest_pub_date(meta: dict[str, Any]) -> Any | None:
+    from datetime import date
+
+    raw = meta.get("publication_date") or meta.get("PublicationDate")
+    if isinstance(raw, date):
+        return raw
+    if isinstance(raw, str) and len(raw.strip()) >= 10:
+        try:
+            return date.fromisoformat(raw.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _promoted_manifestation_fields(
+    meta: dict[str, Any],
+    *,
+    raw_format: str | None = None,
+    barcode: Any | None = None,
+    ean: Any | None = None,
+    upc: Any | None = None,
+    isbn: Any | None = None,
+    publisher: Any | None = None,
+    cover_url: str | None = None,
+    default_publisher: str | None = None,
+) -> dict[str, Any]:
+    """Extract canonical promoted F3 columns from provider metadata."""
+    clean_barcode = str(barcode).strip()[:50] if barcode is not None and str(barcode).strip() else None
+    resolved_ean = ean if ean is not None else meta.get("ean")
+    if not resolved_ean and clean_barcode and len(clean_barcode) == 13 and clean_barcode.isdigit():
+        resolved_ean = clean_barcode
+    resolved_upc = upc if upc is not None else meta.get("upc")
+    if not resolved_upc and clean_barcode and len(clean_barcode) == 12 and clean_barcode.isdigit():
+        resolved_upc = clean_barcode
+
+    raw_pub = (
+        publisher
+        if publisher is not None
+        else (meta.get("publisher") or meta.get("Publisher") or meta.get("label") or meta.get("Label") or default_publisher)
+    )
+    clean_pub = str(raw_pub).strip()[:255] if isinstance(raw_pub, str) and raw_pub.strip() else None
+    raw_lbl = meta.get("label") or meta.get("Label") or clean_pub
+    clean_lbl = str(raw_lbl).strip()[:255] if isinstance(raw_lbl, str) and raw_lbl.strip() else None
+
+    resolved_fmt = raw_format or meta.get("format_type") or meta.get("format") or meta.get("Format")
+    clean_fmt = str(resolved_fmt).strip().lower()[:50] if resolved_fmt is not None and str(resolved_fmt).strip() else None
+
+    raw_catno = meta.get("catalog_number") or meta.get("catno")
+    clean_catno = str(raw_catno).strip()[:100] if raw_catno is not None and str(raw_catno).strip() else None
+
+    return {
+        "isbn13": _normalize_ingest_isbn13(isbn or meta.get("isbn13") or meta.get("isbn") or meta.get("ISBN13") or meta.get("ISBN")),
+        "publisher": clean_pub,
+        "label": clean_lbl,
+        "format": clean_fmt,
+        "format_type": clean_fmt,
+        "barcode": clean_barcode,
+        "ean": str(resolved_ean).strip()[:20] if resolved_ean is not None and str(resolved_ean).strip() else None,
+        "upc": str(resolved_upc).strip()[:20] if resolved_upc is not None and str(resolved_upc).strip() else None,
+        "catalog_number": clean_catno,
+        "cover_url": cover_url,
+        "publication_year": _parse_ingest_pub_year(meta),
+        "publication_date": _parse_ingest_pub_date(meta),
+    }
 
 
 def _capture_lake_snapshot(
@@ -282,8 +380,6 @@ class IngestService:
 
         raw_payload = meta.get("raw_payload") or meta
 
-        from app.core.frbr_service import derive_sort_title
-
         theme = meta.get("theme")
         work_genres = _extract_genres(meta)
         if is_lego and theme and theme not in work_genres:
@@ -327,19 +423,20 @@ class IngestService:
         if is_lego and candidate_set_num:
             man_meta.setdefault("set_number", str(candidate_set_num).strip())
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
-
-        manifestation = Manifestation(
-            expression=expression,
-            format=raw_format,
-            format_type=raw_format,
-            label=meta.get("publisher") or meta.get("label"),
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=raw_format,
             barcode=candidate_barcode,
             ean=candidate_ean,
             upc=candidate_upc,
             cover_url=cover_url,
-            catalog_number=meta.get("catalog_number") or meta.get("catno"),
+        )
+
+        manifestation = Manifestation(
+            expression=expression,
             meta=man_meta,
             raw_payload=raw_payload,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.flush()
@@ -376,7 +473,7 @@ class IngestService:
         work_meta: dict = {"authors": [author_name]} if author_name else {}
         if work_genres:
             work_meta["genres"] = work_genres
-        work = Work(title=title, meta=work_meta)
+        work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
 
@@ -403,10 +500,19 @@ class IngestService:
             }
         )
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=MediaFormat.JIGSAW_PUZZLE,
+            barcode=barcode,
+            publisher=meta.get("publisher") or author_name,
+            cover_url=cover_url,
+        )
 
         manifestation = Manifestation(
             expression=expression,
             meta=man_meta,
+            raw_payload=meta.get("raw_payload") or meta,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.commit()
@@ -435,7 +541,7 @@ class IngestService:
         work_meta = {"authors": [author_name]} if author_name else {}
         if work_genres:
             work_meta["genres"] = work_genres
-        work = Work(title=title, meta=work_meta)
+        work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
 
@@ -462,11 +568,19 @@ class IngestService:
         if "_provenance" in meta:
             man_meta["_provenance"] = meta["_provenance"]
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=meta.get("format") or MediaFormat.BOOK,
+            barcode=meta.get("barcode") or isbn,
+            isbn=isbn,
+            cover_url=cover_url,
+        )
 
         manifestation = Manifestation(
             expression=expression,
             meta=man_meta,
             raw_payload=meta.get("raw_payload") or meta,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.flush()
@@ -504,7 +618,7 @@ class IngestService:
         work_meta = {"authors": [author_name]} if author_name else {}
         if work_genres:
             work_meta["genres"] = work_genres
-        work = Work(title=title, meta=work_meta)
+        work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
 
@@ -542,10 +656,18 @@ class IngestService:
             }
         )
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=meta.get("format", "music"),
+            barcode=barcode,
+            cover_url=cover_url,
+        )
 
         manifestation = Manifestation(
             expression=expression,
             meta=man_meta,
+            raw_payload=meta.get("raw_payload") or meta,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.commit()
@@ -584,7 +706,7 @@ class IngestService:
         work_meta = {"authors": [author_name]} if author_name else {}
         if work_genres:
             work_meta["genres"] = work_genres
-        work = Work(title=title, meta=work_meta)
+        work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
 
@@ -626,10 +748,18 @@ class IngestService:
             }
         )
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=meta.get("format", "movie"),
+            barcode=stored_barcode,
+            cover_url=cover_url,
+        )
 
         manifestation = Manifestation(
             expression=expression,
             meta=man_meta,
+            raw_payload=meta.get("raw_payload") or meta,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.commit()
@@ -680,7 +810,7 @@ class IngestService:
         work_meta = {"authors": [author_name], "mechanics": mechanics} if author_name else {"mechanics": mechanics}
         if work_genres:
             work_meta["genres"] = work_genres
-        work = Work(title=title, meta=work_meta)
+        work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
 
@@ -707,10 +837,18 @@ class IngestService:
             }
         )
         man_meta = _strip_cross_tier_manifestation_keys(man_meta)
+        promoted = _promoted_manifestation_fields(
+            meta,
+            raw_format=meta.get("format", meta.get("Format", MediaFormat.BOARD_GAME)),
+            barcode=stored_barcode,
+            cover_url=cover_url,
+        )
 
         manifestation = Manifestation(
             expression=expression,
             meta=man_meta,
+            raw_payload=meta.get("raw_payload") or meta,
+            **promoted,
         )
         db.session.add(manifestation)
         db.session.commit()
@@ -782,8 +920,6 @@ class IngestService:
         if work_genres:
             work_meta["genres"] = work_genres
 
-        from app.core.frbr_service import derive_sort_title
-
         work = Work(title=title, sort_title=derive_sort_title(title), meta=work_meta)
         db.session.add(work)
         db.session.flush()
@@ -816,6 +952,7 @@ class IngestService:
             expression=expression,
             format=format_val,
             format_type=format_val,
+            publisher=str(meta.get("publisher") or meta.get("label") or "LEGO").strip()[:255],
             label=meta.get("publisher") or meta.get("label"),
             barcode=stored_barcode,
             ean=ean_val,
@@ -868,7 +1005,7 @@ class IngestService:
 
         raw_pub = meta.get("publisher") or meta.get("Publisher") or meta.get("label") or meta.get("Label")
         publisher_val = (
-            str(raw_pub).strip()
+            str(raw_pub).strip()[:255]
             if isinstance(raw_pub, str) and raw_pub.strip() and raw_pub.strip().lower() not in {"unknown", "n/a", "none"}
             else None
         )
@@ -889,8 +1026,6 @@ class IngestService:
                 return existing_full
 
         # 2. Resolve or create parent F18 Serial Work
-        from app.core.frbr_service import derive_sort_title
-
         title = (meta.get("title") or meta.get("Title") or (f"ISSN {issn}" if issn else "Unknown Periodical")).strip()
         work: Work | None = None
         if issn:
@@ -1013,8 +1148,8 @@ class IngestService:
             }
         )
         if publisher_val:
-            man_meta["publisher"] = publisher_val
             man_meta.pop("Publisher", None)
+            man_meta.pop("publisher", None)
         if "authors" in man_meta and isinstance(man_meta["authors"], list):
             man_meta["authors"] = [
                 a for a in man_meta["authors"] if isinstance(a, str) and a.strip().lower() not in {"unknown", "n/a", "none", ""}

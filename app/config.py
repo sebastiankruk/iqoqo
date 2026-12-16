@@ -96,13 +96,20 @@ class Config:
     SQLALCHEMY_ECHO = os.environ.get("SQLALCHEMY_ECHO", "false").lower() in {"true", "1", "yes"}
     # Connection pool settings to prevent exhaustion under concurrent workloads
     # Only apply to PostgreSQL, not SQLite (tests use SQLite which doesn't support pooling)
-    _is_postgres = bool(SQLALCHEMY_DATABASE_URI and "postgres" in SQLALCHEMY_DATABASE_URI.lower())
+    from app.db.env import is_postgresql_url as _is_pg_url
+
+    _is_postgres = _is_pg_url(SQLALCHEMY_DATABASE_URI)
     SQLALCHEMY_ENGINE_OPTIONS = (
         {
             "pool_size": _get_int_env("SQLALCHEMY_POOL_SIZE", 5),
             "max_overflow": _get_int_env("SQLALCHEMY_MAX_OVERFLOW", 10),
+            "pool_timeout": _get_int_env("SQLALCHEMY_POOL_TIMEOUT", 10),
             "pool_recycle": 300,
             "pool_pre_ping": True,
+            "connect_args": {
+                "connect_timeout": 5,
+                "options": "-c statement_timeout=25000",
+            },
         }
         if _is_postgres
         else {}

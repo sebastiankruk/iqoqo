@@ -218,7 +218,7 @@ services:
   redis:
     image: valkey/valkey:8-alpine
     restart: always
-    command: valkey-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: valkey-server --maxmemory 256mb --maxmemory-policy volatile-lru
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -235,7 +235,7 @@ services:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: always
     command: >-
-      sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-threads} --concurrency=${CELERY_CONCURRENCY:-4}; else exec celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-threads} --concurrency=${CELERY_CONCURRENCY:-4}; fi"
+      sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-prefork} --concurrency=${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; else exec celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-prefork} --concurrency=${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; fi"
     env_file:
       - ${ENV_FILE:-.env}
     environment:

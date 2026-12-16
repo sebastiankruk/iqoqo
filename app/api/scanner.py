@@ -18,6 +18,7 @@
 import copy
 import hashlib
 import io
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ from app.strategies import LookupStrategyFactory
 from app.utils.discogs import fetch_discogs_by_id, fetch_discogs_candidates
 from app.utils.issn import parse_issn_or_977
 from app.utils.vision import extract_metadata_from_cover
+
+logger = logging.getLogger(__name__)
 
 # Maximum allowed upload size for cover images (10 MB) and safe pixel bound (100 MP)
 _MAX_COVER_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -971,13 +974,16 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
 
             except (ValueError, ConnectionError, KeyError, AttributeError, TypeError, OSError, RuntimeError) as e:
                 _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")
-                err_msg = str(e)
+                logger.warning("Barcode resolution failed for %s: %s", barcode, e)
                 code = 404
+                err_msg = "Could not resolve barcode"
                 if isinstance(e, ConnectionError):
                     code = 503
+                    err_msg = "Upstream metadata service unavailable"
                 elif isinstance(e, ValueError):
                     code = 400
-                return jsonify({"success": False, "data": None, "error": f"Resolution failed: {err_msg}"}), code
+                    err_msg = "Invalid barcode payload"
+                return jsonify({"success": False, "data": None, "error": err_msg}), code
 
     if not manifestation:
         _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")

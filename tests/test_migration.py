@@ -456,10 +456,11 @@ def test_alembic_single_head_and_unbroken_lineage() -> None:
 
     heads = script.get_heads()
     assert len(heads) == 1, f"Expected exactly 1 Alembic migration head, found {len(heads)}: {heads}"
-    assert heads[0] == "v1_3_2_nightly_etl_and_stubs"
+    assert heads[0] == "v1_3_4_review_hardening"
 
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert revisions == [
+        "v1_3_4_review_hardening",
         "v1_3_2_nightly_etl_and_stubs",
         "v1_3_1_metadata_lake_snapshots",
         "v1_2_0_item_physical_location",
@@ -2235,3 +2236,66 @@ def test_v1_2_0_item_physical_location_migration_contract(monkeypatch) -> None:
     assert mig._index_name() == "ix_items_physical_location"
     monkeypatch.setattr(mig, "_inventory_schema", lambda: "inventory")
     assert mig._index_name() == "ix_inventory_items_physical_location"
+
+
+def test_v1_3_4_review_hardening_deduplication_and_status_checks(app) -> None:
+    """v1_3_4_review_hardening enforces SemanticLink/UserWorkIntent uniqueness and stub/ETL status CHECKs."""
+    from importlib import import_module
+
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db import db
+    from app.db.core import ETLPluginRun, OfflineScanStub, SemanticLink
+
+    mig = import_module("migrations.versions.v1_3_4_review_hardening")
+    assert mig.revision == "v1_3_4_review_hardening"
+    assert len(mig.revision) <= 32
+    assert mig.down_revision == "v1_3_2_nightly_etl_and_stubs"
+
+    with app.app_context():
+        # Unique index prevents duplicate SemanticLink on (entity_type, entity_id, external_uri)
+        link1 = SemanticLink(
+            entity_type="work",
+            entity_id=77,
+            authority="wikidata",
+            external_uri="https://www.wikidata.org/entity/Q777",
+            status="accepted",
+            verified=True,
+        )
+        db.session.add(link1)
+        db.session.commit()
+
+        dup_link = SemanticLink(
+            entity_type="work",
+            entity_id=77,
+            authority="dbpedia",
+            external_uri="https://www.wikidata.org/entity/Q777",
+            status="suggested",
+        )
+        db.session.add(dup_link)
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
+
+        # CheckConstraint rejects unknown ETLPluginRun / OfflineScanStub status values
+        bad_run = ETLPluginRun(plugin_name="test", trigger="manual", status="bogus_status")
+        db.session.add(bad_run)
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()
+
+        from app.db.auth import User
+
+        owner = User(email="stubcheck@iqoqo.local", display_name="StubCheck")
+        db.session.add(owner)
+        db.session.flush()
+        bad_stub = OfflineScanStub(
+            user_id=owner.id,
+            barcode="9780140449136",
+            client_stub_id="stub-invalid-status",
+            status="unknown_state",
+        )
+        db.session.add(bad_stub)
+        with pytest.raises(IntegrityError):
+            db.session.flush()
+        db.session.rollback()

@@ -27,7 +27,6 @@ user ownership in the ``auth`` schema.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, select
@@ -45,8 +44,9 @@ from app.core.taxonomy import (  # noqa: F401
 from app.db.search_types import SearchVector
 
 from . import db
+from .env import is_postgresql_url
 
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 #: The PostgreSQL schema name for FRBR catalog tables, or ``None`` for SQLite.
 _CATALOG: str | None = "catalog" if _USE_PG else None
@@ -141,6 +141,7 @@ class SemanticLink(db.Model):  # type: ignore[name-defined]
             db.Index("ix_semantic_links_entity", "entity_type", "entity_id"),
             db.Index("ix_semantic_links_authority_uri", "authority", "external_uri"),
             db.Index("ix_semantic_links_status", "status"),
+            db.Index("uq_semantic_links_entity_uri", "entity_type", "entity_id", "external_uri", unique=True),
             {"schema": _CATALOG},
         )
         if _CATALOG
@@ -148,6 +149,7 @@ class SemanticLink(db.Model):  # type: ignore[name-defined]
             db.Index("ix_semantic_links_entity", "entity_type", "entity_id"),
             db.Index("ix_semantic_links_authority_uri", "authority", "external_uri"),
             db.Index("ix_semantic_links_status", "status"),
+            db.Index("uq_semantic_links_entity_uri", "entity_type", "entity_id", "external_uri", unique=True),
         )
     )
 
@@ -604,9 +606,21 @@ class Manifestation(db.Model):  # type: ignore[name-defined]
         SearchVector(),
         (
             db.Computed(
-                "to_tsvector('simple'::regconfig, immutable_unaccent(((((COALESCE(isbn13, ''::character varying))::text"
-                " || ' '::text) || COALESCE((meta ->> 'publisher'::text), ''::text))"
-                " || ' '::text) || COALESCE((meta ->> 'alt_title'::text), ''::text)))",
+                "to_tsvector('simple'::regconfig, "
+                "public.immutable_unaccent((COALESCE(isbn13, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(upc, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(ean, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(publisher, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(label, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(barcode, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(catalog_number, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(format_type, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(format, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(issue_number, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(volume, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(full_barcode, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent(COALESCE((meta ->> 'publisher'::text), ''::text)) || ' '::text || "
+                "public.immutable_unaccent(COALESCE((meta ->> 'alt_title'::text), ''::text)))",
                 persisted=True,
             )
             if _USE_PG
@@ -920,34 +934,44 @@ class UserWorkIntent(db.Model):  # type: ignore[name-defined]
 
     __tablename__ = "user_work_intents"
     __table_args__: tuple = (
-        (
-            db.UniqueConstraint(
-                "user_id",
-                "work_id",
-                "expression_id",
-                "manifestation_id",
-                name="uq_user_work_intent_target",
-            ),
-            db.CheckConstraint(
-                f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
-                name="ck_user_work_intents_status",
-            ),
-            {"schema": _INVENTORY},
-        )
-        if _INVENTORY
-        else (
-            db.UniqueConstraint(
-                "user_id",
-                "work_id",
-                "expression_id",
-                "manifestation_id",
-                name="uq_user_work_intent_target",
-            ),
-            db.CheckConstraint(
-                f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
-                name="ck_user_work_intents_status",
-            ),
-        )
+        db.UniqueConstraint(
+            "user_id",
+            "work_id",
+            "expression_id",
+            "manifestation_id",
+            name="uq_user_work_intent_target",
+        ),
+        db.Index(
+            "uq_user_intent_work_only",
+            "user_id",
+            "work_id",
+            unique=True,
+            postgresql_where=db.text("expression_id IS NULL AND manifestation_id IS NULL"),
+            sqlite_where=db.text("expression_id IS NULL AND manifestation_id IS NULL"),
+        ),
+        db.Index(
+            "uq_user_intent_work_expr",
+            "user_id",
+            "work_id",
+            "expression_id",
+            unique=True,
+            postgresql_where=db.text("manifestation_id IS NULL"),
+            sqlite_where=db.text("manifestation_id IS NULL"),
+        ),
+        db.Index(
+            "uq_user_intent_work_manif",
+            "user_id",
+            "work_id",
+            "manifestation_id",
+            unique=True,
+            postgresql_where=db.text("expression_id IS NULL AND manifestation_id IS NOT NULL"),
+            sqlite_where=db.text("expression_id IS NULL AND manifestation_id IS NOT NULL"),
+        ),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
+            name="ck_user_work_intents_status",
+        ),
+        *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1428,6 +1452,14 @@ OFFLINE_STUB_STATUSES: tuple[str, ...] = (
     "cancelled",
 )
 
+ETL_RUN_STATUSES: tuple[str, ...] = (
+    "running",
+    "completed",
+    "failed",
+    "timed_out",
+    "cancelled",
+)
+
 
 class ETLPluginRun(db.Model):  # type: ignore[name-defined]
     """Audit log for nightly or manual time-boxed ETL plugin executions (C176)."""
@@ -1435,6 +1467,10 @@ class ETLPluginRun(db.Model):  # type: ignore[name-defined]
     __tablename__ = "etl_plugin_runs"
     __table_args__: tuple = (
         db.Index("ix_etl_plugin_runs_plugin_started", "plugin_name", "started_at"),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in ETL_RUN_STATUSES)})",
+            name="ck_etl_plugin_runs_status",
+        ),
         *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 
@@ -1481,6 +1517,10 @@ class OfflineScanStub(db.Model):  # type: ignore[name-defined]
         db.UniqueConstraint("user_id", "client_stub_id", name="uq_offline_scan_stub_client_id"),
         db.Index("ix_offline_scan_stubs_status_created", "status", "created_at"),
         db.Index("ix_offline_scan_stubs_user_status", "user_id", "status"),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in OFFLINE_STUB_STATUSES)})",
+            name="ck_offline_scan_stubs_status",
+        ),
         *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 

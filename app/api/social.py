@@ -150,6 +150,15 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
     if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 200)
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
+
     # Fetch feedbacks using SQLAlchemy 2.0 style syntax with selectinload to avoid N+1 queries
     column_name = f"{level}_id"
     stmt = (
@@ -157,8 +166,16 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
         .options(selectinload(SocialFeedback.user))  # type: ignore[arg-type]
         .where(getattr(SocialFeedback, column_name) == target_id)
         .order_by(SocialFeedback.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
     feedbacks = db.session.execute(stmt).scalars().all()
+    total_count = int(
+        db.session.execute(
+            select(func.count(SocialFeedback.id)).where(getattr(SocialFeedback, column_name) == target_id)
+        ).scalar_one()  # pylint: disable=not-callable
+        or 0
+    )
 
     # Prefer GROUP BY aggregate queries to avoid N+1 count issues
     rating_stmt = (
@@ -189,11 +206,13 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
                 "feedbacks": [f.to_dict() for f in feedbacks],
                 "stats": {
                     "average_rating": average_rating,
-                    "total_count": len(feedbacks),
+                    "total_count": total_count,
                     "total_ratings": total_rating_count,
                     "rating_counts": rating_counts,
                 },
             },
+            "limit": limit,
+            "offset": offset,
         }
     )
 
@@ -303,14 +322,32 @@ def get_social_notes(level: str, target_id: int) -> Response | tuple[Response, i
     if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 200)
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
+
     column_name = f"{level}_id"
-    stmt = select(SocialNote).where(getattr(SocialNote, column_name) == target_id).order_by(SocialNote.created_at.desc())
+    stmt = (
+        select(SocialNote)
+        .options(selectinload(SocialNote.user))
+        .where(getattr(SocialNote, column_name) == target_id)
+        .order_by(SocialNote.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     notes = db.session.execute(stmt).scalars().all()
 
     return jsonify(
         {
             "success": True,
             "data": [note.to_dict() for note in notes],
+            "limit": limit,
+            "offset": offset,
         }
     )
 
@@ -616,9 +653,9 @@ def create_general_escalation_request() -> Response | tuple[Response, int]:
     }
     escalation = EscalationRequest(**kwargs)
     db.session.add(escalation)
-    db.session.commit()
-
+    db.session.flush()
     _notify_custodians_of_new_media_type(escalation, payload_dict)
+    db.session.commit()
 
     return jsonify({"success": True, "data": {**escalation.to_dict(), "target_entity": _resolve_target_entity(escalation)}}), 201
 
@@ -888,8 +925,7 @@ def resolve_escalation_request(escalation_id: int) -> Response | tuple[Response,
         escalation.resolved_by = user_id
         escalation.resolved_at = datetime.now(UTC)
         escalation.resolution_note = resolution_note
-        resp_data = escalation.to_dict()
-        db.session.commit()
+        db.session.flush()
 
         try:
             from app.core.notifications import create_notification
@@ -914,6 +950,9 @@ def resolve_escalation_request(escalation_id: int) -> Response | tuple[Response,
                 )
         except Exception as notif_err:
             logger.warning("Failed to emit escalation resolution notification: %s", notif_err)
+
+        resp_data = escalation.to_dict()
+        db.session.commit()
 
         return jsonify({"success": True, "data": resp_data})
     except SQLAlchemyError:

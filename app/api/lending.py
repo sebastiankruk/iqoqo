@@ -28,15 +28,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from flask import Blueprint, Response, g, jsonify, request
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import joinedload
 
 from app.api.decorators import require_auth
 from app.core.events import publish_transition_event
 from app.core.limiter import limiter
 from app.core.tasks import enqueue_fts_reindex
 from app.db.auth import User
-from app.db.core import Item, ItemStatusLog
+from app.db.core import Expression, Item, ItemStatusLog, Manifestation
 from app.db.lending import LoanRequest
 
 logger = logging.getLogger(__name__)
@@ -112,7 +113,7 @@ def request_loan(item_id: int) -> Response | tuple[Response, int]:
     )
     try:
         db.session.add(loan_request)
-        db.session.commit()
+        db.session.flush()
         try:
             from app.core.notifications import create_notification
 
@@ -132,6 +133,7 @@ def request_loan(item_id: int) -> Response | tuple[Response, int]:
         except Exception as notif_err:
             logger.warning("Failed to emit local loan_request notification: %s", notif_err)
 
+        db.session.commit()
         return jsonify({"success": True, "data": loan_request.to_dict()}), 201
     except IntegrityError as e:
         db.session.rollback()
@@ -163,19 +165,31 @@ def list_loan_requests() -> Response | tuple[Response, int]:
     is_admin = user and any(role.name == "admin" for role in getattr(user, "roles", []))
 
     try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 100)
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
+
+    try:
+        base_stmt = select(LoanRequest).options(
+            joinedload(LoanRequest.item).joinedload(Item.manifestation).joinedload(Manifestation.expression).joinedload(Expression.work),
+            joinedload(LoanRequest.requester),
+        )
         if is_admin:
-            stmt = select(LoanRequest).order_by(LoanRequest.created_at.desc())
+            stmt = base_stmt.order_by(LoanRequest.created_at.desc())
         else:
             # Only requests for items owned by this user
             stmt = (
-                select(LoanRequest)
-                .join(Item, LoanRequest.item_id == Item.id)
+                base_stmt.join(Item, LoanRequest.item_id == Item.id)
                 .filter(Item.owner_id == user_id)
                 .order_by(LoanRequest.created_at.desc())
             )
 
-        requests_list = db.session.scalars(stmt).unique().all()
-        return jsonify({"success": True, "data": [r.to_dict() for r in requests_list]}), 200
+        requests_list = db.session.scalars(stmt.limit(limit).offset(offset)).unique().all()
+        return jsonify({"success": True, "data": [r.to_dict() for r in requests_list], "limit": limit, "offset": offset}), 200
     except SQLAlchemyError as e:
         logger.error("Error listing loan requests: %s", e)
         return jsonify({"error": "Database error", "code": 500}), 500
@@ -299,21 +313,6 @@ def resolve_loan_request(request_id: int) -> Response | tuple[Response, int]:
             except Exception as exc:
                 logger.warning("Could not dispatch federated %s response: %s", action, exc)
 
-        db.session.commit()
-
-        if action == "approve":
-            enqueue_fts_reindex("item", item.id)
-            publish_transition_event(
-                "custody_lent",
-                {
-                    "item_id": item.id,
-                    "status": "lent",
-                    "owner_id": str(item.owner_id) if item.owner_id else None,
-                    "user_id": str(item.owner_id) if item.owner_id else None,
-                    "borrower_id": str(loan_request.requester_id) if loan_request.requester_id else None,
-                },
-            )
-
         try:
             from app.core.notifications import create_notification
 
@@ -332,6 +331,21 @@ def resolve_loan_request(request_id: int) -> Response | tuple[Response, int]:
                 )
         except Exception as notif_err:
             logger.warning("Failed to emit loan resolution notification: %s", notif_err)
+
+        db.session.commit()
+
+        if action == "approve":
+            enqueue_fts_reindex("item", item.id)
+            publish_transition_event(
+                "custody_lent",
+                {
+                    "item_id": item.id,
+                    "status": "lent",
+                    "owner_id": str(item.owner_id) if item.owner_id else None,
+                    "user_id": str(item.owner_id) if item.owner_id else None,
+                    "borrower_id": str(loan_request.requester_id) if loan_request.requester_id else None,
+                },
+            )
 
         return jsonify({"success": True, "data": loan_request.to_dict()}), 200
     except SQLAlchemyError as e:
@@ -558,16 +572,14 @@ def reset_lending_test_state() -> Response | tuple[Response, int]:
     from app.db.core import db
 
     try:
-        # Reset lender items
-        lender_items = Item.query.filter(Item.collection_status == "lent").all()
-        for item in lender_items:
-            item.collection_status = "available"
-            item.lent_to_user_id = None
-            db.session.add(item)
+        # Reset lender items via SQLAlchemy 2.0 bulk update without loading rows into heap
+        reset_res = db.session.execute(
+            update(Item).where(Item.collection_status == "lent").values(collection_status="available", lent_to_user_id=None)
+        )
         # Delete stale loan requests
-        LoanRequest.query.delete()
+        db.session.execute(delete(LoanRequest))
         db.session.commit()
-        return jsonify({"success": True, "reset_count": len(lender_items)}), 200
+        return jsonify({"success": True, "reset_count": int(getattr(reset_res, "rowcount", 0) or 0)}), 200
     except SQLAlchemyError as e:
         logger.error("Error resetting lending test state: %s", e)
         db.session.rollback()

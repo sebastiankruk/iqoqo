@@ -221,3 +221,38 @@ def test_sparql_runner_and_frontend_compose_isolation():
     assert '--workers", "1"' in dockerfile_sparql
     assert "pip wheel --no-cache-dir --wheel-dir /wheels -c requirements.txt" in dockerfile_sparql
     assert "opentelemetry-api" in dockerfile_sparql
+
+
+def test_valkey_uses_volatile_lru_eviction():
+    """Valkey eviction policy preserves non-TTL Celery broker keys using volatile-lru."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    redis_cmd = compose["services"]["redis"]["command"]
+    assert "volatile-lru" in redis_cmd
+    assert "allkeys-lru" not in redis_cmd
+
+
+def test_celery_worker_uses_prefork_and_time_limits():
+    """Workers enforce prefork pool and task time limits in compose and prebuilt overrides."""
+    import yaml
+
+    class _ComposeLoader(yaml.SafeLoader):
+        pass
+
+    _ComposeLoader.add_constructor("!reset", lambda _loader, _node: None)
+    _ComposeLoader.add_constructor("!override", lambda loader, node: loader.construct_sequence(node))
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    worker_cmd = compose["services"]["worker"]["command"]
+    assert "CELERY_POOL:-prefork" in worker_cmd
+    assert "CELERY_POOL:-threads" not in worker_cmd
+    assert "--time-limit=600" in worker_cmd
+    assert "--soft-time-limit=540" in worker_cmd
+
+    prebuilt = yaml.load((REPO_ROOT / "docker-compose.prebuilt.yml").read_text(encoding="utf-8"), Loader=_ComposeLoader)
+    prebuilt_cmd = prebuilt["services"]["worker"]["command"]
+    assert "CELERY_POOL:-prefork" in prebuilt_cmd
+    assert "CELERY_POOL:-threads" not in prebuilt_cmd
+    assert "--time-limit=600" in prebuilt_cmd
+    assert "--soft-time-limit=540" in prebuilt_cmd

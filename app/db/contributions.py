@@ -32,18 +32,18 @@ code should import from this module (or from :mod:`app.db.models`).
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 
 from sqlalchemy import and_
 from sqlalchemy.orm import foreign
 
 from . import db
+from .env import is_postgresql_url
 
 # ---------------------------------------------------------------------------
 # Schema selector — mirrors the logic in app.db.core
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 _CATALOG: str | None = "catalog" if _USE_PG else None
 _CATALOG_PFX: str = f"{_CATALOG}." if _CATALOG else ""

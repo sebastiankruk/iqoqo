@@ -204,7 +204,8 @@ def test_end_to_end_manifestation_ingest_with_gap_fill(app):
         assert manifestation is not None
         assert manifestation.meta["title"] == "Dune"
         assert manifestation.meta["cover_url"] == "https://covers.openlibrary.org/b/id/12345-L.jpg"
-        assert manifestation.meta["publisher"] == "Chilton Books"
+        assert manifestation.publisher == "Chilton Books"
+        assert "publisher" not in (manifestation.meta or {})
         assert manifestation.meta["_provenance"]["cover_url"] == "open_library"
         assert manifestation.meta["_provenance"]["Title"] == "google_books"
         mock_start_cover.assert_called_once()

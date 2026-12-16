@@ -23,6 +23,7 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.api.core import api_bp, invalid_json_payload_response
 from app.api.decorators import optional_auth, require_auth, require_permission
+from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import apply_genre_filter, apply_statuses_filter, parse_csv_param
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
@@ -62,10 +63,8 @@ def get_works_catalog() -> Response:
     raw_ownership = parse_csv_param(ownership_filter)
     ownership_list = [v for v in raw_ownership if v in {"owned", "not_owned"}] if raw_ownership is not None else None
 
-    limit_arg = request.args.get("limit")
-    limit = int(limit_arg) if limit_arg is not None else 1000
-    if limit_arg is not None:
-        limit = min(max(limit, 1), 100)
+    limit_arg = request.args.get("limit", type=int)
+    limit = 50 if limit_arg is None else min(max(limit_arg, 1), 100)
 
     offset = request.args.get("offset", 0, type=int)
     offset = max(offset, 0)
@@ -337,10 +336,8 @@ def get_expressions_catalog() -> Response:
     raw_ownership = parse_csv_param(ownership_filter)
     ownership_list = [v for v in raw_ownership if v in {"owned", "not_owned"}] if raw_ownership is not None else None
 
-    limit_arg = request.args.get("limit")
-    limit = int(limit_arg) if limit_arg is not None else 1000
-    if limit_arg is not None:
-        limit = min(max(limit, 1), 100)
+    limit_arg = request.args.get("limit", type=int)
+    limit = 50 if limit_arg is None else min(max(limit_arg, 1), 100)
 
     offset = request.args.get("offset", 0, type=int)
     offset = max(offset, 0)
@@ -546,11 +543,22 @@ def get_work_parts(work_id: int) -> Response | tuple[Response, int]:
         return jsonify({"error": "Work not found", "code": 404}), 404
 
     user_id = getattr(g, "user_id", None)
-    owned_items_map = {}
-    if user_id:
-        items = Item.query.filter_by(owner_id=user_id).all()
-        for item in items:
-            owned_items_map[item.manifestation_id] = item.id
+    part_manif_ids = [
+        manif.id
+        for wp in getattr(work, "parts", [])
+        for expr in getattr(wp.part, "expressions", [])
+        for manif in getattr(expr, "manifestations", [])
+    ]
+    owned_items_map: dict[int, int] = {}
+    if user_id and part_manif_ids:
+        owned_rows = db.session.execute(
+            select(Item.manifestation_id, Item.id).where(
+                Item.owner_id == user_id,
+                Item.manifestation_id.in_(part_manif_ids),
+            )
+        ).all()
+        for manif_id, owned_item_id in owned_rows:
+            owned_items_map[manif_id] = owned_item_id
 
     parts = []
     for wp in work.parts:  # type: ignore[attr-defined]
@@ -591,16 +599,25 @@ def get_work_parts(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/parts", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def add_work_part(work_id: int) -> Response | tuple[Response, int]:
     """Add a part to a complex work (series/anthology)."""
-    data = request.get_json()
-    if not data or "part_work_id" not in data:
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "part_work_id" not in data:
         return invalid_json_payload_response()
 
     part_id = data["part_work_id"]
+    if isinstance(part_id, bool) or not isinstance(part_id, int) or part_id <= 0:
+        return jsonify({"error": "part_work_id must be a positive integer", "code": 400}), 400
     seq = data.get("sequence", 0)
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        return jsonify({"error": "sequence must be an integer", "code": 400}), 400
 
     if work_id == part_id:
         return jsonify({"error": "A work cannot be its own part", "code": 400}), 400
@@ -623,10 +640,15 @@ def add_work_part(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/parts/<int:part_id>", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def remove_work_part(work_id: int, part_id: int) -> Response | tuple[Response, int]:
     """Remove a part from a complex work."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     wp = WorkPart.query.filter_by(container_work_id=work_id, part_work_id=part_id).first()
     if wp:
         db.session.delete(wp)
@@ -661,16 +683,25 @@ def get_work_series(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/series", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def add_work_series(work_id: int) -> Response | tuple[Response, int]:
     """Attach a work to a series container."""
-    data = request.get_json()
-    if not data or "series_work_id" not in data:
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "series_work_id" not in data:
         return invalid_json_payload_response()
 
     series_work_id = data["series_work_id"]
+    if isinstance(series_work_id, bool) or not isinstance(series_work_id, int) or series_work_id <= 0:
+        return jsonify({"error": "series_work_id must be a positive integer", "code": 400}), 400
     sequence = data.get("sequence", 0)
+    if isinstance(sequence, bool) or not isinstance(sequence, int):
+        return jsonify({"error": "sequence must be an integer", "code": 400}), 400
 
     if work_id == series_work_id:
         return jsonify({"error": "A work cannot be its own series container", "code": 400}), 400
@@ -700,10 +731,15 @@ def add_work_series(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/series/<int:series_work_id>", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def remove_work_series(work_id: int, series_work_id: int) -> Response | tuple[Response, int]:
     """Detach a work from a series container."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     membership = WorkSeriesMembership.query.filter_by(work_id=work_id, series_work_id=series_work_id).first()
     if membership:
         db.session.delete(membership)
@@ -732,6 +768,7 @@ def get_work_intent(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 def set_work_intent(work_id: int) -> Response | tuple[Response, int]:
     """Set or update the current user's intent for a given Conceptual Work (F1)."""
@@ -769,6 +806,7 @@ def set_work_intent(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 def delete_work_intent(work_id: int) -> Response | tuple[Response, int]:
     """Delete the current user's intent for a given Conceptual Work (F1)."""

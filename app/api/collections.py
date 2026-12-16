@@ -20,6 +20,7 @@ import logging
 
 from flask import Response, g, jsonify, request
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.core import api_bp
@@ -33,10 +34,29 @@ logger = logging.getLogger(__name__)
 @api_bp.route("/collections", methods=["GET"])
 @require_auth
 def list_collections() -> Response | tuple[Response, int]:
-    """List all collections for the authenticated user."""
+    """List collections for the authenticated user with bounded SQL pagination."""
     user_id = getattr(g, "user_id", None)
     try:
-        collections = db.session.query(UserCollection).filter(UserCollection.owner_id == user_id).all()
+        limit = min(max(int(request.args.get("limit", 200)), 1), 500)
+    except (ValueError, TypeError):
+        limit = 200
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
+
+    try:
+        collections = (
+            db.session.execute(
+                select(UserCollection)
+                .where(UserCollection.owner_id == user_id)
+                .order_by(UserCollection.name.asc(), UserCollection.id.asc())
+                .limit(limit)
+                .offset(offset)
+            )
+            .scalars()
+            .all()
+        )
         data = [
             {
                 "id": c.id,
@@ -46,7 +66,7 @@ def list_collections() -> Response | tuple[Response, int]:
             }
             for c in collections
         ]
-        return jsonify({"success": True, "collections": data})
+        return jsonify({"success": True, "collections": data, "limit": limit, "offset": offset})
     except SQLAlchemyError as e:
         logger.error("Error fetching collections: %s", e)
         return jsonify({"success": False, "error": "Database error"}), 500

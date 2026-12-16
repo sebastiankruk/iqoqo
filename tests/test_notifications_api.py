@@ -58,12 +58,14 @@ def test_create_and_list_notifications(client, app, test_user, auth_headers):
             notification_type="follow_request",
             payload={"message": "Alice wants to follow you"},
             actor_uri="https://remote.library/users/alice",
+            commit=True,
         )
         n2 = create_notification(
             user_id=test_user,
             notification_type="loan_request",
             payload={"message": "Bob requested Dune"},
             target_iri="/items/42",
+            commit=True,
         )
         assert n1 is not None
         assert n2 is not None
@@ -86,6 +88,7 @@ def test_mark_notification_read(client, app, test_user, auth_headers):
             user_id=test_user,
             notification_type="escalation_resolved",
             payload={"message": "Resolved"},
+            commit=True,
         )
         notif_id = n.id
 
@@ -110,8 +113,8 @@ def test_mark_notification_read(client, app, test_user, auth_headers):
 def test_mark_all_read(client, app, test_user, auth_headers):
     """Test mark-all-read endpoint."""
     with app.app_context():
-        create_notification(test_user, "type1", {"msg": "1"})
-        create_notification(test_user, "type2", {"msg": "2"})
+        create_notification(test_user, "type1", {"msg": "1"}, commit=True)
+        create_notification(test_user, "type2", {"msg": "2"}, commit=True)
 
     res = client.post("/api/v1/notifications/read-all", headers=auth_headers)
     assert res.status_code == 200
@@ -126,3 +129,29 @@ def test_notifications_unauthorized(client):
     assert client.get("/api/v1/notifications").status_code == 401
     assert client.patch("/api/v1/notifications/read", json={}).status_code == 401
     assert client.post("/api/v1/notifications/read-all").status_code == 401
+
+
+def test_create_notification_defaults_to_non_committing_savepoint(app, test_user):
+    """create_notification(commit=False) stays uncommitted on caller rollback and isolates failures via savepoint."""
+    from app.db.models import Work
+
+    with app.app_context():
+        work = Work(title="Transaction Preservation Work")
+        db.session.add(work)
+        db.session.flush()
+        work_id = work.id
+
+        # Failing notification (invalid user UUID) must not roll back the caller's uncommitted Work.
+        bad = create_notification("not-a-uuid", "bad_type", {"msg": "fail"})
+        assert bad is None
+        assert db.session.get(Work, work_id) is not None
+
+        # Valid notification with commit=False must vanish if caller rolls back instead of committing.
+        notif = create_notification(test_user, "pending_tx", {"msg": "deferred"})
+        assert notif is not None
+        notif_id = notif.id
+        db.session.rollback()
+
+        db.session.expire_all()
+        assert db.session.get(Work, work_id) is None
+        assert db.session.get(Notification, notif_id) is None

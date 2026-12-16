@@ -352,3 +352,58 @@ def test_invalidate_facets_cache_sweeps_redis_keys(app):
             app.extensions["cache"][cache] = orig
 
     assert fake_client.delete.call_count == 2
+
+
+def test_friends_scope_cache_key_varies_with_friend_ids(app):
+    """Friends-scoped facet stats include sorted friend_ids in their cache key."""
+    with app.app_context():
+        owner_id = uuid.uuid4()
+        f1 = uuid.uuid4()
+        f2 = uuid.uuid4()
+        res_f1 = DataManager.get_faceted_stats(owner_id=owner_id, scope="friends", friend_ids=[f1])
+        res_f2 = DataManager.get_faceted_stats(owner_id=owner_id, scope="friends", friend_ids=[f2])
+        assert res_f1 is not None and res_f2 is not None
+
+        k1 = normalize_facet_cache_key(
+            {
+                "borrowed_only": False,
+                "category": None,
+                "collections": None,
+                "fmt": None,
+                "genres": None,
+                "lod_authority": None,
+                "lod_status": None,
+                "missing_cover": False,
+                "missing_id": False,
+                "ownership": None,
+                "publishers": None,
+                "statuses": None,
+                "tags": None,
+                "view": "items",
+                "scope": "friends",
+                "friend_ids": sorted([str(f1)]),
+            },
+            owner_id,
+        )
+        k2 = normalize_facet_cache_key(
+            {
+                "borrowed_only": False,
+                "category": None,
+                "collections": None,
+                "fmt": None,
+                "genres": None,
+                "lod_authority": None,
+                "lod_status": None,
+                "missing_cover": False,
+                "missing_id": False,
+                "ownership": None,
+                "publishers": None,
+                "statuses": None,
+                "tags": None,
+                "view": "items",
+                "scope": "friends",
+                "friend_ids": sorted([str(f2)]),
+            },
+            owner_id,
+        )
+        assert k1 != k2

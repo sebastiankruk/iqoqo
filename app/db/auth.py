@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-import os
 import secrets
 import threading
 import time
@@ -38,13 +37,14 @@ if TYPE_CHECKING:
     from app.core.permissions import PermissionName
 
 from . import db
+from .env import is_postgresql_url
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Schema selector
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 _AUTH: str | None = "auth" if _USE_PG else None
 _AUTH_PFX: str = f"{_AUTH}." if _AUTH else ""

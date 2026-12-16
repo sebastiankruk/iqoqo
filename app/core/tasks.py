@@ -196,8 +196,10 @@ def refresh_taxonomies_cache() -> dict[str, Any]:
     from app.core.cache import cache
 
     data = extract_taxonomies_data(scope="global")
+    payload = {"success": True, "data": data}
     cache_key = "taxonomies:global:/api/taxonomies?"
-    cache.set(cache_key, {"success": True, "data": data}, timeout=3600)
+    cache.set(cache_key, payload, timeout=3600)
+    cache.set("taxonomies:global:anon:/api/taxonomies?", payload, timeout=3600)
     return {"status": "refreshed", "data": data}
 
 
@@ -809,7 +811,7 @@ def batch_link_catalog_lod_task(
     soft_time_limit=300,
     time_limit=360,
 )
-def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100) -> dict[str, Any]:
+def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100, actor_id: int | None = None) -> dict[str, Any]:
     """Re-score existing accepted SemanticLinks and demote sub-threshold links to suggested.
 
     In dry-run mode, calculates potential demotions without mutating database rows.
@@ -821,7 +823,7 @@ def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100) -> dict[
         from app.core.celery_app import ContextTask
 
         with ContextTask.get_app().app_context():
-            return cleanup_lod_links_task(dry_run=dry_run, batch_size=batch_size)
+            return cleanup_lod_links_task(dry_run=dry_run, batch_size=batch_size, actor_id=actor_id)
 
     from app.core.config_service import ConfigService
     from app.core.lod_linking_service import compute_composite_score, is_disambiguation
@@ -831,8 +833,15 @@ def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100) -> dict[
 
     auto_threshold = ConfigService.get_float("LOD_AUTO_APPLY_THRESHOLD", 0.82)
     suggestion_threshold = ConfigService.get_float("LOD_SUGGESTION_THRESHOLD", 0.55)
+    bounded_batch = max(1, min(int(batch_size), 500))
 
-    links = db.session.execute(select(SemanticLink).where(SemanticLink.status == "accepted")).scalars().all()
+    links = (
+        db.session.execute(
+            select(SemanticLink).where(SemanticLink.status == "accepted").order_by(SemanticLink.id.asc()).limit(bounded_batch)
+        )
+        .scalars()
+        .all()
+    )
 
     total_evaluated = len(links)
     demoted_count = 0
@@ -899,7 +908,7 @@ def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100) -> dict[
                 audit = EntityAuditLog(
                     entity_type=link.entity_type,
                     entity_id=link.entity_id,
-                    actor_id=None,
+                    actor_id=actor_id,
                     change_type="semantic_link_demoted",
                     diff={
                         "link_id": link.id,
@@ -928,7 +937,7 @@ def cleanup_lod_links_task(dry_run: bool = True, batch_size: int = 100) -> dict[
                 audit = EntityAuditLog(
                     entity_type=link.entity_type,
                     entity_id=link.entity_id,
-                    actor_id=None,
+                    actor_id=actor_id,
                     change_type="semantic_link_demoted",
                     diff={
                         "link_id": link.id,
@@ -1118,16 +1127,16 @@ def batch_fts_reindex(self=None) -> dict[str, Any]:
         is_postgres = getattr(bind.dialect, "name", "") == "postgresql"
 
         if is_postgres:
-            from sqlalchemy import text
+            from sqlalchemy import bindparam, text
 
-            for wid in work_ids:
-                db.session.execute(
-                    text(
-                        "UPDATE catalog.works SET search_vector = to_tsvector('simple'::regconfig, "
-                        "COALESCE(title, '') || ' ' || COALESCE((meta->>'authors'), '')) WHERE id = :wid"
-                    ),
-                    {"wid": wid},
-                )
+            stmt = text(
+                "UPDATE catalog.works SET search_vector = to_tsvector('simple'::regconfig, "
+                "public.immutable_unaccent(COALESCE(title, '') || ' ' || COALESCE((meta->>'authors'), ''))) "
+                "WHERE id IN :wids"
+            ).bindparams(bindparam("wids", expanding=True))
+            sorted_wids = sorted(work_ids)
+            for idx in range(0, len(sorted_wids), 500):
+                db.session.execute(stmt, {"wids": sorted_wids[idx : idx + 500]})
         else:
             # SQLite / dialect-safe fallback
             works = db.session.execute(select(Work).where(Work.id.in_(work_ids))).scalars().all()

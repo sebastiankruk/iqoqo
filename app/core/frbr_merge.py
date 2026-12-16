@@ -141,7 +141,7 @@ _EXPRESSION_REFPOINTS: tuple[RefPoint, ...] = (
     RefPoint(ExpressionContribution, "expression_id", ("contributor_id", "role")),
     # SET NULL today, but a user's deliberate target of one realization should
     # follow the survivor rather than be orphaned.
-    RefPoint(UserWorkIntent, "expression_id"),
+    RefPoint(UserWorkIntent, "expression_id", ("user_id", "work_id", "manifestation_id")),
     RefPoint(SocialFeedback, "expression_id"),
     RefPoint(SocialNote, "expression_id"),
     RefPoint(RoadmapItem, "expression_id"),
@@ -251,8 +251,10 @@ def repoint_unique_child(
         ).first()
         if existing is not None:
             db.session.delete(row)
+            db.session.flush()
         else:
             setattr(row, fk_attribute, target_id)
+            db.session.flush()
             moved += 1
     return moved
 
@@ -286,15 +288,16 @@ def repoint_semantic_links(entity_type: str, source_id: int, target_id: int) -> 
             .where(
                 SemanticLink.entity_type == entity_type,
                 SemanticLink.entity_id == target_id,
-                SemanticLink.authority == row.authority,
                 SemanticLink.external_uri == row.external_uri,
             )
             .limit(1)
         ).first()
         if existing is not None:
             db.session.delete(row)
+            db.session.flush()
         else:
             row.entity_id = target_id
+            db.session.flush()
             moved += 1
     return moved
 
@@ -385,6 +388,7 @@ def delete_source_row(source: Any) -> None:
     """
     model = type(source)
     source_id = source.id
+    db.session.flush()
     db.session.execute(delete(model).where(model.id == source_id))
     db.session.expire_all()
 
@@ -472,7 +476,15 @@ def lock_pair(model: type, source_id: int, target_id: int) -> list[Any]:
         The two locked rows in ascending id order, or fewer if one is gone.
     """
     return list(
-        db.session.execute(select(model).where(model.id.in_([source_id, target_id])).order_by(model.id).with_for_update()).scalars().all()
+        db.session.execute(
+            select(model)
+            .where(model.id.in_([source_id, target_id]))
+            .order_by(model.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        .scalars()
+        .all()
     )
 
 

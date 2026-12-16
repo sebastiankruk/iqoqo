@@ -144,3 +144,31 @@ def test_sse_user_isolation_and_timeout_bounds(app, client, auth_user):
         assert res_huge.status_code == 200
     finally:
         res_huge.close()
+
+
+def test_sse_stream_enforces_concurrent_cap_and_releases(app, client, auth_user):
+    """Per-user active SSE cap rejects excess streams with 429 and releases on close."""
+    headers = {"Authorization": f"Bearer {auth_user['token']}"}
+    original_cap = app.config.get("SSE_MAX_STREAMS_PER_USER")
+    app.config["SSE_MAX_STREAMS_PER_USER"] = 1
+    first = None
+    second = None
+    reopened = None
+    try:
+        first = client.get("/api/v1/events/stream?timeout=0.1", headers=headers)
+        assert first.status_code == 200
+        # Before first is closed, a second concurrent stream for the same user gets 429
+        second = client.get("/api/v1/events/stream?timeout=0.1", headers=headers)
+        assert second.status_code == 429
+        first.close()
+
+        reopened = client.get("/api/v1/events/stream?timeout=0.1", headers=headers)
+        assert reopened.status_code == 200
+    finally:
+        for res in (first, second, reopened):
+            if res is not None:
+                res.close()
+        if original_cap is None:
+            app.config.pop("SSE_MAX_STREAMS_PER_USER", None)
+        else:
+            app.config["SSE_MAX_STREAMS_PER_USER"] = original_cap

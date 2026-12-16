@@ -346,7 +346,7 @@ def send_friend_request(
                     return None, "Friend request already sent", 409
                 # If target already sent a request, auto-accept it!
                 existing.status = "accepted"
-                db.session.commit()
+                db.session.flush()
                 create_notification(
                     user_id=target_user.id,
                     notification_type="friend_accepted",
@@ -358,6 +358,7 @@ def send_friend_request(
                     },
                     target_iri="/profile?tab=accepted#friends",
                 )
+                db.session.commit()
                 return existing.to_dict(), None, 200
 
         new_friendship = UserFriendship(
@@ -729,7 +730,7 @@ def respond_friend_request(
 
     if action == "accept":
         friendship.status = "accepted"
-        db.session.commit()
+        db.session.flush()
         user = db.session.get(User, u_uuid)
         create_notification(
             user_id=friendship.requester_id,
@@ -742,6 +743,7 @@ def respond_friend_request(
             },
             target_iri="/profile?tab=accepted#friends",
         )
+        db.session.commit()
         return friendship.to_dict(), None, 200
     elif action == "reject":
         friendship.status = "rejected"

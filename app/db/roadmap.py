@@ -20,7 +20,6 @@ Tied directly into the custom PostgreSQL schema.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, date, datetime
 from typing import Any, cast
 
@@ -28,8 +27,9 @@ from sqlalchemy import CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID
 
 from . import db
+from .env import is_postgresql_url
 
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 #: The PostgreSQL schema name for FRBR catalog tables, or ``None`` for SQLite.
 _CATALOG: str | None = "catalog" if _USE_PG else None
@@ -134,22 +134,22 @@ class RoadmapItem(db.Model):  # type: ignore[name-defined]
     )
     work_id = db.Column(
         db.Integer,
-        db.ForeignKey(f"{_CATALOG_PFX}works.id", ondelete="RESTRICT"),
+        db.ForeignKey(f"{_CATALOG_PFX}works.id", ondelete="CASCADE"),
         nullable=True,
     )
     expression_id = db.Column(
         db.Integer,
-        db.ForeignKey(f"{_CATALOG_PFX}expressions.id", ondelete="RESTRICT"),
+        db.ForeignKey(f"{_CATALOG_PFX}expressions.id", ondelete="CASCADE"),
         nullable=True,
     )
     manifestation_id = db.Column(
         db.Integer,
-        db.ForeignKey(f"{_CATALOG_PFX}manifestations.id", ondelete="RESTRICT"),
+        db.ForeignKey(f"{_CATALOG_PFX}manifestations.id", ondelete="CASCADE"),
         nullable=True,
     )
     item_id = db.Column(
         db.Integer,
-        db.ForeignKey(f"{_INVENTORY_PFX}items.id", ondelete="RESTRICT"),
+        db.ForeignKey(f"{_INVENTORY_PFX}items.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )

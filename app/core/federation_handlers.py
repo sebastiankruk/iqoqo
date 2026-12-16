@@ -231,10 +231,9 @@ def handle_follow(activity: dict[str, Any]) -> bool:
         remote_actor_id=remote_actor.id,
         status=follow_status,
     )
-    db.session.add(follower)
-
     try:
-        db.session.commit()
+        db.session.add(follower)
+        db.session.flush()
     except IntegrityError:
         db.session.rollback()
         existing = db.session.execute(follower_stmt).scalars().first()
@@ -242,9 +241,7 @@ def handle_follow(activity: dict[str, Any]) -> bool:
             if existing.status == FollowStatus.ACCEPTED:
                 _accept_follow(user, remote_actor, activity)
             return True
-
-    if should_accept:
-        _accept_follow(user, remote_actor, activity)
+        return True
 
     try:
         from app.core.notifications import create_notification
@@ -275,6 +272,11 @@ def handle_follow(activity: dict[str, Any]) -> bool:
         )
     except Exception as notif_err:
         logger.warning("Failed to emit follow_request notification: %s", notif_err)
+
+    db.session.commit()
+
+    if should_accept:
+        _accept_follow(user, remote_actor, activity)
 
     return True
 
@@ -371,6 +373,7 @@ def handle_accept(activity: dict[str, Any]) -> bool:
                     },
                     actor_uri=actor_uri,
                     target_iri=f"/item/{item_id_str}" if item_id_str else "/collection",
+                    commit=True,
                 )
         except Exception as exc:
             logger.warning("Failed emitting loan_approved notification on Accept: %s", exc)
@@ -441,6 +444,7 @@ def handle_reject(activity: dict[str, Any]) -> bool:
                     },
                     actor_uri=actor_uri,
                     target_iri=f"/item/{item_id_str}" if item_id_str else "/collection",
+                    commit=True,
                 )
         except Exception as exc:
             logger.warning("Failed emitting loan_rejected notification on Reject: %s", exc)
@@ -580,7 +584,7 @@ def handle_offer(activity: dict[str, Any]) -> bool:
         status="pending",
     )
     db.session.add(loan_request)
-    db.session.commit()
+    db.session.flush()
     logger.info("Created federated LoanRequest #%s for item %s from %s", loan_request.id, item.id, actor_uri)
 
     try:
@@ -604,6 +608,7 @@ def handle_offer(activity: dict[str, Any]) -> bool:
     except Exception as notif_err:
         logger.warning("Failed to emit loan_request notification: %s", notif_err)
 
+    db.session.commit()
     return True
 
 
