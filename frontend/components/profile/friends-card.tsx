@@ -196,9 +196,15 @@ export function FriendsCard() {
       </p>
 
       {/* Sub-tabs */}
-      <div className="flex border-b border-border mb-4 text-xs font-medium">
+      <div
+        role="tablist"
+        aria-label={t("friendsManagement") || "Friends & Social Library"}
+        className="flex border-b border-border mb-4 text-xs font-medium"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "accepted"}
           onClick={() => setActiveTab("accepted")}
           className={`pb-2 px-3 border-b-2 transition-colors ${
             activeTab === "accepted"
@@ -210,6 +216,8 @@ export function FriendsCard() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "incoming"}
           onClick={() => setActiveTab("incoming")}
           className={`pb-2 px-3 border-b-2 transition-colors ${
             activeTab === "incoming"
@@ -221,6 +229,8 @@ export function FriendsCard() {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === "outgoing"}
           onClick={() => setActiveTab("outgoing")}
           className={`pb-2 px-3 border-b-2 transition-colors ${
             activeTab === "outgoing"

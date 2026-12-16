@@ -138,11 +138,12 @@ describe("FriendsCard", () => {
     render(<FriendsCard />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Incoming/i)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Incoming/i })).toBeInTheDocument();
     });
 
-    const incomingTab = screen.getByText(/Incoming/i);
+    const incomingTab = screen.getByRole("tab", { name: /Incoming/i });
     fireEvent.click(incomingTab);
+    expect(incomingTab).toHaveAttribute("aria-selected", "true");
 
     expect(screen.getByText("Dave Request")).toBeInTheDocument();
 

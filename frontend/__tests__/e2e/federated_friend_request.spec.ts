@@ -210,13 +210,13 @@ test.describe("Federated Friend Request Direction and Cancellation (C87f)", () =
     await sendButton.click();
 
     // 6. Check Incoming tab -> must be empty
-    const incomingTab = page.getByRole("button", { name: /Incoming \(/i });
+    const incomingTab = page.getByRole("tab", { name: /Incoming \(/i });
     await incomingTab.click();
     await expect(page.getByText(/No pending (?:incoming|friend) requests/i)).toBeVisible();
     await expect(page.getByText("Alice Remote")).not.toBeVisible();
 
     // 7. Check Outgoing tab -> must show Alice Remote with Fediverse badge and Cancel action
-    const outgoingTab = page.getByRole("button", { name: /Outgoing \(/i });
+    const outgoingTab = page.getByRole("tab", { name: /Outgoing \(/i });
     await outgoingTab.click();
     const outgoingItem = page.locator("li").filter({ hasText: "Alice Remote" });
     await expect(outgoingItem).toBeVisible();
