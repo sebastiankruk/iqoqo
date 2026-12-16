@@ -16,10 +16,11 @@
 
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { CollectionQuickAdd } from "@/components/collection/collection-quick-add";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { apiClient } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/hooks/query-keys";
 
 // Mock apiClient
 vi.mock("@/lib/api/client", () => ({
@@ -75,6 +76,9 @@ describe("CollectionQuickAdd", () => {
     await waitFor(() => {
       expect(mockOnCreated).toHaveBeenCalledWith(99);
       expect(input).toHaveValue(""); // Resets on success
+      expect(vi.mocked(useQueryClient)().invalidateQueries).toHaveBeenCalledWith({
+        queryKey: queryKeys.collections,
+      });
     });
   });
 });

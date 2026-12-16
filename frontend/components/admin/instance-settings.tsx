@@ -15,9 +15,10 @@
 //
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { apiClient } from "@/lib/api/client";
 import {
   getInstanceSettings,
   getSystemStatus,
@@ -318,6 +319,19 @@ export function InstanceSettings({ category = "external_apis", showApiKeys = fal
   const [isLoadingFingerprint, setIsLoadingFingerprint] = useState(category === "federation");
   const [isProvisioningKey, setIsProvisioningKey] = useState(false);
   const [showRotateConfirm, setShowRotateConfirm] = useState(false);
+  const isMountedRef = useRef(true);
+  const allegroPollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (allegroPollTimerRef.current) {
+        clearTimeout(allegroPollTimerRef.current);
+        allegroPollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const isConfiguredKey = Boolean(keyFingerprint && keyFingerprint.startsWith("SHA256:"));
 
@@ -481,16 +495,17 @@ export function InstanceSettings({ category = "external_apis", showApiKeys = fal
         secretVal = revealedValues["ALLEGRO_CLIENT_SECRET"];
       }
 
-      const res = await fetch("/api/auth/allegro/device-flow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ client_id: idVal, client_secret: secretVal }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to start device flow");
+      if (allegroPollTimerRef.current) {
+        clearTimeout(allegroPollTimerRef.current);
+        allegroPollTimerRef.current = null;
       }
-      const data = await res.json();
+
+      const res = await apiClient.post("/auth/allegro/device-flow", {
+        client_id: idVal,
+        client_secret: secretVal,
+      });
+      const data = res.data;
+      if (!isMountedRef.current) return;
 
       const verificationUrl = data.verification_uri_complete || data.verification_uri;
       const userCode = data.user_code;
@@ -505,34 +520,43 @@ export function InstanceSettings({ category = "external_apis", showApiKeys = fal
       let expires = data.expires_in ? parseInt(data.expires_in) : 600;
 
       const poll = async () => {
+        if (!isMountedRef.current) return;
         if (expires <= 0) {
           setAllegroAuthStatus("Authorization expired. Please try again.");
           setIsAuthorizingAllegro(false);
           return;
         }
-        const pollRes = await fetch("/api/auth/allegro/device-token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ client_id: idVal, client_secret: secretVal, device_code: data.device_code }),
-        });
+        try {
+          const pollRes = await apiClient.post("/auth/allegro/device-token", {
+            client_id: idVal,
+            client_secret: secretVal,
+            device_code: data.device_code,
+          });
+          if (!isMountedRef.current) return;
 
-        if (pollRes.status === 200) {
-          setAllegroAuthStatus("Allegro authorized successfully!");
-          setAllegroHealth(prev =>
-            prev ? { ...prev, allegro_token_active: true, reason: "active", refresh_error: null } : prev
-          );
-          setIsAuthorizingAllegro(false);
-        } else if (pollRes.status === 202) {
-          expires -= interval / 1000;
-          setTimeout(poll, interval);
-        } else {
+          if (pollRes.status === 200) {
+            setAllegroAuthStatus("Allegro authorized successfully!");
+            setAllegroHealth(prev =>
+              prev ? { ...prev, allegro_token_active: true, reason: "active", refresh_error: null } : prev
+            );
+            setIsAuthorizingAllegro(false);
+          } else if (pollRes.status === 202) {
+            expires -= interval / 1000;
+            allegroPollTimerRef.current = setTimeout(poll, interval);
+          } else {
+            setAllegroAuthStatus("Authorization failed or denied.");
+            setIsAuthorizingAllegro(false);
+          }
+        } catch {
+          if (!isMountedRef.current) return;
           setAllegroAuthStatus("Authorization failed or denied.");
           setIsAuthorizingAllegro(false);
         }
       };
 
-      setTimeout(poll, interval);
+      allegroPollTimerRef.current = setTimeout(poll, interval);
     } catch (e) {
+      if (!isMountedRef.current) return;
       setAllegroAuthStatus("Error: " + (e instanceof Error ? e.message : String(e)));
       setIsAuthorizingAllegro(false);
     }

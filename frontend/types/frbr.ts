@@ -497,20 +497,37 @@ export interface IsbnMeta {
   };
 }
 
+/** Visibility tier for user profiles and default items. */
+export type ProfileVisibility = "public" | "friends_only" | "private";
+
+/** User GDPR and privacy consent state. */
+export interface ConsentRecord {
+  consent_type?: string;
+  is_granted?: boolean;
+  policy_version?: string;
+  timestamp?: string;
+  telemetry?: boolean;
+  federation?: boolean;
+  [key: string]: boolean | string | undefined;
+}
+
 /** User profile */
 export interface UserProfile {
   id: string;
   email: string;
-  display_name?: string;
-  public_username?: string;
-  bio?: string;
-  avatar_url?: string;
-  visibility?: string;
-  default_item_visibility?: "public" | "private";
-  consents?: Record<string, boolean>;
+  display_name?: string | null;
+  public_username?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  visibility?: ProfileVisibility;
+  default_item_visibility?: ProfileVisibility;
+  consents?: ConsentRecord;
   roles?: string[];
   permissions?: string[];
+  email_verified?: boolean;
+  email_verified_source?: string | null;
   totp_enabled?: boolean;
+  deletion?: { pending: boolean; expires_at: string | null };
   created_at?: string;
 }
 

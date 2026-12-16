@@ -18,14 +18,19 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { InstanceSettings } from "@/components/admin/instance-settings";
 import * as adminApi from "@/lib/api/admin";
+import { apiClient } from "@/lib/api/client";
 
 vi.mock("@/lib/api/admin");
+vi.mock("@/lib/api/client", () => ({
+  apiClient: {
+    post: vi.fn(),
+  },
+}));
 
 describe("InstanceSettings - Allegro Device Flow", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.stubGlobal("fetch", vi.fn());
     vi.spyOn(window, "open").mockImplementation(vi.fn());
 
     vi.mocked(adminApi.getInstanceSettings).mockResolvedValue({
@@ -45,16 +50,16 @@ describe("InstanceSettings - Allegro Device Flow", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
     // Mock initial device flow response
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      status: 200,
+      data: {
         device_code: "test-device-code",
         user_code: "ABC-123",
         verification_uri_complete: "https://allegro.pl/auth/device?user_code=ABC-123",
         interval: 1, // 1 second interval
         expires_in: 600,
-      }),
-    } as Response);
+      },
+    } as never);
 
     render(<InstanceSettings category="external_apis" showApiKeys={true} />);
 
@@ -66,8 +71,11 @@ describe("InstanceSettings - Allegro Device Flow", () => {
     const authorizeBtn = screen.getByRole("button", { name: /Authorize Allegro Account/i });
     await user.click(authorizeBtn);
 
-    // Verify fetch was called with right args
-    expect(fetch).toHaveBeenCalledWith("/api/auth/allegro/device-flow", expect.any(Object));
+    // Verify apiClient.post was called with right args
+    expect(apiClient.post).toHaveBeenCalledWith("/auth/allegro/device-flow", {
+      client_id: "test-client-id",
+      client_secret: "test-client-secret",
+    });
 
     // Verify UI shows pending status
     await waitFor(() => {
@@ -77,18 +85,20 @@ describe("InstanceSettings - Allegro Device Flow", () => {
     expect(window.open).toHaveBeenCalledWith("https://allegro.pl/auth/device?user_code=ABC-123", "_blank");
 
     // Mock pending response first (202)
-    vi.mocked(fetch).mockResolvedValueOnce({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
       status: 202,
-    } as Response);
+      data: {},
+    } as never);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
 
     // Mock success response next (200)
-    vi.mocked(fetch).mockResolvedValueOnce({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
       status: 200,
-    } as Response);
+      data: {},
+    } as never);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
@@ -102,16 +112,16 @@ describe("InstanceSettings - Allegro Device Flow", () => {
   it("handles timeout/expiration in Allegro device flow", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      status: 200,
+      data: {
         device_code: "test-device-code",
         user_code: "XYZ-789",
         verification_uri_complete: "https://allegro.pl/auth/device",
         interval: 1,
         expires_in: 1, // Expire after 1 tick
-      }),
-    } as Response);
+      },
+    } as never);
 
     render(<InstanceSettings category="external_apis" showApiKeys={true} />);
 
@@ -127,9 +137,10 @@ describe("InstanceSettings - Allegro Device Flow", () => {
     });
 
     // Mock pending response first
-    vi.mocked(fetch).mockResolvedValue({
+    vi.mocked(apiClient.post).mockResolvedValue({
       status: 202,
-    } as Response);
+      data: {},
+    } as never);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
@@ -148,16 +159,16 @@ describe("InstanceSettings - Allegro Device Flow", () => {
   it("handles failure in Allegro device flow", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      status: 200,
+      data: {
         device_code: "test-device-code",
         user_code: "FAIL-400",
         verification_uri_complete: "https://allegro.pl/auth/device",
         interval: 1,
         expires_in: 600,
-      }),
-    } as Response);
+      },
+    } as never);
 
     render(<InstanceSettings category="external_apis" showApiKeys={true} />);
 
@@ -173,9 +184,10 @@ describe("InstanceSettings - Allegro Device Flow", () => {
     });
 
     // Mock denied response (400 or other non-200/202)
-    vi.mocked(fetch).mockResolvedValueOnce({
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
       status: 400,
-    } as Response);
+      data: {},
+    } as never);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);

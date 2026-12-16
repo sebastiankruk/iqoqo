@@ -23,7 +23,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { WishlistItem } from "@/types/frbr";
 import { WishlistCard } from "@/components/collection/wishlist-card";
-import { apiClient } from "@/lib/api/client";
+import { apiClient, apiFetch } from "@/lib/api/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -37,9 +37,15 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/api/client", () => ({
   apiClient: {
-    get: vi.fn().mockResolvedValue({ data: { federation_head_mode: false } }),
+    get: vi.fn().mockResolvedValue({ data: { success: true, data: { federation_head_mode: false } } }),
     post: vi.fn(),
   },
+  apiFetch: vi.fn().mockResolvedValue({
+    federation_enabled: false,
+    federation_head_mode: false,
+    version: "1.4.0",
+    maintenance_mode: false,
+  }),
 }));
 
 const mockDeleteMutateAsync = vi.fn();
@@ -110,6 +116,13 @@ function makeWishlistItem(overrides: Partial<WishlistItem> = {}): WishlistItem {
 describe("WishlistCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queryClient.clear();
+    vi.mocked(apiFetch).mockResolvedValue({
+      federation_enabled: false,
+      federation_head_mode: false,
+      version: "1.4.0",
+      maintenance_mode: false,
+    });
   });
 
   describe("Horizontal variant (Dashboard CurrentContext)", () => {
@@ -299,6 +312,24 @@ describe("WishlistCard", () => {
       const moveBtn = screen.getByRole("button", { name: /move to library/i });
       fireEvent.click(moveBtn);
       expect(mockPush).toHaveBeenCalledWith("/work/100");
+    });
+
+    it("uses useAppConfig() to hide Move to Library in federation head mode without poisoning ['config'] cache", async () => {
+      const canonicalConfig = {
+        federation_enabled: true,
+        federation_head_mode: true,
+        version: "1.4.0",
+        maintenance_mode: false,
+      };
+      vi.mocked(apiFetch).mockResolvedValueOnce(canonicalConfig);
+
+      renderWithQuery(<WishlistCard item={makeWishlistItem({ id: 12 })} variant="grid" />);
+
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: /move to library/i })).not.toBeInTheDocument();
+      });
+      expect(apiFetch).toHaveBeenCalledWith("/config");
+      expect(queryClient.getQueryData(["config"])).toEqual(canonicalConfig);
     });
   });
 });

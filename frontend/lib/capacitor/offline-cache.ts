@@ -454,7 +454,7 @@ async function _performFlushOfflineManualQueue(
   const queue = await getOfflineManualQueue();
   if (queue.length === 0) return { synced: 0, failed: 0 };
 
-  const remaining: OfflineManualEntry[] = [];
+  const flushedIds = new Set<string>();
   const syncedTimestamps: number[] = [];
   let synced = 0;
   let failed = 0;
@@ -462,30 +462,34 @@ async function _performFlushOfflineManualQueue(
   for (const entry of queue) {
     try {
       await submitFn(entry.payload);
+      flushedIds.add(entry.id);
       synced++;
       syncedTimestamps.push(entry.timestamp);
     } catch (e) {
       console.warn("Failed to flush offline manual entry:", entry.id, e);
       failed++;
-      remaining.push(entry);
     }
   }
 
-  const serialized = JSON.stringify(remaining);
-  const queueKey = scopedCacheKey(OFFLINE_MANUAL_QUEUE_KEY);
-  if (isNativeApp()) {
-    try {
-      await Preferences.set({ key: queueKey, value: serialized });
-    } catch {
-      // Ignore
+  if (flushedIds.size > 0) {
+    const latestQueue = await getOfflineManualQueue();
+    const remaining = latestQueue.filter(entry => !flushedIds.has(entry.id));
+    const serialized = JSON.stringify(remaining);
+    const queueKey = scopedCacheKey(OFFLINE_MANUAL_QUEUE_KEY);
+    if (isNativeApp()) {
+      try {
+        await Preferences.set({ key: queueKey, value: serialized });
+      } catch {
+        // Ignore
+      }
     }
-  }
 
-  if (typeof window !== "undefined" && window.localStorage) {
-    try {
-      window.localStorage.setItem(queueKey, serialized);
-    } catch {
-      // Ignore
+    if (typeof window !== "undefined" && window.localStorage) {
+      try {
+        window.localStorage.setItem(queueKey, serialized);
+      } catch {
+        // Ignore
+      }
     }
   }
 

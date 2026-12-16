@@ -133,6 +133,23 @@ describe("buildCollectionUrl", () => {
     expect(buildCollectionUrl(state({ activeFilters: [{ type: "tag", value: "x" }] }))).not.toBe("");
     expect(buildCollectionUrl(state())).toBe("");
   });
+
+  it("preserves non-default scope while omitting personal default", () => {
+    expect(buildCollectionUrl(state({ scope: "personal" }))).toBe("");
+    expect(buildCollectionUrl(state({ scope: "friends" }))).toBe("scope=friends");
+    expect(buildCollectionUrl(state({ scope: "global" }))).toBe("scope=global");
+    const qs = buildCollectionUrl(
+      state({
+        scope: "friends",
+        sortBy: "title",
+        activeFilters: [{ type: "genre", value: "Sci-Fi" }],
+      })
+    );
+    const params = new URLSearchParams(qs);
+    expect(params.get("scope")).toBe("friends");
+    expect(params.get("sort")).toBe("title");
+    expect(params.get("genres")).toBe("Sci-Fi");
+  });
 });
 
 describe("parseCollectionUrl", () => {

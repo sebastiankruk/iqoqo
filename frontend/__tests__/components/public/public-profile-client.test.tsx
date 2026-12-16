@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PublicProfileClient } from "@/components/public/public-profile-client";
 import * as routeParams from "@/lib/capacitor/route-params";
@@ -47,7 +47,23 @@ vi.mock("@/components/collection/collection-grid", () => ({
 }));
 
 vi.mock("@/components/public/public-profile-pager", () => ({
-  PublicProfilePager: () => <div data-testid="pager">Pager</div>,
+  PublicProfilePager: ({
+    currentPage,
+    totalPages,
+    onPageChange,
+  }: {
+    currentPage: number;
+    totalPages: number;
+    onPageChange?: (page: number) => void;
+  }) => (
+    <div data-testid="pager" data-page={currentPage} data-total-pages={totalPages}>
+      {onPageChange && (
+        <button type="button" onClick={() => onPageChange(2)}>
+          Go Page 2
+        </button>
+      )}
+    </div>
+  ),
 }));
 
 describe("PublicProfileClient", () => {
@@ -134,6 +150,58 @@ describe("PublicProfileClient", () => {
 
     await waitFor(() => {
       expect(screen.getByText("User Not Found")).toBeInTheDocument();
+    });
+  });
+
+  it("supports static-export client pagination across pages when initialData is null", async () => {
+    vi.spyOn(routeParams, "useResolvedRouteParam").mockReturnValue("mark_reader");
+    window.history.replaceState(null, "", "/u/_placeholder");
+
+    const userRes = {
+      success: true,
+      data: {
+        username: "mark_reader",
+        display_name: "Mark Twain",
+        public_item_count: 30,
+      },
+    };
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => userRes } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: { items: [{ id: 1, title: "Item 1" }] },
+          meta: { pages: 2, total: 30 },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => userRes } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            items: [
+              { id: 25, title: "Item 25" },
+              { id: 26, title: "Item 26" },
+            ],
+          },
+          meta: { pages: 2, total: 30 },
+        }),
+      } as Response);
+
+    render(<PublicProfileClient initialData={null} initialUsername="_placeholder" />);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/public/u/mark_reader/items?page=1&per_page=24"));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Go Page 2" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/public/u/mark_reader/items?page=2&per_page=24"));
+      expect(screen.getByTestId("collection-grid")).toHaveTextContent("Items count: 2");
     });
   });
 });

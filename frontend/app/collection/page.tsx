@@ -286,11 +286,12 @@ function CollectionContent() {
       viewMode,
       missingCoverOnly,
       missingIdOnly,
+      scope: currentScope,
     });
 
     // Replace state blocks messy rapid history buildup while keeping deep link persistency active
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [sortBy, activeFilters, appliedQuery, viewMode, missingCoverOnly, missingIdOnly, pathname, router]);
+  }, [sortBy, activeFilters, appliedQuery, viewMode, missingCoverOnly, missingIdOnly, currentScope, pathname, router]);
 
   const physicalStatusFilters = useMemo(() => statusFilters.filter(status => status !== "wish_list"), [statusFilters]);
   const visibilityFilters = useMemo(

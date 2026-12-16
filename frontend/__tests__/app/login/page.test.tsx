@@ -64,6 +64,7 @@ describe("LoginPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams() as any);
     global.fetch = vi.fn();
     process.env.NEXT_PUBLIC_API_URL = "/api";
     vi.mocked(useAuthProviders).mockReturnValue({
@@ -231,5 +232,33 @@ describe("LoginPage", () => {
         })
       );
     });
+  });
+
+  it("renders an explicit error alert when login fetch throws or auth-exchange fails", async () => {
+    (global.fetch as Mock).mockRejectedValueOnce(new Error("Network offline"));
+
+    renderWithQueryClient(<LoginPage />);
+    fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "user@iqoqo.local" } });
+    fireEvent.change(screen.getByPlaceholderText("Password"), { target: { value: "password123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Network offline");
+  });
+
+  it("renders SSO provider retry error alert when useAuthProviders errors", () => {
+    const mockRefetch = vi.fn();
+    vi.mocked(useAuthProviders).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: mockRefetch,
+    } as any);
+
+    renderWithQueryClient(<LoginPage />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Unable to check SSO providers right now.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalled();
   });
 });

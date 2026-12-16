@@ -21,6 +21,8 @@ import {
   deleteFederationInstance,
   listFederationActivities,
   getFederationKeyFingerprint,
+  lookupRemoteActor,
+  followRemoteActor,
 } from "@/lib/api/federation";
 import { apiClient } from "@/lib/api/client";
 
@@ -195,6 +197,80 @@ describe("Federation Admin API Client", () => {
       const fp = await getFederationKeyFingerprint();
       expect(apiClient.get).toHaveBeenCalledWith("/v1/admin/federation/key-fingerprint");
       expect(fp).toBe("SHA256:abcd1234efgh");
+    });
+  });
+
+  describe("lookupRemoteActor", () => {
+    it("parses flat /federation/lookup payload", async () => {
+      const flatPayload = {
+        success: true,
+        handle: "@alice@remote.iqoqo.test",
+        actor_uri: "https://remote.iqoqo.test/users/alice",
+        actor: { id: "https://remote.iqoqo.test/users/alice", type: "Person" },
+      };
+      vi.mocked(apiClient.get).mockResolvedValueOnce({ data: flatPayload } as any);
+
+      const res = await lookupRemoteActor("@alice@remote.iqoqo.test");
+      expect(apiClient.get).toHaveBeenCalledWith("/federation/lookup?handle=%40alice%40remote.iqoqo.test");
+      expect(res).toEqual(flatPayload);
+    });
+
+    it("parses data-wrapped /federation/lookup payload", async () => {
+      const inner = {
+        success: true,
+        handle: "@bob@remote.iqoqo.test",
+        actor_uri: "https://remote.iqoqo.test/users/bob",
+        actor: { id: "https://remote.iqoqo.test/users/bob", type: "Person" },
+      };
+      vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { success: true, data: inner } } as any);
+
+      const res = await lookupRemoteActor("@bob@remote.iqoqo.test");
+      expect(res).toEqual(inner);
+    });
+
+    it("throws on failure lookup payload", async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: { success: false, error: "Remote actor not found" },
+      } as any);
+
+      await expect(lookupRemoteActor("@missing@remote.iqoqo.test")).rejects.toThrow("Remote actor not found");
+    });
+  });
+
+  describe("followRemoteActor", () => {
+    it("parses flat /federation/follow payload", async () => {
+      const flatPayload = {
+        success: true,
+        status: "delivered",
+        activity: { type: "Follow", id: "https://local.iqoqo.test/activities/1" },
+        remote_actor: { id: "https://remote.iqoqo.test/users/alice" },
+      };
+      vi.mocked(apiClient.post).mockResolvedValueOnce({ data: flatPayload } as any);
+
+      const res = await followRemoteActor({ handle: "@alice@remote.iqoqo.test" });
+      expect(apiClient.post).toHaveBeenCalledWith("/federation/follow", { handle: "@alice@remote.iqoqo.test" });
+      expect(res).toEqual(flatPayload);
+    });
+
+    it("parses data-wrapped /federation/follow payload", async () => {
+      const inner = {
+        success: true,
+        status: "delivered",
+        activity: { type: "Follow", id: "https://local.iqoqo.test/activities/2" },
+        remote_actor: { id: "https://remote.iqoqo.test/users/bob" },
+      };
+      vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { success: true, data: inner } } as any);
+
+      const res = await followRemoteActor({ actor_uri: "https://remote.iqoqo.test/users/bob" });
+      expect(res).toEqual(inner);
+    });
+
+    it("throws on failure follow payload", async () => {
+      vi.mocked(apiClient.post).mockResolvedValueOnce({
+        data: { success: false, error: "Blocked instance" },
+      } as any);
+
+      await expect(followRemoteActor({ handle: "@blocked@evil.test" })).rejects.toThrow("Blocked instance");
     });
   });
 });

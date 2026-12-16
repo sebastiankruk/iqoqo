@@ -51,7 +51,7 @@ function LoginPageContent() {
   const t = useTranslations("Login");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: providers } = useAuthProviders();
+  const { data: providers, isError: providersError, refetch: refetchProviders } = useAuthProviders();
   const isGoogleEnabled = providers?.google ?? false;
   const isAppleEnabled = providers?.apple ?? false;
   const [email, setEmail] = useState("");
@@ -149,17 +149,20 @@ function LoginPageContent() {
           }
           router.push(target);
         } else {
-          router.push(callbackUrl);
+          setFormError(t("oauth_exchange_failed"));
         }
       } else {
         setFormError(data?.error || (mfaRequired ? t("invalidOtp") : t("loginFailed")));
       }
+    } catch (err) {
+      setFormError(err instanceof Error && err.message ? err.message : t("loginFailed"));
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleOAuthLogin = async (provider: "google" | "apple") => {
+    setFormError(null);
     const callbackUrl = searchParams.get("callbackUrl") || searchParams.get("redirect") || "";
     const params = new URLSearchParams();
     if (callbackUrl) params.set("callbackUrl", callbackUrl);
@@ -167,7 +170,11 @@ function LoginPageContent() {
       params.set("mobile_origin", "capacitor");
       const qs = params.toString() ? `?${params.toString()}` : "";
       const base = (await getInstanceUrl()) || "";
-      await Browser.open({ url: `${base}/api/auth/login/${provider}${qs}` });
+      try {
+        await Browser.open({ url: `${base}/api/auth/login/${provider}${qs}` });
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : t("loginFailed"));
+      }
       return;
     }
     const qs = params.toString() ? `?${params.toString()}` : "";
@@ -185,7 +192,9 @@ function LoginPageContent() {
               <h1 className="text-2xl font-bold">{t("twoFactorTitle")}</h1>
               <p className="text-sm text-muted-foreground">{t("twoFactorDescription")}</p>
               {formError && (
-                <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">{formError}</div>
+                <div role="alert" className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+                  {formError}
+                </div>
               )}
               <form onSubmit={handleLocalLogin} className="space-y-4">
                 <input
@@ -219,10 +228,25 @@ function LoginPageContent() {
             <>
               <h1 className="text-2xl font-bold">{t("title")}</h1>
               {errorMessage && (
-                <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">{errorMessage}</div>
+                <div role="alert" className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+                  {errorMessage}
+                </div>
               )}
               {formError && (
-                <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">{formError}</div>
+                <div role="alert" className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+                  {formError}
+                </div>
+              )}
+              {providersError && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+                >
+                  <span>Unable to check SSO providers right now.</span>
+                  <button type="button" onClick={() => void refetchProviders()} className="font-semibold underline">
+                    Retry
+                  </button>
+                </div>
               )}
               {(isGoogleEnabled || isAppleEnabled) && (
                 <div className="space-y-2">

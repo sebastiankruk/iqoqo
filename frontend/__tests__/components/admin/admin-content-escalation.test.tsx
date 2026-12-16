@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import ContentManagementPage from "@/app/admin/content/page";
@@ -104,5 +104,38 @@ describe("Admin Content Page - Escalation Queue tab", () => {
     render(<ContentManagementPage />);
 
     expect(screen.queryByText("Escalation Queue")).not.toBeInTheDocument();
+  });
+
+  it("renders an explicit error alert with retry when loading profile fails", () => {
+    const mockRefetch = vi.fn();
+    vi.mocked(useProfile).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error("Profile service unavailable"),
+      refetch: mockRefetch,
+    } as unknown as ReturnType<typeof useProfile>);
+
+    render(<ContentManagementPage />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load admin console");
+    expect(alert).toHaveTextContent("Profile service unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalled();
+  });
+
+  it("renders sign-in required alert when unauthenticated instead of infinite spinner", () => {
+    vi.mocked(useProfile).mockReturnValue({
+      data: null,
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof useProfile>);
+
+    render(<ContentManagementPage />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Sign in required");
+    expect(screen.getByRole("link", { name: "Go to Login" })).toHaveAttribute("href", "/login");
   });
 });

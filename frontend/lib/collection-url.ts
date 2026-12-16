@@ -71,6 +71,12 @@ const DEFAULT_SORT = "updated";
 /** View that means "unspecified", and so is omitted from the URL. */
 const DEFAULT_VIEW = "items";
 
+/** Scope that means "personal" (user's own collection), omitted from the URL. */
+const DEFAULT_SCOPE = "personal";
+
+/** Supported collection scope modes in URL state. */
+export type CollectionScope = "personal" | "friends" | "global";
+
 /** The full filter state this module round-trips through the query string. */
 export interface CollectionUrlState {
   sortBy: string;
@@ -79,6 +85,7 @@ export interface CollectionUrlState {
   viewMode: string;
   missingCoverOnly: boolean;
   missingIdOnly: boolean;
+  scope?: CollectionScope;
 }
 
 /**
@@ -155,6 +162,9 @@ export function buildCollectionUrl(state: CollectionUrlState): string {
   }
   if (state.missingIdOnly) {
     params.set("missing_id", "true");
+  }
+  if (state.scope && state.scope !== DEFAULT_SCOPE) {
+    params.set("scope", state.scope);
   }
 
   for (const [type, param] of [...MULTI_VALUE_PARAMS, ...SINGLE_VALUE_PARAMS]) {

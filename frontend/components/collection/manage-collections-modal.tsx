@@ -20,6 +20,7 @@ import { useState } from "react";
 import { Folder, Trash2, Edit2, Loader2, AlertCircle, Plus } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/hooks/query-keys";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -68,7 +69,7 @@ export function ManageCollectionsModal({ isOpen, onClose }: ManageCollectionsMod
   const [collectionToDelete, setCollectionToDelete] = useState<UserCollection | null>(null);
 
   const { data: collections, isLoading } = useQuery<UserCollection[]>({
-    queryKey: ["user-collections"],
+    queryKey: queryKeys.collections,
     queryFn: async () => {
       const res = await apiClient.get("/collections");
       return res.data.collections;
@@ -82,8 +83,8 @@ export function ManageCollectionsModal({ isOpen, onClose }: ManageCollectionsMod
       return res.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["user-collections"] });
-      queryClient.invalidateQueries({ queryKey: ["taxonomies"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+      queryClient.invalidateQueries({ queryKey: queryKeys.taxonomies });
       setEditingId(null);
     },
   });
@@ -94,8 +95,8 @@ export function ManageCollectionsModal({ isOpen, onClose }: ManageCollectionsMod
       return res.data;
     },
     onSuccess: (_data, deletedCollectionId) => {
-      queryClient.invalidateQueries({ queryKey: ["user-collections"] });
-      queryClient.invalidateQueries({ queryKey: ["taxonomies"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+      queryClient.invalidateQueries({ queryKey: queryKeys.taxonomies });
       toast.success("Collection removed");
       setCollectionToDelete(current => (current?.id === deletedCollectionId ? null : current));
     },
@@ -112,8 +113,8 @@ export function ManageCollectionsModal({ isOpen, onClose }: ManageCollectionsMod
       return res.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["user-collections"] });
-      queryClient.invalidateQueries({ queryKey: ["taxonomies"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+      queryClient.invalidateQueries({ queryKey: queryKeys.taxonomies });
       setCreateName("");
       toast.success("Collection created");
     },

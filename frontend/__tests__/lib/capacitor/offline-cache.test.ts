@@ -287,4 +287,35 @@ describe("offline-cache", () => {
     expect((await getOfflineManualQueue())[0].payload.Title).toBe("Queue A");
     expect((await getCachedCollectionSnapshot(srvB.id))?.items[0].title).toBe("Book From B");
   });
+
+  it("preserves manual entries enqueued mid-flush in _performFlushOfflineManualQueue", async () => {
+    await enqueueOfflineManualEntry({ Title: "First Book", Authors: ["Author A"], Format: "book" });
+
+    let releaseFirstSubmit!: (val: unknown) => void;
+    const firstSubmitGate = new Promise(resolve => {
+      releaseFirstSubmit = resolve;
+    });
+
+    const submitFn = vi.fn().mockImplementation(async () => {
+      await firstSubmitGate;
+      return { success: true };
+    });
+
+    const flushPromise = flushOfflineManualQueue(submitFn);
+
+    // Wait a tick so flush has read initial queue and started awaiting submitFn
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Enqueue a second entry while the first submission is in-flight
+    await enqueueOfflineManualEntry({ Title: "Added Mid-Flush", Authors: ["Author B"], Format: "book" });
+
+    releaseFirstSubmit({ success: true });
+    const result = await flushPromise;
+
+    expect(result).toEqual({ synced: 1, failed: 0 });
+    const remaining = await getOfflineManualQueue();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].payload.Title).toBe("Added Mid-Flush");
+  });
 });

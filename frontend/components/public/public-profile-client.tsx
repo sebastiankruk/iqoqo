@@ -55,6 +55,17 @@ interface PublicProfileClientProps {
 }
 
 /**
+ * Parse a 1-based positive integer page query parameter.
+ *
+ * @param {string | null | undefined} raw - Raw query string value.
+ * @returns {number} Normalized page number (>= 1).
+ */
+function parsePositivePage(raw: string | null | undefined): number {
+  const parsed = Number.parseInt(raw ?? "1", 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+/**
  * Client-hydrated public profile view for web and native Capacitor shells.
  *
  * @param {PublicProfileClientProps} props - Component props.
@@ -65,20 +76,44 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
   const t = useTranslations("Public");
 
   const [profileData, setProfileData] = useState<PublicProfileData | null>(initialData || null);
-  const currentPage = initialData?.currentPage || 1;
+  const [clientPage, setClientPage] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      return parsePositivePage(new URLSearchParams(window.location.search).get("page"));
+    }
+    return 1;
+  });
+  const activeProfileData = initialData ?? profileData;
+  const currentPage = initialData?.currentPage || clientPage;
   const [isLoading, setIsLoading] = useState<boolean>(!initialData && !!resolvedUsername);
   const [isNotFound, setIsNotFound] = useState<boolean>(false);
   const [isError, setIsError] = useState<boolean>(false);
+
+  const handlePageChange = (nextPage: number) => {
+    setIsError(false);
+    setClientPage(nextPage);
+    if (typeof window !== "undefined") {
+      const nextUrl = new URL(window.location.href);
+      if (nextPage > 1) {
+        nextUrl.searchParams.set("page", String(nextPage));
+      } else {
+        nextUrl.searchParams.delete("page");
+      }
+      window.history.replaceState(null, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    }
+  };
 
   useEffect(() => {
     if (initialData) return;
     if (!resolvedUsername || resolvedUsername === "_placeholder") return;
 
     let isMounted = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLoading(true);
+    setIsError(false);
 
     Promise.all([
       fetch(resolveApiUrl(`/public/u/${resolvedUsername}`, false)),
-      fetch(resolveApiUrl(`/public/u/${resolvedUsername}/items?page=${currentPage}&per_page=24`, false)),
+      fetch(resolveApiUrl(`/public/u/${resolvedUsername}/items?page=${clientPage}&per_page=24`, false)),
     ])
       .then(async ([userRes, itemsRes]) => {
         if (!isMounted) return;
@@ -98,7 +133,7 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
             user: userJson.data,
             items: itemsJson.data?.items || [],
             meta: itemsJson.meta || {},
-            currentPage,
+            currentPage: clientPage,
           });
         } else {
           setIsError(true);
@@ -114,7 +149,7 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
     return () => {
       isMounted = false;
     };
-  }, [initialData, resolvedUsername, currentPage]);
+  }, [initialData, resolvedUsername, clientPage]);
 
   if (isNotFound) {
     return (
@@ -142,7 +177,7 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
     );
   }
 
-  if (isLoading || !profileData) {
+  if (isLoading || !activeProfileData) {
     return (
       <div className="min-h-screen bg-background flex flex-col">
         <Navbar />
@@ -154,7 +189,7 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
     );
   }
 
-  const { user, items, meta } = profileData;
+  const { user, items, meta } = activeProfileData;
   const totalPages = typeof meta?.pages === "number" && meta.pages > 0 ? meta.pages : 1;
 
   return (
@@ -223,6 +258,7 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
                   totalPages={totalPages}
                   shown={items.length}
                   total={typeof meta?.total === "number" ? meta.total : undefined}
+                  onPageChange={!initialData ? handlePageChange : undefined}
                 />
               </>
             ) : (

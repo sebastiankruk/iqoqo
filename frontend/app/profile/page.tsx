@@ -28,6 +28,9 @@ import { NavbarWithSuspense as Navbar } from "@/components/dashboard/navbar-wrap
 import { Footer } from "@/components/dashboard/footer";
 import { Avatar } from "@/components/ui/avatar";
 import { useAppConfig } from "@/lib/api/hooks";
+import { isNativeApp } from "@/lib/capacitor/platform";
+import { removeAuthToken } from "@/lib/capacitor/storage";
+import type { ProfileVisibility, UserProfile } from "@/types/frbr";
 import { useQueryClient } from "@tanstack/react-query";
 import { MyEscalations } from "@/components/escalation/my-escalations";
 import { EmailVerificationCard } from "@/components/profile/email-verification-card";
@@ -39,43 +42,6 @@ import { TotpSetup } from "@/components/profile/totp-setup";
 import { PatManagement } from "@/components/profile/pat-management";
 
 /**
- * User consent record
- */
-interface ConsentRecord {
-  consent_type: string;
-  is_granted: boolean;
-  policy_version: string;
-  timestamp: string;
-  telemetry: boolean;
-  federation: boolean;
-}
-
-/**
- * User profile details
- */
-interface UserProfile {
-  id: string;
-  email: string;
-  display_name: string | null;
-  public_username: string | null;
-  bio: string | null;
-  avatar_url: string | null;
-  visibility: "public" | "friends_only" | "private";
-  default_item_visibility?: "public" | "friends_only" | "private";
-  created_at: string;
-  consents: ConsentRecord;
-  /**
-   * Owner-only verification state. Absent from the public projection, so this
-   * is the only place it appears.
-   */
-  email_verified?: boolean;
-  email_verified_source?: string | null;
-  totp_enabled?: boolean;
-  /** Whether a deletion request is awaiting email confirmation. */
-  deletion?: { pending: boolean; expires_at: string | null };
-}
-
-/**
  * Profile page component.
  * Consolidates username, bio, avatar URL, profile visibility, RDF export, and GDPR consents.
  *
@@ -85,6 +51,7 @@ export default function ProfilePage() {
   const t = useTranslations("Profile");
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const { data: config } = useAppConfig();
   const queryClient = useQueryClient();
 
@@ -93,13 +60,24 @@ export default function ProfilePage() {
   const [publicUsername, setPublicUsername] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
-  const [visibility, setVisibility] = useState<"public" | "friends_only" | "private">("private");
-  const [defaultItemVisibility, setDefaultItemVisibility] = useState<"public" | "friends_only" | "private">("private");
+  const [visibility, setVisibility] = useState<ProfileVisibility>("private");
+  const [defaultItemVisibility, setDefaultItemVisibility] = useState<ProfileVisibility>("private");
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const [selectedFormat, setSelectedFormat] = useState<ExportFormat>("json-ld");
   const [isExporting, setIsExporting] = useState(false);
+
+  const applyProfileData = useCallback((data: UserProfile) => {
+    setProfileError(null);
+    setProfile(data);
+    setDisplayName(data.display_name || "");
+    setPublicUsername(data.public_username || "");
+    setBio(data.bio || "");
+    setAvatarUrl(data.avatar_url || "");
+    setVisibility(data.visibility || "private");
+    setDefaultItemVisibility(data.default_item_visibility || "private");
+  }, []);
 
   /**
    * Reload the profile after an action that changes it.
@@ -107,25 +85,33 @@ export default function ProfilePage() {
    * @returns {Promise<void>} Resolves once local state reflects the server
    */
   const refreshProfile = useCallback(async () => {
-    const data = await apiFetch<UserProfile>("/profile/");
-    setProfile(data);
-    await queryClient.invalidateQueries({ queryKey: ["profile"] });
-  }, [queryClient]);
+    setProfileError(null);
+    try {
+      const data = await apiFetch<UserProfile>("/profile/");
+      applyProfileData(data);
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Failed to load profile");
+    }
+  }, [applyProfileData, queryClient]);
 
   useEffect(() => {
+    let active = true;
     // Note the trailing slash to match Flask's route: /profile/
     apiFetch<UserProfile>("/profile/")
       .then(data => {
-        setProfile(data);
-        setDisplayName(data.display_name || "");
-        setPublicUsername(data.public_username || "");
-        setBio(data.bio || "");
-        setAvatarUrl(data.avatar_url || "");
-        setVisibility(data.visibility || "private");
-        setDefaultItemVisibility(data.default_item_visibility || "private");
+        if (!active) return;
+        applyProfileData(data);
       })
-      .catch(err => console.error("Failed to load profile", err));
-  }, []);
+      .catch(err => {
+        if (!active) return;
+        console.error("Failed to load profile", err);
+        setProfileError(err instanceof Error ? err.message : "Failed to load profile");
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyProfileData]);
 
   /**
    * Handles saving the user's profile.
@@ -189,11 +175,23 @@ export default function ProfilePage() {
    */
   const handleLogout = async () => {
     try {
-      // Call the Next.js logout route to clear the session cookie
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/");
-    } catch {
+      if (isNativeApp()) {
+        await apiClient.post("/auth/logout").catch(() => {});
+      } else {
+        const response = await fetch("/api/auth/logout", { method: "POST" });
+        if (!response.ok) {
+          throw new Error(`Logout failed with status ${response.status} ${response.statusText}`);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to logout:", err);
       toast.error("Failed to logout");
+    } finally {
+      if (isNativeApp()) {
+        await removeAuthToken();
+      }
+      queryClient.clear();
+      router.push("/login");
     }
   };
 
@@ -223,6 +221,27 @@ export default function ProfilePage() {
       toast.error("Failed to update preferences");
     }
   };
+
+  if (profileError && !profile) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col">
+        <Navbar />
+        <main className="flex-1 max-w-2xl w-full mx-auto p-6 flex items-center justify-center">
+          <div
+            role="alert"
+            className="w-full rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-4"
+          >
+            <h1 className="text-xl font-semibold text-foreground">Failed to load profile</h1>
+            <p className="text-sm text-destructive">{profileError}</p>
+            <Button type="button" variant="outline" onClick={() => void refreshProfile()}>
+              Retry
+            </Button>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   if (!profile) return <div className="p-8 text-center text-muted-foreground">Loading...</div>;
 
@@ -482,7 +501,7 @@ export default function ProfilePage() {
               </div>
               <Button
                 variant={profile.consents?.federation ? "default" : "outline"}
-                onClick={() => toggleConsent("federation", profile.consents?.federation)}
+                onClick={() => toggleConsent("federation", Boolean(profile.consents?.federation))}
               >
                 {profile.consents?.federation ? "Opted In" : "Opted Out"}
               </Button>
@@ -495,7 +514,7 @@ export default function ProfilePage() {
             </div>
             <Button
               variant={profile.consents?.telemetry ? "default" : "outline"}
-              onClick={() => toggleConsent("telemetry", profile.consents?.telemetry)}
+              onClick={() => toggleConsent("telemetry", Boolean(profile.consents?.telemetry))}
             >
               {profile.consents?.telemetry ? "Opted In" : "Opted Out"}
             </Button>

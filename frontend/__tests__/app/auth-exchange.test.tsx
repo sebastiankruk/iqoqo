@@ -14,7 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import AuthExchangePage from "@/app/auth-exchange/page";
 import * as platform from "@/lib/capacitor/platform";
 import * as storage from "@/lib/capacitor/storage";
@@ -101,5 +101,52 @@ describe("AuthExchangePage", () => {
       });
       expect(mockReplace).toHaveBeenCalledWith("/collection");
     });
+  });
+
+  it("exchanges web token via /api/auth-exchange httpOnly cookie without calling setAuthToken", async () => {
+    vi.spyOn(platform, "isNativeApp").mockReturnValue(false);
+    const spySetToken = vi.spyOn(storage, "setAuthToken").mockResolvedValue();
+    mockSearchParams = new URLSearchParams("token=web-jwt-token-123");
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ redirectUrl: "/" }),
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith("/api/auth-exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "web-jwt-token-123" }),
+      });
+      expect(mockReplace).toHaveBeenCalledWith("/");
+    });
+    expect(spySetToken).not.toHaveBeenCalled();
+  });
+
+  it("exchanges token via /api/auth-exchange when continuing in web browser from mobile handoff", async () => {
+    vi.spyOn(platform, "isNativeApp").mockReturnValue(false);
+    const spySetToken = vi.spyOn(storage, "setAuthToken").mockResolvedValue();
+    mockSearchParams = new URLSearchParams("token=handoff-jwt-token&mobile=1");
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ redirectUrl: "/collection" }),
+    });
+
+    renderComponent();
+
+    const continueBtn = await screen.findByRole("button", { name: /Continue in web browser/i });
+    fireEvent.click(continueBtn);
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith("/api/auth-exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "handoff-jwt-token" }),
+      });
+      expect(mockReplace).toHaveBeenCalledWith("/collection");
+    });
+    expect(spySetToken).not.toHaveBeenCalled();
   });
 });
