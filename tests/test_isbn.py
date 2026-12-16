@@ -560,7 +560,14 @@ def test_calc_timeout_sub_1_5s_budget():
         captured_timeouts.append(timeout)
         return ISBNProviderOutcome(status=ISBNProviderOutcomeStatus.NO_RESULT, provider="google_books")
 
-    with patch("app.utils.isbn._lookup_google_books_outcome", side_effect=mock_google):
+    def mock_no_result(_isbn, timeout=None):
+        return ISBNProviderOutcome(status=ISBNProviderOutcomeStatus.NO_RESULT, provider="stub")
+
+    with (
+        patch("app.utils.isbn._lookup_google_books_outcome", side_effect=mock_google),
+        patch("app.utils.isbn._lookup_open_library_outcome", side_effect=mock_no_result),
+        patch("app.utils.isbn._lookup_biblioteka_narodowa_outcome", side_effect=mock_no_result),
+    ):
         # Pass a very short max_duration (0.4s)
         fetch_isbn_metadata("9780140449136", max_duration=0.4)
 

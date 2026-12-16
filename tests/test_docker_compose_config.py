@@ -256,3 +256,34 @@ def test_celery_worker_uses_prefork_and_time_limits():
     assert "CELERY_POOL:-threads" not in prebuilt_cmd
     assert "--time-limit=600" in prebuilt_cmd
     assert "--soft-time-limit=540" in prebuilt_cmd
+
+
+def test_compose_hardening_healthchecks_scripts_ro_and_node22() -> None:
+    """Services drop capabilities, enforce healthchecks, mount scripts :ro, and align Node 22."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    for svc_name in ("nginx", "migration", "web", "sparql-runner", "frontend", "db", "redis", "worker", "celery-beat"):
+        svc = services[svc_name]
+        assert "ALL" in svc.get("cap_drop", []), f"{svc_name} missing cap_drop: [ALL]"
+        assert "no-new-privileges:true" in svc.get("security_opt", []), f"{svc_name} missing no-new-privileges"
+
+    for svc_name in ("nginx", "web", "sparql-runner", "frontend", "db", "redis", "worker", "celery-beat"):
+        assert "healthcheck" in services[svc_name], f"{svc_name} missing healthcheck"
+
+    for svc_name in ("migration", "web"):
+        script_mounts = [v for v in services[svc_name].get("volumes", []) if "./scripts:/usr/src/app/scripts" in v]
+        assert script_mounts == ["./scripts:/usr/src/app/scripts:ro"], f"{svc_name} scripts mount must be :ro"
+
+    monitoring = yaml.safe_load((REPO_ROOT / "docker-compose.monitoring.yml").read_text(encoding="utf-8"))["services"]
+    for svc_name in ("openobserve", "otel-collector"):
+        assert "ALL" in monitoring[svc_name].get("cap_drop", [])
+        assert "no-new-privileges:true" in monitoring[svc_name].get("security_opt", [])
+    collector_vols = monitoring["otel-collector"].get("volumes", [])
+    assert any("${OTEL_COLLECTOR_CONFIG:-./deploy/otel-collector-local.yaml}" in v for v in collector_vols)
+
+    dockerfile_prod = (REPO_ROOT / "frontend" / "Dockerfile.prod").read_text(encoding="utf-8")
+    assert "FROM node:22-alpine" in dockerfile_prod
+    assert "node:26-alpine" not in dockerfile_prod

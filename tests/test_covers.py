@@ -179,7 +179,8 @@ def test_fetch_external_api_cover_openlibrary(mock_requests_get, tmp_path):
 def test_fetch_external_api_cover_failure(mock_requests_get):
     """Test API failure returns None."""
     mock_requests_get.side_effect = requests.RequestException("Connection error")
-    path = fetch_external_api_cover("9780553380163")
+    with patch("app.utils.allegro.fetch_allegro_metadata", return_value=None):
+        path = fetch_external_api_cover("9780553380163")
     assert path is None
 
 
@@ -682,11 +683,15 @@ def test_pipeline_fallback_reaches_tier5_even_when_llm_raises(
     ), f"Expected cover_status to be 'ready' or 'failed', update calls: {update_calls}"
 
 
+@patch("app.utils.covers.safe_get")
 @patch("app.utils.covers.is_safe_url", return_value=True)
 @patch("app.utils.covers.download_direct_url")
 @patch("app.utils.allegro.fetch_allegro_metadata")
-def test_fetch_external_api_cover_allegro_success(mock_fetch_allegro, mock_download, mock_safe_url):
+def test_fetch_external_api_cover_allegro_success(mock_fetch_allegro, mock_download, mock_safe_url, mock_safe_get):
     """Test that fetch_external_api_cover falls back to Allegro when OL/GB fail."""
+    mock_gb_empty = MagicMock(status_code=200)
+    mock_gb_empty.json.return_value = {}
+    mock_safe_get.return_value = mock_gb_empty
     mock_fetch_allegro.return_value = {"cover_url": "https://allegro.pl/some-image.jpg", "source": "Allegro Catalog"}
 
     # OL and GB calls return None, only Allegro call succeeds

@@ -112,3 +112,11 @@ def test_main_mocked_local_nginx_success_and_failure(monkeypatch) -> None:
         ),
     ):
         assert vne.main() == 1
+
+
+def test_runtime_nginx_conf_passes_structural_check() -> None:
+    """deploy/nginx.conf satisfies runtime structural security and proxy route checks."""
+    runtime_conf = (Path(__file__).resolve().parents[1] / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    rendered, unknown = vne.render(runtime_conf)
+    assert unknown == []
+    assert vne.check_structure(rendered, runtime_mode=True) == []

@@ -18,7 +18,9 @@
 
 # pylint: disable=redefined-outer-name  # pytest fixtures redefine names intentionally
 
+import ipaddress
 import os
+import socket
 import uuid
 from typing import NamedTuple
 
@@ -139,6 +141,61 @@ def no_unmocked_isbn_network(monkeypatch):
         )
 
     monkeypatch.setattr(isbn_mod, "fetch_isbn_metadata", _blocked)
+
+
+def _is_loopback_destination(sock_family: int, address: object) -> bool:
+    """Return True when the socket target is UNIX/non-INET or loopback (127.0.0.1, ::1, localhost)."""
+    if sock_family not in (socket.AF_INET, socket.AF_INET6):
+        return True
+    if not isinstance(address, tuple) or not address:
+        return False
+    host = str(address[0]).split("%", 1)[0].strip().lower()
+    if host in {"localhost", "ip6-localhost"}:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return ip.is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def block_unmocked_network_egress(monkeypatch):
+    """Block all external socket egress in unit/integration tests while permitting loopback."""
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_create_connection = socket.create_connection
+
+    def _guarded_connect(self: socket.socket, address: object) -> None:
+        if not _is_loopback_destination(self.family, address):
+            raise AssertionError(
+                f"Unmocked external network connection blocked to {address!r}. "
+                "Mock outbound HTTP/socket calls in tests so suites stay hermetic."
+            )
+        real_connect(self, address)
+
+    def _guarded_connect_ex(self: socket.socket, address: object) -> int:
+        if not _is_loopback_destination(self.family, address):
+            raise AssertionError(
+                f"Unmocked external network connection blocked to {address!r}. "
+                "Mock outbound HTTP/socket calls in tests so suites stay hermetic."
+            )
+        return real_connect_ex(self, address)
+
+    def _guarded_create_connection(address: tuple[str, int], *args, **kwargs):
+        host = address[0] if isinstance(address, tuple) and address else ""
+        if not _is_loopback_destination(socket.AF_INET, (host, 0)):
+            raise AssertionError(
+                f"Unmocked external socket.create_connection blocked to {address!r}. "
+                "Mock outbound HTTP/socket calls in tests so suites stay hermetic."
+            )
+        return real_create_connection(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _guarded_connect_ex)
+    monkeypatch.setattr(socket, "create_connection", _guarded_create_connection)
 
 
 @pytest.fixture(autouse=True)

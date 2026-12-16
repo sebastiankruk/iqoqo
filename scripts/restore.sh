@@ -85,11 +85,45 @@ EFFECTIVE_PG_USER="${POSTGRES_USER:-iqoqo}"
 EFFECTIVE_PG_DB="${POSTGRES_DB:-iqoqo}"
 CURRENT_ENV="${FLASK_ENV:-${APP_ENV:-development}}"
 
-# Production operational guard
-if [ "${CURRENT_ENV}" = "production" ] && [ "${FORCE_YES}" != true ]; then
+if [[ ! "${EFFECTIVE_PG_USER}" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; then
+    log_err "❌ Error: Invalid POSTGRES_USER '${EFFECTIVE_PG_USER}'. Aborting restore."
+    exit 1
+fi
+
+validate_tar_archive() {
+    local archive_file="$1"
+    local entry=""
+    while IFS= read -r entry; do
+        [ -z "${entry}" ] && continue
+        if [[ "${entry}" == /* ]] || [[ "${entry}" == ".." ]] || [[ "${entry}" == ../* ]] || [[ "${entry}" == */../* ]] || [[ "${entry}" == */.. ]]; then
+            log_err "❌ Error: Unsafe path entry '${entry}' in archive ${archive_file}. Aborting restore."
+            exit 1
+        fi
+    done < <(tar -tzf "${archive_file}")
+
+    local listing_line=""
+    while IFS= read -r listing_line; do
+        [ -z "${listing_line}" ] && continue
+        case "${listing_line}" in
+            l*|h*)
+                log_err "❌ Error: Unsafe link entry in archive ${archive_file}: ${listing_line}. Aborting restore."
+                exit 1
+                ;;
+        esac
+    done < <(tar -tvzf "${archive_file}")
+}
+
+# Production operational guard (non-bypassable: --yes cannot skip production confirmation)
+if [ "${CURRENT_ENV}" = "production" ]; then
     echo "⚠️  WARNING: Restoring backup in PRODUCTION environment will overwrite existing database and assets!"
+    if [ "${FORCE_YES}" = true ]; then
+        log "ℹ️  Ignoring --yes flag in production; interactive database name confirmation is mandatory."
+    fi
     echo "To confirm, please type the target database name ('${EFFECTIVE_PG_DB}'): "
-    read -r CONFIRMED_DB
+    CONFIRMED_DB=""
+    if ! read -r CONFIRMED_DB; then
+        CONFIRMED_DB=""
+    fi
     if [ "${CONFIRMED_DB}" != "${EFFECTIVE_PG_DB}" ]; then
         log_err "❌ Confirmation failed. Aborting restore."
         exit 1
@@ -107,6 +141,9 @@ cleanup() {
     rm -rf "${TEMP_RESTORE_DIR}" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
+
+log "🔍 Validating top-level archive safety: ${ARCHIVE_PATH}..."
+validate_tar_archive "${ARCHIVE_PATH}"
 
 log "📦 Extracting top-level archive: ${ARCHIVE_PATH}..."
 tar -xzf "${ARCHIVE_PATH}" -C "${TEMP_RESTORE_DIR}"
@@ -130,11 +167,11 @@ if [ -n "${DB_DUMP_FILE}" ] && [ -s "${DB_DUMP_FILE}" ]; then
     DB_CONTAINER=$(docker ps --filter "name=iqoqo-db" --filter "status=running" --format "{{.Names}}" 2>/dev/null | head -1 || true)
     if [ -n "${DB_CONTAINER}" ]; then
         log "Restoring database dump via container ${DB_CONTAINER}..."
-        docker exec -i "${DB_CONTAINER}" sh -c "PGHOST=/var/run/postgresql psql -U '${EFFECTIVE_PG_USER}' -d postgres" < "${DB_DUMP_FILE}"
+        docker exec -i -e "PGUSER=${EFFECTIVE_PG_USER}" "${DB_CONTAINER}" sh -c 'PGHOST=/var/run/postgresql psql -v ON_ERROR_STOP=1 -U "${PGUSER}" -d postgres' < "${DB_DUMP_FILE}"
     else
         log "Restoring database dump via docker compose..."
         COMPOSE_SPEC="${COMPOSE_FILE:-docker-compose.yml}"
-        docker compose -f "${COMPOSE_SPEC}" exec -T db sh -c "PGHOST=/var/run/postgresql psql -U '${EFFECTIVE_PG_USER}' -d postgres" < "${DB_DUMP_FILE}"
+        docker compose -f "${COMPOSE_SPEC}" exec -T -e "PGUSER=${EFFECTIVE_PG_USER}" db sh -c 'PGHOST=/var/run/postgresql psql -v ON_ERROR_STOP=1 -U "${PGUSER}" -d postgres' < "${DB_DUMP_FILE}"
     fi
     log "✅ Database dump restored successfully."
 else
@@ -148,16 +185,50 @@ cd "${PROJECT_ROOT}"
 while IFS= read -r -d '' asset_archive; do
     [ -z "${asset_archive}" ] && continue
     asset_base=$(basename "${asset_archive}")
+    log "🔍 Validating asset archive safety: ${asset_base}..."
+    validate_tar_archive "${asset_archive}"
     log "📁 Restoring asset archive: ${asset_base}..."
     tar -xzf "${asset_archive}" --no-same-owner -C "${PROJECT_ROOT}"
 done < <(find "${UNPACKED_DIR}" -maxdepth 1 -type f -name "*_*.tar.gz" -print0 2>/dev/null || true)
 
-# 3. Enforce strict permissions on restored federation keys
+# 3. Enforce container UID 10001 readable media permissions (0750/0640)
+if [ -d "${PROJECT_ROOT}/app/static" ]; then
+    chmod 0755 "${PROJECT_ROOT}/app/static" 2>/dev/null || true
+fi
+if [ -d "${PROJECT_ROOT}/app/static/uploads" ]; then
+    chmod 0750 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
+    if [ "$(id -u)" -eq 0 ]; then
+        chown 10001:10001 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
+    fi
+fi
+for media_rel in "app/static/covers" "app/static/gallery" "app/static/uploads/raw_covers"; do
+    media_dir="${PROJECT_ROOT}/${media_rel}"
+    if [ -d "${media_dir}" ]; then
+        log "🔓 Setting container-readable media permissions on ${media_rel} (0750/0640)..."
+        if [ "$(id -u)" -eq 0 ]; then
+            chown -R 10001:10001 "${media_dir}" 2>/dev/null || true
+        fi
+        find "${media_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+        find "${media_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+    fi
+done
+
+# 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
+if [ -d "${PROJECT_ROOT}/data" ]; then
+    chmod 0750 "${PROJECT_ROOT}/data" 2>/dev/null || true
+    if [ "$(id -u)" -eq 0 ]; then
+        chown 10001:10001 "${PROJECT_ROOT}/data" 2>/dev/null || true
+    fi
+fi
 for key_rel in "data/keys" "data/federation_keys"; do
     key_dir="${PROJECT_ROOT}/${key_rel}"
     if [ -d "${key_dir}" ]; then
         log "🔒 Enforcing secure permissions on ${key_rel}..."
+        if [ "$(id -u)" -eq 0 ]; then
+            chown -R 10001:10001 "${key_dir}" 2>/dev/null || true
+        fi
         chmod 0700 "${key_dir}"
+        find "${key_dir}" -type d -exec chmod 0700 {} + 2>/dev/null || true
         find "${key_dir}" -type f -exec chmod 0600 {} + 2>/dev/null || true
         log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
     fi

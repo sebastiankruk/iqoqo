@@ -197,3 +197,13 @@
   [[ "$output" == *'eff_app_ver="${eff_app_ver:-'* ]]
   [[ "$output" == *'APP_VERSION="$eff_app_ver" docker compose'* ]]
 }
+
+@test "Makefile avoids world-writable a+rwX and spurious touch rclone.conf" {
+  run make -n ensure-mount-perms
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"a+rwX"* ]]
+  run grep -n 'touch $(HOME)/.config/rclone/rclone.conf' Makefile
+  [ "$status" -ne 0 ]
+  run grep -n 'a+rwX' Makefile
+  [ "$status" -ne 0 ]
+}

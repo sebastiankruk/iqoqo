@@ -152,15 +152,18 @@ def test_rebrickable_lookup_by_ean_barcode_via_upc(app):
                 return mock_empty_search
             return mock_set_resp
 
-        with patch("app.utils.rebrickable.get_rebrickable_api_key", return_value="rb_test_key"):
-            with patch("app.utils.rebrickable.safe_get", side_effect=safe_get_router):
-                with patch("app.strategies.lego.resolve_physical_media", return_value=upc_resolved):
-                    result, provider = strategy.lookup("5702017416953")
+        with (
+            patch("app.strategies.lego.fetch_allegro_metadata", return_value=None),
+            patch("app.utils.rebrickable.get_rebrickable_api_key", return_value="rb_test_key"),
+            patch("app.utils.rebrickable.safe_get", side_effect=safe_get_router),
+            patch("app.strategies.lego.resolve_physical_media", return_value=upc_resolved),
+        ):
+            result, provider = strategy.lookup("5702017416953")
 
-                    assert result is not None
-                    assert provider == "rebrickable"
-                    assert result["set_number"] == "10318-1"
-                    assert result["barcode"] == "5702017416953"
+            assert result is not None
+            assert provider == "rebrickable"
+            assert result["set_number"] == "10318-1"
+            assert result["barcode"] == "5702017416953"
 
 
 def test_rebrickable_unconfigured_key_graceful_fallback(app):

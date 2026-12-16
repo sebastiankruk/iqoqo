@@ -25,6 +25,14 @@ services:
     image: openobserve/openobserve:v0.91.5
     container_name: ${COMPOSE_PROJECT_NAME:-iqoqo}-openobserve
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: ${OPENOBSERVE_MEMORY_LIMIT:-1g}
     ports:
       # Bind to loopback only — prevents telemetry leakage across network interfaces.
       # Override OPENOBSERVE_HOST_PORT in .env to avoid multi-stack port collision.
@@ -49,14 +57,18 @@ services:
     image: otel/opentelemetry-collector-contrib:0.157.0
     container_name: ${COMPOSE_PROJECT_NAME:-iqoqo}-otel-collector
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
-      # Local dev config: OTLP-only receivers (no docker_stats/postgresql/redis).
-      # Those infrastructure receivers require in-network service hostnames and a Docker
-      # socket that are only available in a full prod Compose stack. Using them in local
-      # dev causes the collector to crash-loop. See deploy/otel-collector-prod.yaml for
-      # the full-receiver production config.
-      - ./deploy/otel-collector-local.yaml:/etc/otelcol-contrib/config.yaml:ro
+      # Local dev config by default; override OTEL_COLLECTOR_CONFIG=./deploy/otel-collector-prod.yaml in prod stacks.
+      - ${OTEL_COLLECTOR_CONFIG:-./deploy/otel-collector-local.yaml}:/etc/otelcol-contrib/config.yaml:ro
+    deploy:
+      resources:
+        limits:
+          memory: ${OTEL_COLLECTOR_MEMORY_LIMIT:-512m}
     environment:
       # Only pass through variables that the collector YAML config actually references.
       # DO NOT use env_file here — .env contains OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_TRACES_EXPORTER,

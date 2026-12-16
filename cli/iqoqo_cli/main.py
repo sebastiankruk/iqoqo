@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 from iqoqo_cli import __version__
-from iqoqo_cli.compose_ops import backup_instance_db, run_compose, upgrade_instance
+from iqoqo_cli.compose_ops import UpgradeOptions, backup_instance_db, run_compose, upgrade_instance
 from iqoqo_cli.env_ops import (
     ENTROPY_REQUIRED_SECRETS,
     PROFILES,
@@ -92,6 +92,59 @@ def _run_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dispatch_command(args: argparse.Namespace) -> int:
+    """Dispatch parsed CLI subcommands and return exit code."""
+    instance_dir = Path(args.dir).resolve()
+    compose_file = Path(args.compose_file) if args.compose_file else None
+    env_file = Path(args.env_file) if args.env_file else (instance_dir / ".env")
+    exit_code = 1
+
+    compose_args_map = {
+        "up": ["up", "-d"] + (["--build"] if bool(getattr(args, "build", False)) else []),
+        "down": ["down"],
+        "status": ["ps"],
+    }
+
+    if args.command in ("init", "install"):
+        exit_code = _run_init(args)
+    elif args.command == "presync":
+        exit_code = run_presync_check(env_file, base_url_override=args.base_url)
+    elif args.command == "upgrade":
+        opts = UpgradeOptions(
+            version=args.target_version,
+            project=args.project,
+            compose_file=compose_file,
+            env_file=env_file,
+            non_interactive=bool(args.non_interactive),
+            confirm_domain=args.confirm_domain,
+            yes=bool(args.yes),
+            skip_backup=bool(args.skip_backup),
+        )
+        exit_code = upgrade_instance(instance_dir, opts)
+    elif args.command == "backup":
+        out = Path(args.output) if args.output else None
+        dest = backup_instance_db(instance_dir, output_path=out, project=args.project, compose_file=compose_file, env_file=env_file)
+        log_msg(f"Backup written to {dest}")
+        exit_code = 0
+    elif args.command in compose_args_map:
+        exit_code = run_compose(
+            instance_dir,
+            compose_args_map[args.command],
+            project=args.project,
+            compose_file=compose_file,
+            env_file=env_file,
+        ).returncode
+    elif args.command == "logs":
+        log_args = ["logs", "--tail", str(args.tail)]
+        if args.follow:
+            log_args.append("-f")
+        if args.service:
+            log_args.append(args.service)
+        exit_code = run_compose(instance_dir, log_args, project=args.project, compose_file=compose_file, env_file=env_file).returncode
+
+    return exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     """Primary `iqoqo` multi-instance CLI entrypoint."""
     parser = argparse.ArgumentParser(
@@ -148,46 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     p_backup.add_argument("--output", "-o", default=None, help="Output SQL file path")
 
     args = parser.parse_args(argv)
-    instance_dir = Path(args.dir).resolve()
-    compose_file = Path(args.compose_file) if args.compose_file else None
-    env_file = Path(args.env_file) if args.env_file else (instance_dir / ".env")
-
-    if args.command in ("init", "install"):
-        return _run_init(args)
-    if args.command == "presync":
-        return run_presync_check(env_file, base_url_override=args.base_url)
-    if args.command == "up":
-        compose_args = ["up", "-d"] + (["--build"] if args.build else [])
-        return run_compose(instance_dir, compose_args, project=args.project, compose_file=compose_file, env_file=env_file).returncode
-    if args.command == "down":
-        return run_compose(instance_dir, ["down"], project=args.project, compose_file=compose_file, env_file=env_file).returncode
-    if args.command == "status":
-        return run_compose(instance_dir, ["ps"], project=args.project, compose_file=compose_file, env_file=env_file).returncode
-    if args.command == "logs":
-        compose_args = ["logs", "--tail", str(args.tail)]
-        if args.follow:
-            compose_args.append("-f")
-        if args.service:
-            compose_args.append(args.service)
-        return run_compose(instance_dir, compose_args, project=args.project, compose_file=compose_file, env_file=env_file).returncode
-    if args.command == "upgrade":
-        return upgrade_instance(
-            instance_dir,
-            version=args.target_version,
-            project=args.project,
-            compose_file=compose_file,
-            env_file=env_file,
-            non_interactive=bool(args.non_interactive),
-            confirm_domain=args.confirm_domain,
-            yes=bool(args.yes),
-            skip_backup=bool(args.skip_backup),
-        )
-    if args.command == "backup":
-        out = Path(args.output) if args.output else None
-        dest = backup_instance_db(instance_dir, output_path=out, project=args.project, compose_file=compose_file, env_file=env_file)
-        log_msg(f"Backup written to {dest}")
-        return 0
-    return 1
+    return _dispatch_command(args)
 
 
 def installer_main(argv: list[str] | None = None) -> int:

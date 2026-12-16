@@ -225,9 +225,27 @@ class TestBarcodePreviewQueryValidation:
         data = resp.get_json()
         assert "too long" in data.get("error", "").lower()
 
+    @patch("app.strategies.default.fetch_bgg_metadata", return_value=None)
+    @patch("app.strategies.default.fetch_video_metadata", return_value=None)
+    @patch("app.strategies.default.resolve_physical_media", return_value=None)
+    @patch("app.strategies.default.fetch_audio_metadata", return_value=None)
+    @patch("app.utils.allegro.fetch_allegro_candidates", return_value=[])
+    @patch("app.strategies.default.fetch_discogs_metadata", return_value=None)
     @patch("app.strategies.default.fetch_isbn_metadata", return_value=None)
     @patch("app.utils.isbn._make_session")
-    def test_normal_query_accepted(self, mock_session, mock_fetch_isbn, client, admin_headers):
+    def test_normal_query_accepted(
+        self,
+        mock_session,
+        mock_fetch_isbn,
+        mock_discogs,
+        mock_allegro,
+        mock_audio,
+        mock_upc,
+        mock_video,
+        mock_bgg,
+        client,
+        admin_headers,
+    ):
         """A normal-length query should not be rejected for length."""
         resp = client.get("/api/lookup/978-0-123456-47-2", headers=admin_headers)
         # Assuming the system handles it, it might return 200 or 404 (not found).

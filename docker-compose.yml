@@ -21,6 +21,16 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.nginx
     restart: always
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${NGINX_PORT:-8000}:80"
     volumes:
@@ -28,8 +38,16 @@ services:
       - ./app/static/covers:/usr/share/nginx/html/covers:ro
       - ./app/static/gallery:/usr/share/nginx/html/gallery:ro
     depends_on:
-      - web
-      - frontend
+      web:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
   migration:
     build:
       context: .
@@ -37,6 +55,10 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       sh -c "env PYTHONPATH=. python scripts/fix_alembic.py && flask db upgrade && env PYTHONPATH=. python scripts/sync_db_permissions.py && env PYTHONPATH=. python scripts/init_auth.py"
     env_file:
@@ -51,7 +73,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - ./scripts:/usr/src/app/scripts
+      - ./scripts:/usr/src/app/scripts:ro
       - ./shared:/usr/src/app/shared
       - ./data:/usr/src/app/data
       - ./docs/ontology:/usr/src/app/docs/ontology:ro
@@ -64,6 +86,10 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument gunicorn --bind 0.0.0.0:5000 --workers ${GUNICORN_WORKERS:-2} --worker-class gthread --threads ${GUNICORN_THREADS:-8} --timeout ${GUNICORN_TIMEOUT:-30} --graceful-timeout 10 --keep-alive 2 --max-requests 1000 --max-requests-jitter 50 --access-logfile - --error-logfile - --log-level info run:app; else exec gunicorn --bind 0.0.0.0:5000 --workers ${GUNICORN_WORKERS:-2} --worker-class gthread --threads ${GUNICORN_THREADS:-8} --timeout ${GUNICORN_TIMEOUT:-30} --graceful-timeout 10 --keep-alive 2 --max-requests 1000 --max-requests-jitter 50 --access-logfile - --error-logfile - --log-level info run:app; fi"
     env_file:
@@ -95,7 +121,7 @@ services:
       - ./app/static/covers:/usr/src/app/app/static/covers
       - ./app/static/gallery:/usr/src/app/app/static/gallery
       - ./app/static/uploads/raw_covers:/usr/src/app/app/static/uploads/raw_covers
-      - ./scripts:/usr/src/app/scripts
+      - ./scripts:/usr/src/app/scripts:ro
       - ./shared:/usr/src/app/shared
       - ./data:/usr/src/app/data
       - ./docs/ontology:/usr/src/app/docs/ontology:ro
@@ -103,6 +129,12 @@ services:
       - "127.0.0.1:${WEB_PORT:-5000}:5000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:5000/api/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     deploy:
       resources:
         limits:
@@ -189,16 +221,37 @@ services:
       - OTEL_METRICS_EXPORTER=${OTEL_METRICS_EXPORTER:-none}
       - OTEL_LOGS_EXPORTER=${OTEL_LOGS_EXPORTER:-none}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
-      - web
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   db:
     image: postgres:18-alpine
     restart: always
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
@@ -218,6 +271,14 @@ services:
   redis:
     image: valkey/valkey:8-alpine
     restart: always
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
     command: valkey-server --maxmemory 256mb --maxmemory-policy volatile-lru
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
@@ -234,6 +295,10 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-prefork} --concurrency=${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; else exec celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=${CELERY_POOL:-prefork} --concurrency=${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; fi"
     env_file:
@@ -264,6 +329,12 @@ services:
         condition: service_healthy
       migration:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'from pathlib import Path; import sys; sys.exit(0 if any(\"celery\" in p.read_bytes().decode(\"utf-8\",\"ignore\") and \"worker\" in p.read_bytes().decode(\"utf-8\",\"ignore\") for p in Path(\"/proc\").glob(\"[0-9]*/cmdline\")) else 1)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -274,6 +345,10 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-prod}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     # Single-replica scheduler; orchestrator also acquires a Valkey distributed lock.
     command: >-
       celery -A app.core.celery_app:celery beat --loglevel=info --schedule=/tmp/celerybeat-schedule
@@ -298,6 +373,12 @@ services:
         condition: service_healthy
       migration:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'from pathlib import Path; import sys; sys.exit(0 if any(\"celery\" in p.read_bytes().decode(\"utf-8\",\"ignore\") and \"beat\" in p.read_bytes().decode(\"utf-8\",\"ignore\") for p in Path(\"/proc\").glob(\"[0-9]*/cmdline\")) else 1)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     extra_hosts:
       - "host.docker.internal:host-gateway"
 volumes:

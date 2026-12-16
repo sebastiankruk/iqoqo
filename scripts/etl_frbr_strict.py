@@ -25,7 +25,7 @@ Operations:
 - Idempotent execution with --dry-run support
 
 Usage:
-    python scripts/etl_frbr_strict.py [--dry-run] [--skip-backup] [--backup-dir DIR] [--verbose]
+    python scripts/etl_frbr_strict.py [--dry-run | --apply] [--skip-backup] [--backup-dir DIR] [--verbose]
 """
 
 import argparse
@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import create_app  # noqa: E402
 from app.db import db  # noqa: E402
 from app.db.core import Expression, Item, Manifestation, Work  # noqa: E402
+from app.db.env import confirm_production_execution  # noqa: E402
 
 ISBN_CLEAN_PATTERN = re.compile(r"[^0-9X]")
 
@@ -160,10 +161,11 @@ def create_pre_execution_backup(backup_dir: Path) -> Path:
 
 
 def run_etl_pipeline(
-    dry_run: bool = False,
+    dry_run: bool = True,
     skip_backup: bool = False,
     backup_dir: Path | None = None,
     verbose: bool = False,
+    _confirmed: bool = False,
 ) -> dict[str, int]:
     """Execute the full FRBR data reconciliation and normalization pipeline.
 
@@ -182,12 +184,15 @@ def run_etl_pipeline(
         "relocated_work_isbns": 0,
     }
 
-    # Step 0: Pre-execution backup
-    if not dry_run and not skip_backup:
-        b_dir = backup_dir or Path("exports/backups")
-        backup_path = create_pre_execution_backup(b_dir)
-        if verbose:
-            print(f"[BACKUP] Verified point-in-time snapshot created at: {backup_path}")
+    # Step 0: Production confirmation + pre-execution backup
+    if not dry_run:
+        if not _confirmed:
+            confirm_production_execution()
+        if not skip_backup:
+            b_dir = backup_dir or Path("exports/backups")
+            backup_path = create_pre_execution_backup(b_dir)
+            if verbose:
+                print(f"[BACKUP] Verified point-in-time snapshot created at: {backup_path}")
 
     # Step 1: Relocate misplaced Work-level ISBNs to child Manifestations
     works = db.session.execute(select(Work)).scalars().all()
@@ -346,26 +351,33 @@ def run_etl_pipeline(
     return stats
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """CLI entrypoint for strict FRBR ETL operations."""
     parser = argparse.ArgumentParser(description="Strict FRBR Database ETL and Reconciliation Tool.")
-    parser.add_argument("--dry-run", action="store_true", help="Simulate ETL changes without modifying database.")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--dry-run", action="store_true", help="Simulate ETL changes without modifying database (default).")
+    mode_group.add_argument("--apply", action="store_true", help="Apply ETL changes and commit to database.")
     parser.add_argument("--skip-backup", action="store_true", help="Bypass pre-execution point-in-time backup.")
     parser.add_argument("--backup-dir", type=Path, default=Path("exports/backups"), help="Directory for backup snapshots.")
     parser.add_argument("--verbose", "-v", action="store_true", help="Print detailed operation steps.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    dry_run = not args.apply
+    if not dry_run:
+        confirm_production_execution()
 
     app = create_app()
     with app.app_context():
         stats = run_etl_pipeline(
-            dry_run=args.dry_run,
+            dry_run=dry_run,
             skip_backup=args.skip_backup,
             backup_dir=args.backup_dir,
             verbose=args.verbose,
+            _confirmed=not dry_run,
         )
 
     print("=" * 64)
-    print("STRICT FRBR ETL EXECUTION SUMMARY" + (" (DRY RUN)" if args.dry_run else ""))
+    print("STRICT FRBR ETL EXECUTION SUMMARY" + (" (DRY RUN)" if dry_run else ""))
     print("=" * 64)
     print(f"Reconciled Duplicate Works:          {stats['reconciled_works']}")
     print(f"Reparented Expressions:              {stats['reparented_expressions']}")

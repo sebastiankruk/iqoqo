@@ -31,7 +31,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -45,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.core.ingest import MANIFESTATION_DISALLOWED_META_KEYS, WORK_DISALLOWED_META_KEYS
 from app.db.contributions import Contributor
 from app.db.core import Expression, Manifestation, SemanticLink, Work
+from app.db.env import confirm_production_execution
 
 
 def _clean_model_meta_batches(
@@ -174,13 +174,7 @@ def clean_frbr_meta_drift(
 
 def _confirm_production_execution() -> None:
     """Require interactive confirmation of target DB name when running against production."""
-    if os.environ.get("FLASK_ENV") != "production":
-        return
-    db_url = os.environ.get("DATABASE_URL", "")
-    target_name = db_url.rsplit("/", 1)[-1].split("?")[0] or "iqoqo"
-    entered = input(f"Production environment detected. Type target database name '{target_name}' to proceed: ").strip()
-    if entered != target_name:
-        raise RuntimeError(f"Confirmation mismatch: expected '{target_name}', got '{entered}'. Aborting.")
+    confirm_production_execution()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -57,6 +57,8 @@ EOF
   export HOME="${TEST_TEMP_DIR}/home"
   mkdir -p "${HOME}/.config/rclone"
   printf '[my-remote]\ntype = s3\n' > "${HOME}/.config/rclone/rclone.conf"
+  export IQOQO_CRON_DIR="${TEST_TEMP_DIR}/cron.d"
+  mkdir -p "${IQOQO_CRON_DIR}"
 
   export AWS_ACCESS_KEY_ID="AKIAEXAMPLE"
   export AWS_SECRET_ACCESS_KEY="example-secret"
@@ -82,11 +84,13 @@ teardown() {
   [[ "$output" =~ "rclone listremotes" ]]
 }
 
-@test "cloud_backup_cron.sh install succeeds and invokes docker" {
+@test "cloud_backup_cron.sh install writes host cron file without docker" {
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" install my-remote
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Installing daily 03:00 cron job (backend: rclone, remote: my-remote)" ]]
-  [[ "$output" =~ "DOCKER_CALLED_WITH: run --rm -i -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine" ]]
+  [[ ! "$output" =~ "DOCKER_CALLED_WITH" ]]
+  [ -f "${IQOQO_CRON_DIR}/iqoqo-backup" ]
+  [ "$(stat -c '%a' "${IQOQO_CRON_DIR}/iqoqo-backup")" = "644" ]
 }
 
 @test "cloud_backup_cron.sh passes the remote through to the cron command" {
@@ -94,7 +98,7 @@ teardown() {
   [ "$status" -eq 0 ]
   # The cron line the installer writes must name the same remote it validated,
   # otherwise the 03:00 job would resolve a different destination.
-  grep -q "CRON_FILE_CONTENT: 0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh my-remote " <<< "$output"
+  grep -q "^0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh my-remote " "${IQOQO_CRON_DIR}/iqoqo-backup"
 }
 
 @test "cloud_backup_cron.sh uses the default remote when none is named" {
@@ -102,8 +106,8 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" =~ "backend: rclone" ]]
   # No argument is appended, so cloud_backup.sh resolves RCLONE_REMOTE_FAST itself.
-  grep -q "CRON_FILE_CONTENT: 0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh " <<< "$output"
-  [[ ! "$output" =~ "cloud_backup.sh my-remote" ]]
+  grep -q "^0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh " "${IQOQO_CRON_DIR}/iqoqo-backup"
+  ! grep -q "cloud_backup.sh my-remote" "${IQOQO_CRON_DIR}/iqoqo-backup"
 }
 
 @test "cloud_backup_cron.sh honours RCLONE_REMOTE_FAST" {
@@ -121,14 +125,14 @@ teardown() {
   [[ "$output" =~ "backend: s3, bucket: my-bucket" ]]
   # Under S3 the variables in .env are the configuration; passing an argument
   # here would flip cloud_backup.sh back to rclone at 03:00.
-  grep -q "CRON_FILE_CONTENT: 0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh " <<< "$output"
-  [[ ! "$output" =~ "cloud_backup.sh my-remote" ]]
+  grep -q "^0 3 \* \* \* root cd .* && ./scripts/cloud_backup.sh " "${IQOQO_CRON_DIR}/iqoqo-backup"
+  ! grep -q "cloud_backup.sh my-remote" "${IQOQO_CRON_DIR}/iqoqo-backup"
 }
 
 @test "cloud_backup_cron.sh never emits RCLONE_CONFIG in the cron command" {
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" install my-remote
   [ "$status" -eq 0 ]
-  [[ ! "$output" =~ "RCLONE_CONFIG" ]]
+  ! grep -q "RCLONE_CONFIG" "${IQOQO_CRON_DIR}/iqoqo-backup"
 }
 
 @test "cloud_backup_cron.sh install fails when S3 is selected but S3_BUCKET_BACKUP is unset" {
@@ -170,19 +174,22 @@ teardown() {
   [[ "$output" =~ "S3_BACKEND must be one of: auto, rclone, s3" ]]
 }
 
-@test "cloud_backup_cron.sh uninstall invokes docker removal" {
+@test "cloud_backup_cron.sh uninstall removes host cron file without docker" {
+  touch "${IQOQO_CRON_DIR}/iqoqo-backup"
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" uninstall
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Removing iQoQo backup cron job" ]]
-  [[ "$output" =~ "DOCKER_CALLED_WITH: run --rm -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c rm -f /etc/cron.d/iqoqo-backup" ]]
+  [[ ! "$output" =~ "DOCKER_CALLED_WITH" ]]
+  [ ! -e "${IQOQO_CRON_DIR}/iqoqo-backup" ]
 }
 
-@test "cloud_backup_cron.sh archive-install succeeds and invokes docker" {
+@test "cloud_backup_cron.sh archive-install writes host cron file without docker" {
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" archive-install my-remote
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Installing monthly 04:00 cron job (backend: rclone, remote: my-remote)" ]]
-  [[ "$output" =~ "DOCKER_CALLED_WITH: run --rm -i -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine" ]]
-  grep -q "CRON_FILE_CONTENT: 0 4 1 \* \* root cd .* && ./scripts/cloud_backup.sh --archive my-remote " <<< "$output"
+  [[ ! "$output" =~ "DOCKER_CALLED_WITH" ]]
+  [ -f "${IQOQO_CRON_DIR}/iqoqo-archive" ]
+  grep -q "^0 4 1 \* \* root cd .* && ./scripts/cloud_backup.sh --archive my-remote " "${IQOQO_CRON_DIR}/iqoqo-archive"
 }
 
 @test "cloud_backup_cron.sh archive-install supports S3_BUCKET_ARCHIVE under S3 backend" {
@@ -194,13 +201,15 @@ teardown() {
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" archive-install
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Installing monthly 04:00 cron job (backend: s3, bucket: my-archive-bucket)" ]]
-  grep -q "CRON_FILE_CONTENT: 0 4 1 \* \* root cd .* && ./scripts/cloud_backup.sh --archive " <<< "$output"
-  [[ ! "$output" =~ "iqoqo-glacier" ]]
+  grep -q "^0 4 1 \* \* root cd .* && ./scripts/cloud_backup.sh --archive " "${IQOQO_CRON_DIR}/iqoqo-archive"
+  ! grep -q "iqoqo-glacier" "${IQOQO_CRON_DIR}/iqoqo-archive"
 }
 
-@test "cloud_backup_cron.sh archive-uninstall invokes docker removal" {
+@test "cloud_backup_cron.sh archive-uninstall removes host cron file without docker" {
+  touch "${IQOQO_CRON_DIR}/iqoqo-archive"
   run bash "${FAKE_PROJECT}/scripts/cloud_backup_cron.sh" archive-uninstall
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Removing iQoQo archive cron job" ]]
-  [[ "$output" =~ "DOCKER_CALLED_WITH: run --rm -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c rm -f /etc/cron.d/iqoqo-archive" ]]
+  [[ ! "$output" =~ "DOCKER_CALLED_WITH" ]]
+  [ ! -e "${IQOQO_CRON_DIR}/iqoqo-archive" ]
 }

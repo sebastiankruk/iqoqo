@@ -85,3 +85,10 @@ teardown() {
   run grep -n 'SKIP_CLONE=0' scripts/clone.sh
   [ "$status" -eq 0 ]
 }
+
+@test "clone.sh does not apply world-writable a+rwX or touch rclone.conf" {
+  run grep -n 'a+rwX' scripts/clone.sh
+  [ "$status" -ne 0 ]
+  run grep -n 'rclone\.conf' scripts/clone.sh
+  [ "$status" -ne 0 ]
+}

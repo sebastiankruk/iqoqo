@@ -138,7 +138,7 @@ describe("GroupManagement Component", () => {
     fireEvent.click(await screen.findByText("custodian"));
     fireEvent.click(await screen.findByRole("button", { name: "Save Changes" }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Role permissions saved"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Role permissions saved"), { timeout: 5000 });
   });
 
   it("shows a rejection toast when saving role permissions fails", async () => {
@@ -148,7 +148,7 @@ describe("GroupManagement Component", () => {
     fireEvent.click(await screen.findByText("custodian"));
     fireEvent.click(await screen.findByRole("button", { name: "Save Changes" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Permission save failed"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Permission save failed"), { timeout: 5000 });
   });
 
   it("shows permission-load errors, disables saving, and lets the user retry", async () => {

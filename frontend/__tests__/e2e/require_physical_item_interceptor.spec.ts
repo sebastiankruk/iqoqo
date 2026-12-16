@@ -100,10 +100,8 @@ test.describe("@require_physical_item interceptor — UI response validation", (
 
   test("direct PUT /api/items/0 returns 400 from interceptor", async ({ request }) => {
     // This test validates the API directly using Playwright's APIRequestContext.
-    // It exercises the real backend interceptor (not a mock) by making a real
-    // HTTP request to a locally running development server if available.
-    // If no server is running, the test is skipped gracefully.
-    const baseUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || process.env.BASE_URL || "http://localhost:5000";
+    // It exercises the real backend interceptor (not a mock) against the E2E backend (:5002).
+    const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
       const response = await request.put(`${baseUrl}/api/items/0`, {
@@ -119,8 +117,11 @@ test.describe("@require_physical_item interceptor — UI response validation", (
       const body = await response.json();
       expect(body).toHaveProperty("error");
       expect(body.error).toContain("id <= 0");
-    } catch {
-      // Server not running — skip gracefully
+    } catch (error) {
+      if (process.env.CI || process.env.DATABASE_URL_TEST) {
+        throw error;
+      }
+      // Server not running locally — skip gracefully outside CI
       test.skip(true, "Backend server not running; skipping live API test.");
     }
   });
@@ -192,7 +193,7 @@ test.describe("@require_physical_item interceptor — UI response validation", (
   // -------------------------------------------------------------------------
 
   test("POST /api/items/-1/collections is rejected by interceptor with 400", async ({ request }) => {
-    const baseUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || process.env.BASE_URL || "http://localhost:5000";
+    const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
       const response = await request.post(`${baseUrl}/api/items/-1/collections`, {
@@ -206,7 +207,10 @@ test.describe("@require_physical_item interceptor — UI response validation", (
       expect(response.status()).toBe(400);
       const body = await response.json();
       expect(body).toHaveProperty("error");
-    } catch {
+    } catch (error) {
+      if (process.env.CI || process.env.DATABASE_URL_TEST) {
+        throw error;
+      }
       test.skip(true, "Backend server not running; skipping live API test.");
     }
   });
@@ -220,7 +224,7 @@ test.describe("@require_physical_item interceptor — UI response validation", (
     // route them to _update_virtual_item, not block them at the decorator.
     // The virtual handler returns 404 (intent not found) or 400 for FRBR violations,
     // but NOT the interceptor's "id <= 0" message.
-    const baseUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || process.env.BASE_URL || "http://localhost:5000";
+    const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
       const response = await request.put(`${baseUrl}/api/items/-1`, {
@@ -238,7 +242,10 @@ test.describe("@require_physical_item interceptor — UI response validation", (
       }
       // 404 is acceptable (intent not found)
       expect([400, 401, 404]).toContain(response.status());
-    } catch {
+    } catch (error) {
+      if (process.env.CI || process.env.DATABASE_URL_TEST) {
+        throw error;
+      }
       test.skip(true, "Backend server not running; skipping live API test.");
     }
   });

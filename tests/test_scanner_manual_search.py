@@ -16,6 +16,7 @@
 """Tests for manual search candidate ingestion and Item.local_barcode owner scoping."""
 
 import json
+from unittest.mock import patch
 
 
 def test_scan_manual_search_with_meta_succeeds_without_barcode(client, normal_user_headers):
@@ -84,8 +85,16 @@ def test_lookup_local_barcode_cross_user_isolation(client, normal_user_headers, 
     )
     assert create_res.status_code == 201, f"Create item failed: {create_res.get_json()}"
 
-    # Normal user looks up admin's local barcode
-    lookup_res = client.get(f"/api/lookup/{local_code}", headers=normal_user_headers)
+    # Normal user looks up admin's local barcode (with external providers mocked offline)
+    with (
+        patch("app.utils.allegro.fetch_allegro_candidates", return_value=[]),
+        patch("app.strategies.default.fetch_discogs_metadata", return_value=None),
+        patch("app.strategies.default.fetch_audio_metadata", return_value=None),
+        patch("app.strategies.default.resolve_physical_media", return_value=None),
+        patch("app.strategies.default.fetch_video_metadata", return_value=None),
+        patch("app.strategies.default.fetch_bgg_metadata", return_value=None),
+    ):
+        lookup_res = client.get(f"/api/lookup/{local_code}", headers=normal_user_headers)
     if lookup_res.status_code == 200:
         data = lookup_res.get_json()["data"]
         # Should not match admin's item

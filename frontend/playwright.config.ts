@@ -27,6 +27,12 @@ const pythonExecutable = hasLocalVenv ? ".venv/bin/python" : "python";
 
 const isAiMode = process.env.IQOQO_AI_MODE === "1";
 
+if (process.env.DATABASE_URL && !process.env.DATABASE_URL_TEST) {
+  throw new Error(
+    "Refusing ambient DATABASE_URL in Playwright E2E harness; set DATABASE_URL_TEST via `make test-e2e` or unset DATABASE_URL."
+  );
+}
+
 export default defineConfig({
   testDir: "./__tests__/e2e",
   fullyParallel: false,
@@ -91,9 +97,7 @@ export default defineConfig({
           command:
             (process.env.DATABASE_URL_TEST
               ? `DATABASE_URL=${process.env.DATABASE_URL_TEST} `
-              : process.env.DATABASE_URL
-                ? `DATABASE_URL=${process.env.DATABASE_URL} `
-                : "DATABASE_URL=sqlite:////tmp/e2e_fallback.db ") +
+              : "DATABASE_URL=sqlite:////tmp/e2e_fallback.db ") +
             // E2E_RESET_SECRET gates POST /lending/test/reset (C18 4.1). Playwright
             // spawns this Flask process, so the secret the spec reads from
             // process.env has to be forwarded into it -- otherwise the harness sends

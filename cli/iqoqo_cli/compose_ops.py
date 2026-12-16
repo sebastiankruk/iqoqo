@@ -19,8 +19,10 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from iqoqo_cli.env_ops import (
@@ -121,7 +123,7 @@ def backup_instance_db(
     pg_db = env_map.get("POSTGRES_DB", "iqoqo")
 
     if output_path is None:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         backups_dir = instance_dir / "backups"
         backups_dir.mkdir(parents=True, exist_ok=True)
         output_path = backups_dir / f"iqoqo-{stamp}.sql"
@@ -154,39 +156,43 @@ def backup_instance_db(
     return output_path
 
 
-def upgrade_instance(
-    instance_dir: Path,
-    *,
-    version: str | None = None,
-    project: str | None = None,
-    compose_file: Path | None = None,
-    env_file: Path | None = None,
-    non_interactive: bool = False,
-    confirm_domain: str | None = None,
-    yes: bool = False,
-    skip_backup: bool = False,
-) -> int:
+@dataclass(frozen=True)
+class UpgradeOptions:
+    """Grouped parameters for guarded multi-instance upgrade execution."""
+
+    version: str | None = None
+    project: str | None = None
+    compose_file: Path | None = None
+    env_file: Path | None = None
+    non_interactive: bool = False
+    confirm_domain: str | None = None
+    yes: bool = False
+    skip_backup: bool = False
+
+
+def upgrade_instance(instance_dir: Path, options: UpgradeOptions | None = None) -> int:
     """Guarded instance upgrade: confirm prod -> backup DB -> pin version -> pull -> up -> migrate -> healthcheck."""
-    resolved_env = env_file or (instance_dir / ".env")
+    opts = options or UpgradeOptions()
+    resolved_env = opts.env_file or (instance_dir / ".env")
     if not check_production_upgrade_guard(
         resolved_env,
-        non_interactive=non_interactive,
-        confirm_domain=confirm_domain,
-        yes=yes,
+        non_interactive=opts.non_interactive,
+        confirm_domain=opts.confirm_domain,
+        yes=opts.yes,
     ):
         return 1
 
-    if not skip_backup:
+    if not opts.skip_backup:
         backup_path = backup_instance_db(
             instance_dir,
-            project=project,
-            compose_file=compose_file,
+            project=opts.project,
+            compose_file=opts.compose_file,
             env_file=resolved_env,
         )
         log_msg(f"Pre-upgrade backup written to {backup_path}")
 
-    if version and resolved_env.exists():
-        clean_version = normalize_app_version(version)
+    if opts.version and resolved_env.exists():
+        clean_version = normalize_app_version(opts.version)
         lines, _ = parse_env_file(resolved_env)
         lines = update_or_append_env_line(lines, "APP_VERSION", clean_version)
         write_env_file_safely(resolved_env, lines)
@@ -199,8 +205,8 @@ def upgrade_instance(
         res = run_compose(
             instance_dir,
             step_args,
-            project=project,
-            compose_file=compose_file,
+            project=opts.project,
+            compose_file=opts.compose_file,
             env_file=resolved_env,
         )
         if res.returncode != 0:
@@ -211,12 +217,12 @@ def upgrade_instance(
     base_url = (env_map.get("NEXT_PUBLIC_FRONTEND_URL") or env_map.get("BASE_URL") or "http://localhost:5000").rstrip("/")
     health_url = f"{base_url}/api/health"
     try:
-        req = urllib.request.Request(health_url, headers={"User-Agent": "iqoqo-cli/1.3.1"})
+        req = urllib.request.Request(health_url, headers={"User-Agent": "iqoqo-cli/1.4.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             if resp.status != 200:
                 log_msg(f"Healthcheck returned HTTP {resp.status}", err=True)
                 return 1
-    except Exception as exc:  # noqa: BLE001
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
         log_msg(f"Healthcheck warning at {health_url}: {exc}", err=True)
         return 1
 

@@ -42,7 +42,13 @@ test.describe("Dual-Origin Federation Combinatorial Matrix E2E Suite (OpenSpec C
   });
 
   test.beforeEach(async ({ browser }) => {
-    test.skip(!isPairAvailable, "Dual-instance preview stack not running at expected origins.");
+    if (!isPairAvailable) {
+      const msg = `Dual-instance preview stack not running at ${primaryUrl} and ${peerUrl}.`;
+      if (process.env.CI || process.env.FEDERATION_PAIR_LIVE === "1") {
+        throw new Error(msg);
+      }
+      test.skip(true, msg);
+    }
 
     contextA = await browser.newContext();
     contextB = await browser.newContext();
