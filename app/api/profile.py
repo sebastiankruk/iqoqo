@@ -374,6 +374,65 @@ def get_user_friends():
     return jsonify({"success": True, "data": data})
 
 
+@profile_bp.route("/friends/search", methods=["GET"])
+@require_auth
+@limiter.limit("30 per minute")
+def search_friends():
+    """Search discoverable local collectors and remote @user@domain handles."""
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"error": "Unauthorized", "code": 401}), 401
+
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return jsonify({"error": "Search query 'q' must be at least 2 characters", "code": 400}), 400
+
+    try:
+        limit = min(max(int(request.args.get("limit", "20")), 1), 25)
+        offset = max(int(request.args.get("offset", "0")), 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid pagination parameters", "code": 400}), 400
+
+    from app.core.friend_service import BlockedInstanceError, search_discoverable_users
+
+    try:
+        result = search_discoverable_users(user_id, q, limit=limit, offset=offset)
+    except BlockedInstanceError as exc:
+        return jsonify({"error": str(exc), "code": 403}), 403
+
+    return jsonify({"success": True, "data": result}), 200
+
+
+@profile_bp.route("/friends/remote/<int:actor_id>/items", methods=["GET"])
+@require_auth
+@limiter.limit("30 per minute")
+def get_remote_friend_items_route(actor_id: int):
+    """Browse bounded public outbox items for an accepted federated friend."""
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"error": "Unauthorized", "code": 401}), 401
+
+    try:
+        limit = min(max(int(request.args.get("limit", "20")), 1), 50)
+        offset = max(int(request.args.get("offset", "0")), 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid pagination parameters", "code": 400}), 400
+
+    refresh = (request.args.get("refresh") or "").lower() in {"true", "1", "yes"}
+    from app.core.friend_service import get_remote_friend_items
+
+    data, err, status_code = get_remote_friend_items(
+        user_id,
+        actor_id,
+        limit=limit,
+        offset=offset,
+        force_refresh=refresh,
+    )
+    if err:
+        return jsonify({"error": err, "code": status_code}), status_code
+    return jsonify({"success": True, "data": data}), 200
+
+
 @profile_bp.route("/friends/request", methods=["POST"])
 @require_auth
 def send_user_friend_request():

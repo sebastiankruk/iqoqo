@@ -15,12 +15,18 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Library } from "lucide-react";
+import { Library, UserPlus, Check, Clock, BookOpen, Loader2 } from "lucide-react";
 
 import { useResolvedRouteParam } from "@/lib/capacitor/route-params";
 import { resolveApiUrl } from "@/lib/utils";
+import { apiClient } from "@/lib/api/client";
+import { useProfile } from "@/lib/api/hooks";
+import { respondFriendRequest, sendFriendRequest, type RelationshipStatus } from "@/lib/api/friends";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import type { Item, CatalogEntry } from "@/types/frbr";
 import { CollectionGrid } from "@/components/collection/collection-grid";
 import { PublicProfilePager } from "@/components/public/public-profile-pager";
@@ -37,6 +43,9 @@ export interface PublicProfileUser {
   bio?: string;
   avatar_url?: string;
   public_item_count: number;
+  is_friend?: boolean;
+  relationship_status?: RelationshipStatus;
+  friendship_id?: number | string | null;
 }
 
 export interface PublicProfileData {
@@ -74,8 +83,24 @@ function parsePositivePage(raw: string | null | undefined): number {
 export function PublicProfileClient({ initialData, initialUsername }: PublicProfileClientProps) {
   const resolvedUsername = useResolvedRouteParam("username") || initialUsername;
   const t = useTranslations("Public");
+  const { data: viewerProfile } = useProfile();
 
   const [profileData, setProfileData] = useState<PublicProfileData | null>(initialData || null);
+  const [relStatus, setRelStatus] = useState<RelationshipStatus>(
+    initialData?.user?.relationship_status ?? (initialData?.user?.is_friend ? "accepted" : "none")
+  );
+  const [friendshipId, setFriendshipId] = useState<number | string | null>(initialData?.user?.friendship_id ?? null);
+  const [lastInitialUserKey, setLastInitialUserKey] = useState(
+    `${initialData?.user?.username ?? ""}:${initialData?.user?.relationship_status ?? ""}:${initialData?.user?.friendship_id ?? ""}`
+  );
+  const currentInitialUserKey = `${initialData?.user?.username ?? ""}:${initialData?.user?.relationship_status ?? ""}:${initialData?.user?.friendship_id ?? ""}`;
+  if (currentInitialUserKey !== lastInitialUserKey) {
+    setLastInitialUserKey(currentInitialUserKey);
+    setProfileData(initialData || null);
+    setRelStatus(initialData?.user?.relationship_status ?? (initialData?.user?.is_friend ? "accepted" : "none"));
+    setFriendshipId(initialData?.user?.friendship_id ?? null);
+  }
+  const [isMutatingFriend, setIsMutatingFriend] = useState(false);
   const [clientPage, setClientPage] = useState<number>(() => {
     if (typeof window !== "undefined") {
       return parsePositivePage(new URLSearchParams(window.location.search).get("page"));
@@ -129,12 +154,15 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
         const itemsJson = await itemsRes.json();
 
         if (userJson.success && userJson.data) {
+          const nextUser: PublicProfileUser = userJson.data;
           setProfileData({
-            user: userJson.data,
+            user: nextUser,
             items: itemsJson.data?.items || [],
             meta: itemsJson.meta || {},
             currentPage: clientPage,
           });
+          setRelStatus(nextUser.relationship_status ?? (nextUser.is_friend ? "accepted" : "none"));
+          setFriendshipId(nextUser.friendship_id ?? null);
         } else {
           setIsError(true);
         }
@@ -150,6 +178,59 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
       isMounted = false;
     };
   }, [initialData, resolvedUsername, clientPage]);
+
+  // Refresh relationship status when viewer session hydrates on client/Capacitor
+  useEffect(() => {
+    if (!viewerProfile || !resolvedUsername || resolvedUsername === "_placeholder") return;
+    let active = true;
+    const req = apiClient.get<{ success: boolean; data: PublicProfileUser }>(
+      `/public/u/${encodeURIComponent(resolvedUsername)}`
+    );
+    if (req && typeof req.then === "function") {
+      req
+        .then(res => {
+          if (!active || !res?.data?.success || !res?.data?.data) return;
+          const fresh = res.data.data;
+          setRelStatus(fresh.relationship_status ?? (fresh.is_friend ? "accepted" : "none"));
+          setFriendshipId(fresh.friendship_id ?? null);
+        })
+        .catch(() => {
+          // Ignore silent refresh failures
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [viewerProfile, resolvedUsername]);
+
+  const handleAddFriend = async () => {
+    if (!activeProfileData?.user?.username) return;
+    setIsMutatingFriend(true);
+    try {
+      const res = await sendFriendRequest(activeProfileData.user.username);
+      setRelStatus(res?.status === "accepted" ? "accepted" : "outgoing_pending");
+      if (res?.id !== undefined) setFriendshipId(res.id);
+      toast.success(res?.status === "accepted" ? t("friendAccepted") : t("requestSent"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("friendActionFailed"));
+    } finally {
+      setIsMutatingFriend(false);
+    }
+  };
+
+  const handleAcceptFriend = async () => {
+    if (friendshipId == null || !activeProfileData?.user?.username) return;
+    setIsMutatingFriend(true);
+    try {
+      await respondFriendRequest(friendshipId, "accept");
+      setRelStatus("accepted");
+      toast.success(t("friendAccepted"));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("friendActionFailed"));
+    } finally {
+      setIsMutatingFriend(false);
+    }
+  };
 
   if (isNotFound) {
     return (
@@ -228,6 +309,62 @@ export function PublicProfileClient({ initialData, initialUsername }: PublicProf
                   </div>
                   <div className="h-8 w-px bg-border hidden md:block" />
                   <ShareButton title={t("profileTitle", { name: user.display_name || user.username })} />
+                  {viewerProfile && relStatus !== "self" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {relStatus === "none" && (
+                        <Button
+                          size="sm"
+                          disabled={isMutatingFriend}
+                          onClick={() => void handleAddFriend()}
+                          className="gap-1.5"
+                        >
+                          {isMutatingFriend ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <UserPlus className="h-4 w-4" />
+                          )}
+                          {t("addFriend")}
+                        </Button>
+                      )}
+                      {relStatus === "outgoing_pending" && (
+                        <Button size="sm" variant="secondary" disabled className="gap-1.5">
+                          <Clock className="h-4 w-4" />
+                          {t("requestSentBtn")}
+                        </Button>
+                      )}
+                      {relStatus === "incoming_pending" && (
+                        <Button
+                          size="sm"
+                          disabled={isMutatingFriend || friendshipId == null}
+                          onClick={() => void handleAcceptFriend()}
+                          className="gap-1.5"
+                        >
+                          {isMutatingFriend ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" />
+                          )}
+                          {t("acceptRequest")}
+                        </Button>
+                      )}
+                      {relStatus === "accepted" && (
+                        <>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                            <Check className="h-3.5 w-3.5" />
+                            {t("friendsBadge")}
+                          </span>
+                          <Button asChild size="sm" variant="outline" className="gap-1.5">
+                            <Link
+                              href={`/collection?scope=friends&owner_username=${encodeURIComponent(user.username)}`}
+                            >
+                              <BookOpen className="h-4 w-4" />
+                              {t("filterInCollection")}
+                            </Link>
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

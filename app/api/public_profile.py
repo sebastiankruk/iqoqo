@@ -42,7 +42,7 @@ def get_public_profile(username: str):
     viewer_id = getattr(g, "user_id", None)
     is_owner = bool(viewer_id and str(viewer_id) == str(user.id))
 
-    from app.core.friend_service import is_friend_of
+    from app.core.friend_service import get_relationship_state, is_friend_of
 
     is_friend = is_friend_of(viewer_id, user.id) if viewer_id else False
 
@@ -50,6 +50,8 @@ def get_public_profile(username: str):
         return jsonify({"error": "Public profile not found or user has disabled public sharing."}), 404
     if user.visibility == "friends_only" and not (is_owner or is_friend):
         return jsonify({"error": "Public profile not found or user has disabled public sharing."}), 404
+
+    rel_status, friendship_id = get_relationship_state(viewer_id, user.id)
 
     if is_owner:
         count_stmt = select(func.count(Item.id)).where(Item.owner_id == user.id)  # pylint: disable=not-callable
@@ -73,9 +75,31 @@ def get_public_profile(username: str):
                 "bio": user.bio,
                 "public_item_count": item_count,
                 "is_friend": is_friend,
+                "relationship_status": rel_status,
+                "friendship_id": friendship_id,
             },
         }
     )
+
+
+@public_bp.route("/directory/collectors", methods=["GET"])
+@optional_auth
+@limiter.limit("60 per minute")
+def get_public_collectors_directory():
+    """Return a SQL-paginated directory of discoverable public collectors."""
+    try:
+        limit = min(max(int(request.args.get("limit", "20")), 1), 50)
+        offset = max(int(request.args.get("offset", "0")), 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid pagination parameters", "code": 400}), 400
+
+    q = (request.args.get("q") or "").strip() or None
+    viewer_id = getattr(g, "user_id", None)
+
+    from app.core.friend_service import list_public_collectors
+
+    data = list_public_collectors(viewer_id=viewer_id, q=q, limit=limit, offset=offset)
+    return jsonify({"success": True, "data": data}), 200
 
 
 @public_bp.route("/u/<string:username>/check", methods=["POST"])

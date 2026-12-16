@@ -28,6 +28,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { NavbarWithSuspense as Navbar } from "@/components/dashboard/navbar-wrapper";
 import { SidebarFilters } from "@/components/collection/sidebar-filters";
 import type { ActiveFilter } from "@/components/collection/filter-bar";
@@ -48,6 +49,7 @@ import {
   useFacetStats,
 } from "@/lib/api/hooks";
 import { useWishlist } from "@/lib/api/wishlist";
+import { getFriendsList } from "@/lib/api/friends";
 import type { Item, CatalogEntry } from "@/types/frbr";
 import { WishlistCard } from "@/components/collection/wishlist-card";
 import { PermissionName } from "@/lib/permissions";
@@ -125,6 +127,7 @@ function CollectionContent() {
     appliedQuery: initialQuery,
     missingCoverOnly: initialMissingCover,
     missingIdOnly: initialMissingId,
+    ownerUsername: selectedFriendUsername,
   } = useMemo(() => parseCollectionUrlScalars(urlSearch), [urlSearch]);
 
   const initialViewMode = parsedViewMode as "items" | "manifestations" | "works" | "expressions" | "roadmap";
@@ -177,6 +180,17 @@ function CollectionContent() {
   const { data: profile, isLoading: isProfileLoading } = useProfile();
   const isLoggedIn = !!profile;
   const isCurator = isLoggedIn && !!profile?.permissions?.includes(PermissionName.WRITE_METADATA);
+
+  const { data: friendsListData } = useQuery({
+    queryKey: ["friends", "scope-selector"],
+    queryFn: getFriendsList,
+    enabled: isLoggedIn && currentScope === "friends",
+    staleTime: 30_000,
+  });
+  const acceptedLocalFriends = useMemo(
+    () => (friendsListData?.accepted ?? []).filter(f => !f.is_federated && Boolean(f.username)),
+    [friendsListData]
+  );
 
   const [mounted, setMounted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -287,11 +301,23 @@ function CollectionContent() {
       missingCoverOnly,
       missingIdOnly,
       scope: currentScope,
+      ownerUsername: currentScope === "friends" ? selectedFriendUsername : undefined,
     });
 
     // Replace state blocks messy rapid history buildup while keeping deep link persistency active
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [sortBy, activeFilters, appliedQuery, viewMode, missingCoverOnly, missingIdOnly, currentScope, pathname, router]);
+  }, [
+    sortBy,
+    activeFilters,
+    appliedQuery,
+    viewMode,
+    missingCoverOnly,
+    missingIdOnly,
+    currentScope,
+    selectedFriendUsername,
+    pathname,
+    router,
+  ]);
 
   const physicalStatusFilters = useMemo(() => statusFilters.filter(status => status !== "wish_list"), [statusFilters]);
   const visibilityFilters = useMemo(
@@ -333,7 +359,8 @@ function CollectionContent() {
     hasMapActive,
     visibilityFilters.length > 0 ? visibilityFilters : undefined,
     expressionKindFilters.length > 0 ? expressionKindFilters.join(",") : undefined,
-    locationFilters.length > 0 ? locationFilters : undefined
+    locationFilters.length > 0 ? locationFilters : undefined,
+    currentScope === "friends" && selectedFriendUsername ? selectedFriendUsername : undefined
   );
 
   const {
@@ -428,6 +455,9 @@ function CollectionContent() {
           ? "friends"
           : "user"
       : "global";
+    if (isLoggedIn && currentScope === "friends" && selectedFriendUsername) {
+      f.owner_username = selectedFriendUsername;
+    }
     f.view = viewMode;
     return f;
   }, [
@@ -451,6 +481,7 @@ function CollectionContent() {
     viewMode,
     isLoggedIn,
     currentScope,
+    selectedFriendUsername,
   ]);
 
   const facetStatsScope = isLoggedIn
@@ -960,45 +991,75 @@ function CollectionContent() {
                 </div>
 
                 {viewMode === "items" && isLoggedIn && (
-                  <div
-                    role="group"
-                    aria-label="Items scope"
-                    className="flex rounded-lg border border-border bg-card p-1 shadow-sm text-xs font-medium"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const params = new URLSearchParams(searchParams?.toString() ?? "");
-                        params.delete("scope");
-                        router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname, {
-                          scroll: false,
-                        });
-                      }}
-                      className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
-                        currentScope !== "friends"
-                          ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                          : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      }`}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label="Items scope"
+                      className="flex rounded-lg border border-border bg-card p-1 shadow-sm text-xs font-medium"
                     >
-                      <User className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{t("tabMyItems")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const params = new URLSearchParams(searchParams?.toString() ?? "");
-                        params.set("scope", "friends");
-                        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
-                      }}
-                      className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
-                        currentScope === "friends"
-                          ? "bg-primary text-primary-foreground shadow-xs font-semibold"
-                          : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      }`}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">{t("scopeFriends") || "Friends"}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const params = new URLSearchParams(searchParams?.toString() ?? "");
+                          params.delete("scope");
+                          params.delete("owner_username");
+                          router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname, {
+                            scroll: false,
+                          });
+                        }}
+                        className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
+                          currentScope !== "friends"
+                            ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                        }`}
+                      >
+                        <User className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{t("tabMyItems")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const params = new URLSearchParams(searchParams?.toString() ?? "");
+                          params.set("scope", "friends");
+                          router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+                        }}
+                        className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
+                          currentScope === "friends"
+                            ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                        }`}
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{t("scopeFriends") || "Friends"}</span>
+                      </button>
+                    </div>
+
+                    {currentScope === "friends" && (
+                      <select
+                        data-testid="friend-owner-select"
+                        aria-label={t("filterByFriend") || "Filter by friend"}
+                        value={selectedFriendUsername}
+                        onChange={e => {
+                          const nextFriend = e.target.value.trim();
+                          const params = new URLSearchParams(searchParams?.toString() ?? "");
+                          params.set("scope", "friends");
+                          if (nextFriend) {
+                            params.set("owner_username", nextFriend);
+                          } else {
+                            params.delete("owner_username");
+                          }
+                          router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+                        }}
+                        className="h-9 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      >
+                        <option value="">{t("allFriendsOption") || "All Friends"}</option>
+                        {acceptedLocalFriends.map(friend => (
+                          <option key={friend.user_id} value={friend.username}>
+                            {friend.display_name || friend.username} (@{friend.username})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 )}
 

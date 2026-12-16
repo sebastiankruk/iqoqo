@@ -32,6 +32,32 @@ from app.utils.http_client import SSRFError, safe_get
 logger = logging.getLogger(__name__)
 
 
+def _extract_host(domain: str) -> str:
+    """Extract normalized lowercase hostname (without port or IPv6 brackets)."""
+    cleaned = domain.strip()
+    if "://" in cleaned:
+        parsed = urlparse(cleaned)
+        if parsed.hostname:
+            return parsed.hostname.lower()
+    host = cleaned.split("/", 1)[0].lower()
+    if "@" in host:
+        host = host.rsplit("@", 1)[-1]
+    if host.startswith("["):
+        end = host.find("]")
+        return host[1:end] if end != -1 else host
+    if host.count(":") == 1:
+        return host.split(":", 1)[0]
+    return host
+
+
+def resolve_federation_scheme(domain: str) -> str:
+    """Resolve HTTP only for exact local loopback or Docker peer-web hosts."""
+    host = _extract_host(domain)
+    if host in {"localhost", "127.0.0.1", "::1"} or host == "peer-web" or host.startswith("peer-web-"):
+        return "http"
+    return "https"
+
+
 def is_publicly_routable_peer_domain(domain: str) -> bool:
     """Check if domain is a publicly routable peer domain (not an internal/container/loopback host)."""
     import ipaddress

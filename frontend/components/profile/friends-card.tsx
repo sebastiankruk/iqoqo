@@ -15,30 +15,17 @@
 //
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { UserPlus, Check, X, UserX, Globe, Users, Loader2 } from "lucide-react";
+import { UserPlus, Check, X, UserX, Globe, Users, Loader2, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
+import type { FriendEntry, FriendsListResponse } from "@/lib/api/friends";
 
-export interface FriendEntry {
-  friendship_id: number | string;
-  user_id: string;
-  username: string;
-  display_name?: string | null;
-  avatar_url?: string | null;
-  status: string;
-  created_at?: string | null;
-  is_federated: boolean;
-  actor_uri?: string | null;
-}
-
-export interface FriendsResponse {
-  accepted: FriendEntry[];
-  incoming: FriendEntry[];
-  outgoing: FriendEntry[];
-}
+export type { FriendEntry };
+export type FriendsResponse = FriendsListResponse;
 
 /**
  * Renders the Friends management card with tabs for accepted, incoming, and outgoing requests.
@@ -168,9 +155,17 @@ export function FriendsCard() {
 
   return (
     <div id="friends" data-testid="friends-card" className="rounded-xl border border-border/80 bg-card p-6 shadow-sm">
-      <div className="flex items-center gap-3 mb-2">
-        <Users className="h-5 w-5 text-primary" />
-        <h2 className="text-lg font-semibold">{t("friendsManagement") || "Friends & Social Library"}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-3">
+          <Users className="h-5 w-5 text-primary" />
+          <h2 className="text-lg font-semibold">{t("friendsManagement") || "Friends & Social Library"}</h2>
+        </div>
+        <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+          <Link href="/friends">
+            {t("openFriendsHub") || "Find Friends Hub"}
+            <ExternalLink className="h-3 w-3" />
+          </Link>
+        </Button>
       </div>
       <p className="text-xs text-muted-foreground mb-6">
         {t("friendsManagementDesc") || "Manage connected friends across your local instance and the Fediverse."}
@@ -253,38 +248,53 @@ export function FriendsCard() {
           </p>
         ) : (
           <ul className="space-y-3">
-            {accepted.map(friend => (
-              <li
-                key={friend.friendship_id}
-                className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/40"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-xs">
-                    {(friend.display_name || friend.username || "U")[0].toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium leading-none">{friend.display_name || friend.username}</p>
-                      {friend.is_federated && (
-                        <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] bg-secondary text-secondary-foreground">
-                          <Globe className="h-2.5 w-2.5" /> {t("fediverse") || "Fediverse"}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">@{friend.username}</p>
-                  </div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleRemove(friend.friendship_id)}
-                  className="h-8 text-xs text-muted-foreground hover:text-destructive gap-1"
+            {accepted.map(friend => {
+              const targetHref =
+                friend.collection_url ||
+                (friend.is_federated ? `/friends?remote=${friend.user_id}` : `/u/${friend.username}`);
+              return (
+                <li
+                  key={friend.friendship_id}
+                  className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border/40"
                 >
-                  <UserX className="h-3.5 w-3.5" />
-                  {t("remove") || "Remove"}
-                </Button>
-              </li>
-            ))}
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-xs">
+                      {(friend.display_name || friend.username || "U")[0].toUpperCase()}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <Link
+                          href={targetHref}
+                          className="text-sm font-medium leading-none hover:text-primary hover:underline"
+                        >
+                          {friend.display_name || friend.username}
+                        </Link>
+                        {friend.is_federated && (
+                          <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] bg-secondary text-secondary-foreground">
+                            <Globe className="h-2.5 w-2.5" /> {t("fediverse") || "Fediverse"}
+                          </span>
+                        )}
+                        {typeof friend.visible_item_count === "number" && (
+                          <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground border border-border/60">
+                            {friend.visible_item_count}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">@{friend.username}</p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleRemove(friend.friendship_id)}
+                    className="h-8 text-xs text-muted-foreground hover:text-destructive gap-1"
+                  >
+                    <UserX className="h-3.5 w-3.5" />
+                    {t("remove") || "Remove"}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )
       ) : activeTab === "incoming" ? (

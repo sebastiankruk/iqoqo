@@ -29,6 +29,8 @@ describe("Federation i18n namespaces key parity", () => {
     "FederationConsent",
     "AdminFederation",
     "FederationDirectory",
+    "FriendsHub",
+    "Public",
     "Notifications",
     "FeedbackPage",
   ] as const;

@@ -17,9 +17,19 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PublicProfileClient } from "@/components/public/public-profile-client";
 import * as routeParams from "@/lib/capacitor/route-params";
+import { useProfile } from "@/lib/api/hooks";
+import * as friendsApi from "@/lib/api/friends";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
+}));
+
+vi.mock("@/lib/api/hooks", () => ({
+  useProfile: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("@/components/dashboard/navbar-wrapper", () => ({
@@ -69,6 +79,7 @@ vi.mock("@/components/public/public-profile-pager", () => ({
 describe("PublicProfileClient", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    (useProfile as ReturnType<typeof vi.fn>).mockReturnValue({ data: null });
   });
 
   it("renders initial SSR profile data directly", () => {
@@ -202,6 +213,67 @@ describe("PublicProfileClient", () => {
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("/public/u/mark_reader/items?page=2&per_page=24"));
       expect(screen.getByTestId("collection-grid")).toHaveTextContent("Items count: 2");
+    });
+  });
+
+  it("renders inline Add Friend -> Request Sent and Accept Request -> Filter in Collection View actions", async () => {
+    const { apiClient } = await import("@/lib/api/client");
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { success: false } } as any);
+    (useProfile as ReturnType<typeof vi.fn>).mockReturnValue({
+      data: { id: "viewer-1", email: "viewer@example.com", public_username: "viewer" },
+    });
+    const sendSpy = vi.spyOn(friendsApi, "sendFriendRequest").mockResolvedValue({ id: 55, status: "pending" });
+
+    const { rerender } = render(
+      <PublicProfileClient
+        initialData={{
+          user: {
+            username: "jane_collector",
+            display_name: "Jane Doe",
+            public_item_count: 10,
+            relationship_status: "none",
+            friendship_id: null,
+          },
+          items: [],
+          meta: { pages: 1, total: 0 },
+          currentPage: 1,
+        }}
+        initialUsername="jane_collector"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /addFriend/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith("jane_collector");
+      expect(screen.getByRole("button", { name: /requestSentBtn/i })).toBeDisabled();
+    });
+
+    const acceptSpy = vi.spyOn(friendsApi, "respondFriendRequest").mockResolvedValue({ id: 77, status: "accepted" });
+    rerender(
+      <PublicProfileClient
+        initialData={{
+          user: {
+            username: "bob_collector",
+            display_name: "Bob Collector",
+            public_item_count: 4,
+            relationship_status: "incoming_pending",
+            friendship_id: 77,
+          },
+          items: [],
+          meta: { pages: 1, total: 0 },
+          currentPage: 1,
+        }}
+        initialUsername="bob_collector"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /acceptRequest/i }));
+    await waitFor(() => {
+      expect(acceptSpy).toHaveBeenCalledWith(77, "accept");
+      expect(screen.getByRole("link", { name: /filterInCollection/i })).toHaveAttribute(
+        "href",
+        "/collection?scope=friends&owner_username=bob_collector"
+      );
     });
   });
 });

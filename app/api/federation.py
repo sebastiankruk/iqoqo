@@ -34,7 +34,7 @@ from app.core import federation_keys
 from app.core.cache import cache
 from app.core.config_service import is_federation_head_mode
 from app.core.federation_client import FederationClient
-from app.core.federation_discovery import clean_instance_domain
+from app.core.federation_discovery import clean_instance_domain, resolve_federation_scheme
 from app.core.http_signatures import SignatureVerificationError, verify_request
 from app.core.iri import canonical_actor_iri, get_federation_base_url, legacy_actor_iri
 from app.core.limiter import (
@@ -59,26 +59,7 @@ from app.db.federation import (
 )
 from app.utils.http_client import is_safe_url
 
-
-def _extract_host(netloc: str) -> str:
-    """Extract normalized hostname from a netloc or domain string (with optional port)."""
-    host = netloc.strip().lower()
-    if "@" in host:
-        host = host.rsplit("@", 1)[-1]
-    if host.startswith("["):
-        end = host.find("]")
-        return host[1:end] if end != -1 else host
-    if host.count(":") == 1:
-        return host.split(":", 1)[0]
-    return host
-
-
-def _resolve_federation_scheme(domain: str) -> str:
-    """Resolve HTTP only for exact local loopback or Docker peer-web hosts."""
-    host = _extract_host(domain)
-    if host in {"localhost", "127.0.0.1", "::1"} or host == "peer-web" or host.startswith("peer-web-"):
-        return "http"
-    return "https"
+_resolve_federation_scheme = resolve_federation_scheme
 
 
 def _url_origin(raw_url: str) -> tuple[str, str, int]:

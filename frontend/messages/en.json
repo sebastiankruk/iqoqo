@@ -32,7 +32,8 @@
     "barcodeMultipleCopies": "Multiple copies found in your library:",
     "barcodeViewAllCopies": "View all matching copies",
     "barcodeNotFound": "No matching item found in your library.",
-    "barcodeAddOnScan": "Scan & add to library"
+    "barcodeAddOnScan": "Scan & add to library",
+    "friendsHub": "Friends & Collections"
   },
   "Import": {
     "title": "Import Collection",
@@ -330,7 +331,9 @@
     "noExpressionsMatching": "No expressions matching \"{query}\"",
     "noExpressionsInCollection": "No expressions in collection",
     "offlineModeBanner": "Offline Mode — Viewing Cached Library (Last synced: {lastSynced})",
-    "offlineUnknownSync": "recently"
+    "offlineUnknownSync": "recently",
+    "filterByFriend": "Filter by friend",
+    "allFriendsOption": "All Friends"
   },
   "ShareCollection": {
     "triggerLabel": "Share View",
@@ -501,7 +504,15 @@
     "hiddenItemNote": "Some items may be hidden due to privacy settings.",
     "jsonLdFeed": "JSON-LD / AI Feed",
     "jsonLdFeedTitle": "Machine-readable Schema.org JSON-LD graph for AI fetchers",
-    "catalogIndex": "Full Catalog Index ({count})"
+    "catalogIndex": "Full Catalog Index ({count})",
+    "addFriend": "Add Friend",
+    "acceptRequest": "Accept Request",
+    "requestSent": "Friend request sent!",
+    "requestSentBtn": "Request Sent",
+    "friendAccepted": "Friend request accepted",
+    "friendActionFailed": "Failed to update friendship status",
+    "friendsBadge": "Friends",
+    "filterInCollection": "Filter in Collection View"
   },
   "CoverProvenance": {
     "sourcePrefix": "Source",
@@ -965,7 +976,8 @@
     "disableFailed": "Failed to disable 2FA",
     "currentPassword": "Current password",
     "or": "OR",
-    "otpOrRecoveryPlaceholder": "6-digit TOTP or 8-char recovery code"
+    "otpOrRecoveryPlaceholder": "6-digit TOTP or 8-char recovery code",
+    "openFriendsHub": "Find Friends Hub"
   },
   "EditItemDialog": {
     "title": "Edit Item Details",
@@ -1533,5 +1545,49 @@
     "bulkDismissSelected": "Bulk Dismiss Selected",
     "confirmBulkMerge": "Confirm Bulk Merge",
     "confirmBulkDismiss": "Confirm Bulk Dismiss"
+  },
+  "FriendsHub": {
+    "title": "Friends & Collections",
+    "subtitle": "Discover local and federated collectors, manage friend requests, and browse connected shelves.",
+    "browseAllFriendsItems": "Browse Friends' Shelves",
+    "tabFind": "Find Friends",
+    "tabFriends": "Friends & Collections",
+    "tabRequests": "Requests",
+    "tabDirectory": "Community Directory",
+    "searchLabel": "Find local or federated collectors",
+    "searchPlaceholder": "Type at least 2 characters (username, display name, or @user@domain)...",
+    "privacySearchNote": "Private accounts and user email addresses are never indexed or exposed in search.",
+    "typeTwoCharsHint": "Enter at least 2 characters to search public and friends-only collectors.",
+    "noSearchResultsTitle": "No matching collectors found",
+    "noSearchResultsDesc": "Try another handle, display name, or @user@domain federated address.",
+    "searchError": "Search failed. Please try again.",
+    "loadFriendsError": "Failed to load friends list.",
+    "actionFailed": "Action failed. Please try again.",
+    "signInRequiredTitle": "Sign in required",
+    "signInRequiredDesc": "Sign in to browse remote friends' shelves and manage connections.",
+    "signInToSearchHint": "Sign in to search for friends and send connection requests, or browse the Community Directory.",
+    "signInToConnect": "Sign In",
+    "youBadge": "You",
+    "friendsBadge": "Friends",
+    "requestSentBadge": "Request Sent",
+    "addFriend": "Add Friend",
+    "itemsCount": "{count} visible items",
+    "viewCollection": "View Collection",
+    "filterInCollection": "Filter in /collection",
+    "noFriendsDesc": "Use Find Friends or the Community Directory to connect with other collectors.",
+    "cancel": "Cancel",
+    "directoryDesc": "Publicly shared libraries on this instance (and accepted friends).",
+    "directoryFilterPlaceholder": "Filter collectors...",
+    "directoryEmptyTitle": "No public collectors yet",
+    "directoryEmptyDesc": "Collectors who make their profile public will appear here.",
+    "remoteCollectionTitle": "Federated Friend Collection",
+    "backToFriends": "Back to Friends",
+    "refreshRemote": "Refresh Outbox",
+    "remoteLoadError": "Failed to load federated friend's collection",
+    "remoteEmptyTitle": "No shared items found",
+    "remoteEmptyDesc": "This federated friend has not shared public items in their outbox yet.",
+    "openSource": "Open Item",
+    "previous": "Previous",
+    "next": "Next"
   }
 }

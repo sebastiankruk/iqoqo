@@ -86,6 +86,7 @@ export interface CollectionUrlState {
   missingCoverOnly: boolean;
   missingIdOnly: boolean;
   scope?: CollectionScope;
+  ownerUsername?: string;
 }
 
 /**
@@ -124,6 +125,7 @@ export function parseCollectionUrlScalars(search: string | null | undefined): {
   appliedQuery: string;
   missingCoverOnly: boolean;
   missingIdOnly: boolean;
+  ownerUsername: string;
 } {
   const params = new URLSearchParams(search ?? "");
   return {
@@ -132,6 +134,7 @@ export function parseCollectionUrlScalars(search: string | null | undefined): {
     appliedQuery: params.get("q") ?? "",
     missingCoverOnly: params.get("missing_cover") === "true",
     missingIdOnly: params.get("missing_id") === "true",
+    ownerUsername: params.get("owner_username")?.trim() ?? "",
   };
 }
 
@@ -165,6 +168,9 @@ export function buildCollectionUrl(state: CollectionUrlState): string {
   }
   if (state.scope && state.scope !== DEFAULT_SCOPE) {
     params.set("scope", state.scope);
+  }
+  if (state.scope === "friends" && state.ownerUsername?.trim()) {
+    params.set("owner_username", state.ownerUsername.trim());
   }
 
   for (const [type, param] of [...MULTI_VALUE_PARAMS, ...SINGLE_VALUE_PARAMS]) {

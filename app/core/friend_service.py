@@ -26,12 +26,15 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
+from app.api.filters import escape_ilike_term
 from app.core.iri import canonical_actor_iri, get_federation_base_url
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.core.notifications import create_notification
 from app.db import db
 from app.db.auth import User, UserFriendship
+from app.db.core import Item
 from app.db.federation import (
     FederationActivity,
     FederationActor,
@@ -43,6 +46,110 @@ from app.db.federation import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class BlockedInstanceError(Exception):
+    """Raised when a remote discovery handle targets a BLOCKED peer instance."""
+
+    def __init__(self, domain: str) -> None:
+        super().__init__(f"Cannot connect with user from blocked instance {domain}")
+        self.domain = domain
+
+
+def _coerce_uuid(value: uuid.UUID | str | None) -> uuid.UUID | None:
+    if value is None:
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
+def _compute_visible_item_counts(
+    owner_uuids: list[uuid.UUID],
+    accepted_friend_uuids: set[uuid.UUID],
+) -> dict[uuid.UUID, int]:
+    """Return viewer-eligible item counts keyed by owner UUID in one GROUP BY SQL query."""
+    if not owner_uuids:
+        return {}
+    friend_owners = [oid for oid in owner_uuids if oid in accepted_friend_uuids]
+    public_owners = [oid for oid in owner_uuids if oid not in accepted_friend_uuids]
+    clauses = []
+    if friend_owners:
+        clauses.append(and_(Item.owner_id.in_(friend_owners), friend_item_filter()))
+    if public_owners:
+        clauses.append(and_(Item.owner_id.in_(public_owners), public_item_filter()))
+    if not clauses:
+        return {}
+
+    stmt = select(Item.owner_id, func.count(Item.id)).where(or_(*clauses)).group_by(Item.owner_id)  # pylint: disable=not-callable
+    rows = db.session.execute(stmt).all()
+    return {owner_id: int(cnt or 0) for owner_id, cnt in rows}
+
+
+def _load_friendship_map(
+    caller_uuid: uuid.UUID | None,
+    target_uuids: list[uuid.UUID],
+) -> dict[uuid.UUID, tuple[str, int | None]]:
+    """Batch-load friendship state (relationship_status, friendship_id) for target users."""
+    if caller_uuid is None or not target_uuids:
+        return {}
+
+    stmt = select(UserFriendship).where(
+        or_(
+            and_(UserFriendship.requester_id == caller_uuid, UserFriendship.addressee_id.in_(target_uuids)),
+            and_(UserFriendship.addressee_id == caller_uuid, UserFriendship.requester_id.in_(target_uuids)),
+        )
+    )
+    mapping: dict[uuid.UUID, tuple[str, int | None]] = {}
+    for row in db.session.execute(stmt).scalars().all():
+        other_id = row.addressee_id if row.requester_id == caller_uuid else row.requester_id
+        if row.status == "accepted":
+            mapping[other_id] = ("accepted", row.id)
+        elif row.status == "pending":
+            rel = "outgoing_pending" if row.requester_id == caller_uuid else "incoming_pending"
+            mapping[other_id] = (rel, row.id)
+    return mapping
+
+
+def get_relationship_state(
+    viewer_id: uuid.UUID | str | None,
+    target_user_id: uuid.UUID | str,
+) -> tuple[str, int | None]:
+    """Return (relationship_status, friendship_id) between viewer and target user."""
+    target_uuid = _coerce_uuid(target_user_id)
+    if target_uuid is None:
+        return "none", None
+    viewer_uuid = _coerce_uuid(viewer_id)
+    if viewer_uuid is None:
+        return "none", None
+    if viewer_uuid == target_uuid:
+        return "self", None
+    return _load_friendship_map(viewer_uuid, [target_uuid]).get(target_uuid, ("none", None))
+
+
+def resolve_scoped_friend_ids(
+    viewer_id: uuid.UUID | str | None,
+    owner_username: str | None,
+) -> tuple[list[uuid.UUID], str | None, int]:
+    """Resolve accepted local friend UUIDs for ``scope=friends``, optionally narrowed to ``owner_username``.
+
+    Returns ``(friend_ids, error_message, status_code)``. Refuses with 403 if a specific
+    ``owner_username`` is requested that does not belong to an accepted local friend.
+    """
+    if not viewer_id:
+        return [], None, 200
+    accepted_ids = get_friend_user_ids(viewer_id)
+    clean_username = (owner_username or "").strip()
+    if not clean_username:
+        return list(accepted_ids), None, 200
+
+    target_user = db.session.execute(select(User).where(func.lower(User.public_username) == clean_username.lower())).scalar_one_or_none()
+    if target_user is None or target_user.id not in accepted_ids:
+        return [], "Specified user is not an accepted friend", 403
+    return [target_user.id], None, 200
 
 
 def is_friend_of(
@@ -150,6 +257,18 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
     stmt = select(UserFriendship).where(or_(UserFriendship.requester_id == u_uuid, UserFriendship.addressee_id == u_uuid))
     friendships = db.session.execute(stmt).scalars().all()
 
+    local_owner_uuids: list[uuid.UUID] = []
+    accepted_local_uuids: set[uuid.UUID] = set()
+    for f in friendships:
+        is_requester = f.requester_id == u_uuid
+        other_user = f.addressee if is_requester else f.requester
+        if other_user:
+            local_owner_uuids.append(other_user.id)
+            if f.status == "accepted":
+                accepted_local_uuids.add(other_user.id)
+
+    visible_counts = _compute_visible_item_counts(local_owner_uuids, accepted_local_uuids)
+
     accepted = []
     incoming = []
     outgoing = []
@@ -160,6 +279,7 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
         if not other_user:
             continue
 
+        collection_url = f"/u/{other_user.public_username}" if other_user.public_username else None
         item_data = {
             "friendship_id": f.id,
             "user_id": str(other_user.id),
@@ -169,6 +289,8 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
             "status": f.status,
             "created_at": f.created_at.isoformat() if f.created_at else None,
             "is_federated": False,
+            "visible_item_count": visible_counts.get(other_user.id, 0),
+            "collection_url": collection_url,
         }
 
         if f.status == "accepted":
@@ -249,16 +371,22 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
                     inbound_by_actor[i_act.actor_uri] = i_act.created_at
 
     for fol, act in fed_results:
+        domain = act.instance.domain if act.instance else None
+        handle = f"@{act.username}@{domain}" if (act.username and domain) else (act.username or act.actor_uri)
         fed_data = {
             "friendship_id": f"fed:{fol.id}",
             "user_id": str(fol.remote_actor_id),
             "username": act.username or act.actor_uri,
+            "handle": handle,
+            "domain": domain,
             "display_name": act.display_name or act.username,
             "avatar_url": None,
             "status": fol.status,
             "created_at": fol.created_at.isoformat() if fol.created_at else None,
             "is_federated": True,
             "actor_uri": act.actor_uri,
+            "visible_item_count": None,
+            "collection_url": f"/friends?remote={fol.remote_actor_id}",
         }
         if fol.status == FollowStatus.ACCEPTED:
             accepted.append(fed_data)
@@ -433,14 +561,11 @@ def send_friend_request(
         # If not cached locally, try webfinger / remote actor lookup
         if not actor and target_domain:
             try:
+                from app.core.federation_discovery import resolve_federation_scheme
                 from app.core.federation_handlers import _get_or_create_actor
                 from app.utils.http_client import safe_get
 
-                scheme = (
-                    "http"
-                    if ("localhost" in target_domain or "127.0.0.1" in target_domain or target_domain.startswith("peer-web"))
-                    else "https"
-                )
+                scheme = resolve_federation_scheme(target_domain)
                 wf_url = f"{scheme}://{target_domain}/.well-known/webfinger?resource=acct:{target_username}@{target_domain}"
                 wf_resp = safe_get(wf_url, headers={"Accept": "application/jrd+json, application/json"}, timeout=5.0)
                 if wf_resp.status_code == 200:
@@ -472,11 +597,9 @@ def send_friend_request(
                 if reg_inst.domain == target_domain:
                     continue
                 try:
-                    scheme = (
-                        "http"
-                        if ("localhost" in reg_inst.domain or "127.0.0.1" in reg_inst.domain or reg_inst.domain.startswith("peer-web"))
-                        else "https"
-                    )
+                    from app.core.federation_discovery import resolve_federation_scheme
+
+                    scheme = resolve_federation_scheme(reg_inst.domain)
                     handle_user = clean_id.lstrip("@")
                     if "@" in handle_user:
                         handle_user = handle_user.split("@", 1)[0]
@@ -813,3 +936,389 @@ def remove_friend(
     db.session.delete(friendship)
     db.session.commit()
     return True, None, 200
+
+
+def _serialize_discoverable_user(
+    user: User,
+    *,
+    visible_item_count: int,
+    relationship_status: str,
+    friendship_id: int | None,
+) -> dict[str, Any]:
+    """Serialize a discoverable collector without ever exposing User.email."""
+    username = user.public_username
+    return {
+        "user_id": str(user.id),
+        "username": username,
+        "display_name": user.display_name or username,
+        "avatar_url": user.avatar_url,
+        "bio": user.bio,
+        "visibility": user.visibility,
+        "visible_item_count": int(visible_item_count),
+        "relationship_status": relationship_status,
+        "friendship_id": friendship_id,
+        "collection_url": f"/u/{username}" if username else None,
+        "is_federated": False,
+    }
+
+
+def _lookup_remote_handle_preview(
+    caller_uuid: uuid.UUID,
+    target_username: str,
+    target_domain: str,
+) -> dict[str, Any] | None:
+    """Resolve a federated @user@domain handle via cache or SSRF-safe WebFinger."""
+    from app.core.federation_client import FederationClient
+    from app.core.federation_discovery import clean_instance_domain, resolve_federation_scheme
+    from app.utils.http_client import SSRFError, safe_get
+
+    normalized_domain = clean_instance_domain(target_domain)
+    if not normalized_domain or not target_username:
+        return None
+
+    inst = db.session.execute(select(FederationInstance).where(FederationInstance.domain == normalized_domain)).scalars().first()
+    if inst and inst.trust_level == TrustLevel.BLOCKED:
+        raise BlockedInstanceError(normalized_domain)
+
+    actor = (
+        db.session.execute(
+            select(FederationActor).where(
+                or_(
+                    FederationActor.username == target_username,
+                    FederationActor.actor_uri.ilike(f"%/{target_username}"),
+                ),
+                FederationActor.actor_uri.ilike(f"%{normalized_domain}%"),
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if actor and actor.instance and actor.instance.trust_level == TrustLevel.BLOCKED:
+        raise BlockedInstanceError(normalized_domain)
+
+    actor_doc: dict[str, Any] | None = None
+    actor_uri: str | None = actor.actor_uri if actor else None
+
+    if not actor:
+        scheme = resolve_federation_scheme(normalized_domain)
+        wf_url = f"{scheme}://{normalized_domain}/.well-known/webfinger?resource=acct:{target_username}@{normalized_domain}"
+        try:
+            wf_resp = safe_get(wf_url, headers={"Accept": "application/jrd+json, application/json"}, timeout=5.0)
+            if wf_resp.status_code != 200:
+                return None
+            wf_data = wf_resp.json()
+            for link in wf_data.get("links", []):
+                if link.get("rel") == "self" and "activity" in str(link.get("type", "")):
+                    actor_uri = link.get("href")
+                    break
+            if not actor_uri:
+                for link in wf_data.get("links", []):
+                    if link.get("rel") == "self":
+                        actor_uri = link.get("href")
+                        break
+            if not actor_uri:
+                return None
+
+            actor_doc = FederationClient().fetch_actor(actor_uri)
+            if not actor_doc:
+                return None
+            actor = db.session.execute(select(FederationActor).where(FederationActor.actor_uri == actor_uri)).scalars().first()
+        except SSRFError as exc:
+            logger.warning("SSRF blocked during remote friend preview lookup for %s@%s: %s", target_username, normalized_domain, exc)
+            return None
+        except Exception as exc:
+            logger.warning("Remote WebFinger lookup failed for %s@%s: %s", target_username, normalized_domain, exc)
+            return None
+
+    rel_status = "none"
+    friendship_id: str | None = None
+    if actor:
+        fol = (
+            db.session.execute(
+                select(FederationFollower).where(
+                    FederationFollower.local_user_id == caller_uuid,
+                    FederationFollower.remote_actor_id == actor.id,
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if fol:
+            friendship_id = f"fed:{fol.id}"
+            if fol.status == FollowStatus.ACCEPTED:
+                rel_status = "accepted"
+            elif fol.status == FollowStatus.PENDING:
+                outbound_match = (
+                    db.session.execute(
+                        select(FederationActivity.id).where(
+                            FederationActivity.direction == "outbound",
+                            FederationActivity.activity_type == "Follow",
+                            or_(
+                                FederationActivity.target_uri == actor.actor_uri,
+                                FederationActivity.target_uri == actor.inbox_url,
+                            ),
+                        )
+                    ).scalar()
+                    is not None
+                )
+                rel_status = "outgoing_pending" if outbound_match else "incoming_pending"
+
+    display_name = (
+        (actor.display_name if actor else None)
+        or (actor_doc.get("name") if isinstance(actor_doc, dict) else None)
+        or (actor_doc.get("preferredUsername") if isinstance(actor_doc, dict) else None)
+        or target_username
+    )
+    bio = (actor.summary if actor else None) or (actor_doc.get("summary") if isinstance(actor_doc, dict) else None)
+    icon = actor_doc.get("icon") if isinstance(actor_doc, dict) else None
+    avatar_url = icon.get("url") if isinstance(icon, dict) else (icon if isinstance(icon, str) else None)
+
+    return {
+        "user_id": str(actor.id) if actor else actor_uri,
+        "username": (actor.username if actor and actor.username else target_username),
+        "handle": f"@{target_username}@{normalized_domain}",
+        "domain": normalized_domain,
+        "display_name": display_name,
+        "avatar_url": avatar_url,
+        "bio": bio,
+        "actor_uri": actor_uri,
+        "is_federated": True,
+        "relationship_status": rel_status,
+        "friendship_id": friendship_id,
+        "visible_item_count": None,
+        "collection_url": f"/friends?remote={actor.id}" if actor else None,
+    }
+
+
+def search_discoverable_users(
+    viewer_id: uuid.UUID | str,
+    q: str,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Search discoverable local collectors and optional federated @user@domain handles.
+
+    Excludes ``private`` users, the caller themselves, and never queries or exposes email addresses.
+    Uses SQL ``LIMIT``/``OFFSET`` and a single ``GROUP BY`` query for visible item counts.
+    """
+    viewer_uuid = _coerce_uuid(viewer_id)
+    if viewer_uuid is None:
+        return {"items": [], "local": [], "remote": [], "total": 0, "limit": limit, "offset": offset}
+
+    clean_q = (q or "").strip()
+    if len(clean_q) < 2:
+        return {"items": [], "local": [], "remote": [], "total": 0, "limit": limit, "offset": offset}
+
+    capped_limit = min(max(int(limit), 1), 25)
+    safe_offset = max(int(offset), 0)
+
+    remote_results: list[dict[str, Any]] = []
+    local_term = clean_q
+    if "@" in clean_q:
+        stripped = clean_q.lstrip("@")
+        if "@" in stripped:
+            target_user, target_domain = stripped.rsplit("@", 1)
+            preview = _lookup_remote_handle_preview(viewer_uuid, target_user.strip(), target_domain.strip())
+            if preview:
+                remote_results.append(preview)
+            return {
+                "items": remote_results,
+                "local": [],
+                "remote": remote_results,
+                "total": len(remote_results),
+                "limit": capped_limit,
+                "offset": safe_offset,
+            }
+        local_term = stripped
+
+    if len(local_term) < 2:
+        return {"items": [], "local": [], "remote": [], "total": 0, "limit": capped_limit, "offset": safe_offset}
+
+    escaped = escape_ilike_term(local_term)
+    pattern = f"%{escaped}%"
+
+    base_stmt = select(User).where(
+        User.id != viewer_uuid,
+        User.visibility.in_(["public", "friends_only"]),
+        or_(
+            User.public_username.ilike(pattern, escape="\\"),
+            User.display_name.ilike(pattern, escape="\\"),
+        ),
+    )
+    total = int(db.session.execute(select(func.count()).select_from(base_stmt.subquery())).scalar() or 0)  # pylint: disable=not-callable
+    users = (
+        db.session.execute(
+            base_stmt.order_by(func.lower(func.coalesce(User.public_username, User.display_name)).asc())
+            .limit(capped_limit)
+            .offset(safe_offset)
+        )
+        .scalars()
+        .all()
+    )
+
+    owner_uuids = [u.id for u in users]
+    rel_map = _load_friendship_map(viewer_uuid, owner_uuids)
+    accepted_friend_uuids = {uid for uid, (rel, _) in rel_map.items() if rel == "accepted"}
+    visible_counts = _compute_visible_item_counts(owner_uuids, accepted_friend_uuids)
+
+    local_results = []
+    for u in users:
+        rel_status, fid = rel_map.get(u.id, ("none", None))
+        local_results.append(
+            _serialize_discoverable_user(
+                u,
+                visible_item_count=visible_counts.get(u.id, 0),
+                relationship_status=rel_status,
+                friendship_id=fid,
+            )
+        )
+
+    return {
+        "items": local_results,
+        "local": local_results,
+        "remote": remote_results,
+        "total": total,
+        "limit": capped_limit,
+        "offset": safe_offset,
+    }
+
+
+def list_public_collectors(
+    viewer_id: uuid.UUID | str | None = None,
+    q: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """List SQL-paginated discoverable collectors (public, plus accepted friends_only if signed in)."""
+    capped_limit = min(max(int(limit), 1), 50)
+    safe_offset = max(int(offset), 0)
+    viewer_uuid = _coerce_uuid(viewer_id)
+    accepted_friend_uuids = get_friend_user_ids(viewer_uuid) if viewer_uuid else set()
+
+    if accepted_friend_uuids:
+        vis_clause = or_(
+            User.visibility == "public",
+            and_(User.visibility == "friends_only", User.id.in_(list(accepted_friend_uuids))),
+        )
+    else:
+        vis_clause = User.visibility == "public"
+
+    clauses = [
+        User.public_username.isnot(None),
+        User.public_username != "",
+        vis_clause,
+    ]
+    clean_q = (q or "").strip()
+    if clean_q:
+        escaped = escape_ilike_term(clean_q)
+        pattern = f"%{escaped}%"
+        clauses.append(
+            or_(
+                User.public_username.ilike(pattern, escape="\\"),
+                User.display_name.ilike(pattern, escape="\\"),
+            )
+        )
+
+    base_stmt = select(User).where(*clauses)
+    total = int(db.session.execute(select(func.count()).select_from(base_stmt.subquery())).scalar() or 0)  # pylint: disable=not-callable
+    users = (
+        db.session.execute(base_stmt.order_by(func.lower(User.public_username).asc()).limit(capped_limit).offset(safe_offset))
+        .scalars()
+        .all()
+    )
+
+    owner_uuids = [u.id for u in users]
+    rel_map = _load_friendship_map(viewer_uuid, owner_uuids)
+    visible_counts = _compute_visible_item_counts(owner_uuids, accepted_friend_uuids)
+
+    items = []
+    for u in users:
+        if viewer_uuid and u.id == viewer_uuid:
+            rel_status, fid = ("self", None)
+        else:
+            rel_status, fid = rel_map.get(u.id, ("none", None))
+        items.append(
+            _serialize_discoverable_user(
+                u,
+                visible_item_count=visible_counts.get(u.id, 0),
+                relationship_status=rel_status,
+                friendship_id=fid,
+            )
+        )
+
+    return {"items": items, "total": total, "limit": capped_limit, "offset": safe_offset}
+
+
+def get_remote_friend_items(
+    viewer_id: uuid.UUID | str,
+    actor_id: int,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    force_refresh: bool = False,
+) -> tuple[dict[str, Any] | None, str | None, int]:
+    """Fetch bounded public outbox items for an accepted federated friend."""
+    from app.core.federation_client import FederationClient
+    from app.utils.http_client import SSRFError
+
+    viewer_uuid = _coerce_uuid(viewer_id)
+    if viewer_uuid is None:
+        return None, "Unauthorized", 401
+
+    stmt = (
+        select(FederationFollower, FederationActor)
+        .join(FederationActor, FederationFollower.remote_actor_id == FederationActor.id)
+        .where(
+            FederationFollower.local_user_id == viewer_uuid,
+            FederationFollower.remote_actor_id == actor_id,
+            FederationFollower.status == FollowStatus.ACCEPTED,
+        )
+    )
+    row = db.session.execute(stmt).first()
+    if not row:
+        return None, "Accepted federated friend not found", 404
+
+    _, actor = row
+    if actor.instance and actor.instance.trust_level == TrustLevel.BLOCKED:
+        return None, f"Peer instance {actor.instance.domain} is blocked", 403
+
+    capped_limit = min(max(int(limit), 1), 50)
+    safe_offset = max(int(offset), 0)
+
+    try:
+        collections = FederationClient().fetch_actor_collections(actor.actor_uri, force_refresh=force_refresh)
+    except SSRFError:
+        return None, "Blocked by SSRF policy", 403
+    except Exception as exc:
+        logger.warning("Failed fetching remote friend collections for %s: %s", actor.actor_uri, exc)
+        return None, "Failed to fetch remote friend collections", 502
+
+    raw_items = []
+    if isinstance(collections, dict):
+        candidate = collections.get("orderedItems") or collections.get("items") or []
+        if isinstance(candidate, list):
+            raw_items = [it for it in candidate if isinstance(it, dict)]
+
+    total = len(raw_items)
+    sliced = raw_items[safe_offset : safe_offset + capped_limit]
+    domain = actor.instance.domain if actor.instance else None
+    handle = f"@{actor.username}@{domain}" if (actor.username and domain) else (actor.username or actor.actor_uri)
+
+    return (
+        {
+            "actor": {
+                "actor_id": actor.id,
+                "actor_uri": actor.actor_uri,
+                "username": actor.username,
+                "display_name": actor.display_name or actor.username,
+                "domain": domain,
+                "handle": handle,
+            },
+            "items": sliced,
+            "total": total,
+            "limit": capped_limit,
+            "offset": safe_offset,
+        },
+        None,
+        200,
+    )

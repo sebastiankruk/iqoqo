@@ -282,6 +282,7 @@ def get_items():
     q = request.args.get("q", request.args.get("search", "")).strip()
     sort_by = request.args.get("sort", "updated")
     scope = request.args.get("scope", "personal").lower()
+    owner_username = (request.args.get("owner_username") or "").strip() or None
     borrowed_only = request.args.get("borrowed", "false").lower() == "true"
     owner_only = request.args.get("owner_only", "false").lower() == "true"
     missing_cover = request.args.get("missing_cover", "false").lower() == "true"
@@ -315,13 +316,18 @@ def get_items():
     offset = (page - 1) * limit
 
     combined_items_data = []
+    friend_ids_list: list[Any] | None = None
+    if scope == "friends":
+        from app.core.friend_service import resolve_scoped_friend_ids
+
+        friend_ids_list, friend_err, friend_status = resolve_scoped_friend_ids(user_id, owner_username)
+        if friend_err:
+            return jsonify({"success": False, "data": [], "error": friend_err, "code": friend_status}), friend_status
 
     if q:
-        from app.core.friend_service import get_friend_user_ids
         from app.core.search_service import SearchService
 
         statuses_list = parse_csv_param(statuses_filter)
-        friend_ids_list = list(get_friend_user_ids(user_id)) if scope == "friends" else None
         total_count, results = SearchService.search_items(
             q,
             user_id,
@@ -388,12 +394,9 @@ def get_items():
         stmt = select(Item).options(selectinload(Item.manifestation).selectinload(Manifestation.expression).selectinload(Expression.work))
 
         if scope == "friends":
-            from app.core.friend_service import get_friend_user_ids
-
-            friend_ids = list(get_friend_user_ids(user_id))
-            if friend_ids:
+            if friend_ids_list:
                 stmt = stmt.where(
-                    Item.owner_id.in_(friend_ids),
+                    Item.owner_id.in_(friend_ids_list),
                     friend_item_filter(),
                 )
             else:
@@ -566,6 +569,25 @@ def get_items():
             )
 
     total = total_count if q else total_physical
+    if scope == "friends" and combined_items_data:
+        owner_uuids_for_labels = []
+        for entry in combined_items_data:
+            raw_oid = entry.get("owner_id")
+            if raw_oid:
+                try:
+                    owner_uuids_for_labels.append(raw_oid if isinstance(raw_oid, uuid.UUID) else uuid.UUID(str(raw_oid)))
+                except (ValueError, TypeError):
+                    pass
+        if owner_uuids_for_labels:
+            owners_by_id = {
+                str(u.id): u for u in db.session.execute(select(User).where(User.id.in_(list(set(owner_uuids_for_labels))))).scalars().all()
+            }
+            for entry in combined_items_data:
+                owner_obj = owners_by_id.get(str(entry.get("owner_id")))
+                if owner_obj:
+                    entry["owner_username"] = owner_obj.public_username
+                    entry["owner_display_name"] = owner_obj.display_name or owner_obj.public_username
+
     paginated_items = combined_items_data
 
     return jsonify(

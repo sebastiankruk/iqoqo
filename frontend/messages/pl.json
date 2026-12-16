@@ -32,7 +32,8 @@
     "barcodeMultipleCopies": "Znaleziono wiele egzemplarzy w Twojej bibliotece:",
     "barcodeViewAllCopies": "Zobacz wszystkie pasujące egzemplarze",
     "barcodeNotFound": "Nie znaleziono pasującego egzemplarza w Twojej bibliotece.",
-    "barcodeAddOnScan": "Zeskanuj i dodaj do biblioteki"
+    "barcodeAddOnScan": "Zeskanuj i dodaj do biblioteki",
+    "friendsHub": "Znajomi i kolekcje"
   },
   "Import": {
     "title": "Importuj kolekcję",
@@ -330,7 +331,9 @@
     "noExpressionsMatching": "Brak ekspresji pasujących do „{query}”",
     "noExpressionsInCollection": "Brak ekspresji w kolekcji",
     "offlineModeBanner": "Tryb offline — przeglądanie zapisanej biblioteki (Ostatnia synchronizacja: {lastSynced})",
-    "offlineUnknownSync": "niedawno"
+    "offlineUnknownSync": "niedawno",
+    "filterByFriend": "Filtruj wg znajomego",
+    "allFriendsOption": "Wszyscy znajomi"
   },
   "ShareCollection": {
     "triggerLabel": "Udostępnij widok",
@@ -501,7 +504,15 @@
     "hiddenItemNote": "Niektóre pozycje mogą być ukryte ze względu na ustawienia prywatności.",
     "jsonLdFeed": "Kanał JSON-LD / AI",
     "jsonLdFeedTitle": "Maszynowy graf Schema.org JSON-LD dla agentów AI",
-    "catalogIndex": "Pełny indeks katalogu ({count})"
+    "catalogIndex": "Pełny indeks katalogu ({count})",
+    "addFriend": "Dodaj znajomego",
+    "acceptRequest": "Akceptuj zaproszenie",
+    "requestSent": "Wysłano zaproszenie do znajomych!",
+    "requestSentBtn": "Zaproszenie wysłane",
+    "friendAccepted": "Zaakceptowano zaproszenie do znajomych",
+    "friendActionFailed": "Nie udało się zaktualizować relacji znajomości",
+    "friendsBadge": "Znajomi",
+    "filterInCollection": "Filtruj w widoku kolekcji"
   },
   "CoverProvenance": {
     "sourcePrefix": "Źródło",
@@ -965,7 +976,8 @@
     "disableFailed": "Nie udało się wyłączyć 2FA",
     "currentPassword": "Bieżące hasło",
     "or": "LUB",
-    "otpOrRecoveryPlaceholder": "6-cyfrowy TOTP lub 8-znakowy kod zapasowy"
+    "otpOrRecoveryPlaceholder": "6-cyfrowy TOTP lub 8-znakowy kod zapasowy",
+    "openFriendsHub": "Centrum znajomych"
   },
   "EditItemDialog": {
     "title": "Edycja szczegółów egzemplarza",
@@ -1533,5 +1545,49 @@
     "bulkDismissSelected": "Odrzuć zaznaczone zbiorczo",
     "confirmBulkMerge": "Potwierdź zbiorcze scalenie",
     "confirmBulkDismiss": "Potwierdź zbiorcze odrzucenie"
+  },
+  "FriendsHub": {
+    "title": "Znajomi i kolekcje",
+    "subtitle": "Odkrywaj lokalnych i federacyjnych kolekcjonerów, zarządzaj zaproszeniami i przeglądaj połączone półki.",
+    "browseAllFriendsItems": "Przeglądaj półki znajomych",
+    "tabFind": "Znajdź znajomych",
+    "tabFriends": "Znajomi i kolekcje",
+    "tabRequests": "Zaproszenia",
+    "tabDirectory": "Katalog społeczności",
+    "searchLabel": "Wyszukaj lokalnych lub federacyjnych kolekcjonerów",
+    "searchPlaceholder": "Wpisz co najmniej 2 znaki (nazwa użytkownika, wyświetlana lub @user@domena)...",
+    "privacySearchNote": "Prywatne konta oraz adresy e-mail użytkowników nigdy nie są indeksowane ani ujawniane w wynikach.",
+    "typeTwoCharsHint": "Wpisz co najmniej 2 znaki, aby wyszukać publicznych i widocznych dla znajomych kolekcjonerów.",
+    "noSearchResultsTitle": "Nie znaleziono pasujących kolekcjonerów",
+    "noSearchResultsDesc": "Spróbuj innej nazwy użytkownika lub adresu federacyjnego @user@domena.",
+    "searchError": "Wyszukiwanie nie powiodło się. Spróbuj ponownie.",
+    "loadFriendsError": "Nie udało się wczytać listy znajomych.",
+    "actionFailed": "Nie udało się wykonać akcji. Spróbuj ponownie.",
+    "signInRequiredTitle": "Wymagane logowanie",
+    "signInRequiredDesc": "Zaloguj się, aby przeglądać kolekcje zdalnych znajomych i zarządzać relacjami.",
+    "signInToSearchHint": "Zaloguj się, aby wyszukiwać znajomych i wysyłać zaproszenia, lub przejrzyj Katalog społeczności.",
+    "signInToConnect": "Zaloguj się",
+    "youBadge": "Ty",
+    "friendsBadge": "Znajomi",
+    "requestSentBadge": "Zaproszenie wysłane",
+    "addFriend": "Dodaj znajomego",
+    "itemsCount": "Widoczne pozycje: {count}",
+    "viewCollection": "Zobacz kolekcję",
+    "filterInCollection": "Filtruj w /collection",
+    "noFriendsDesc": "Skorzystaj z karty Znajdź znajomych lub Katalogu społeczności, aby połączyć się z innymi.",
+    "cancel": "Anuluj",
+    "directoryDesc": "Publicznie udostępnione biblioteki na tej instancji (oraz zaakceptowani znajomi).",
+    "directoryFilterPlaceholder": "Filtruj kolekcjonerów...",
+    "directoryEmptyTitle": "Brak publicznych kolekcjonerów",
+    "directoryEmptyDesc": "Kolekcjonerzy udostępniający profil publicznie pojawią się w tym miejscu.",
+    "remoteCollectionTitle": "Kolekcja znajomego w federacji",
+    "backToFriends": "Powrót do znajomych",
+    "refreshRemote": "Odśwież skrzynkę",
+    "remoteLoadError": "Nie udało się wczytać kolekcji zdalnego znajomego",
+    "remoteEmptyTitle": "Brak udostępnionych pozycji",
+    "remoteEmptyDesc": "Ten znajomy w federacji nie udostępnił jeszcze publicznych pozycji w skrzynce nadawczej.",
+    "openSource": "Otwórz pozycję",
+    "previous": "Poprzednia",
+    "next": "Następna"
   }
 }

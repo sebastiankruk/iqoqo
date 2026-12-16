@@ -710,6 +710,13 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "schema": {"type": "string"},
                         "description": "Comma-separated owner-scoped physical_location filter.",
                     }
+                    owner_username_param = {
+                        "name": "owner_username",
+                        "in": "query",
+                        "required": False,
+                        "schema": {"type": "string"},
+                        "description": "Filter scope=friends results to a single accepted friend by public username.",
+                    }
                     op_params = operation.setdefault("parameters", [])
                     if not any(isinstance(p, dict) and p.get("name") == "visibility" for p in op_params):
                         op_params.append(vis_param)
@@ -717,6 +724,96 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         op_params.append(expr_kind_param)
                     if not any(isinstance(p, dict) and p.get("name") == "location" for p in op_params):
                         op_params.append(location_param)
+                    if not any(isinstance(p, dict) and p.get("name") == "owner_username" for p in op_params):
+                        op_params.append(owner_username_param)
+                elif openapi_path in ("/api/profile/friends/search", "/api/v1/profile/friends/search") and method == "get":
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "q",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "string", "minLength": 2},
+                            "description": "Search query matching local usernames/display names or remote @user@domain handle.",
+                        },
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 25},
+                            "description": "Maximum number of results to return (1-25).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
+                elif openapi_path in ("/api/public/directory/collectors", "/api/v1/public/directory/collectors") and method == "get":
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "q",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string"},
+                            "description": "Optional search filter matching collector public_username or display_name.",
+                        },
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50},
+                            "description": "Maximum number of collectors to return (1-50).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
+                elif (
+                    openapi_path
+                    in (
+                        "/api/profile/friends/remote/{actor_id}/items",
+                        "/api/v1/profile/friends/remote/{actor_id}/items",
+                    )
+                    and method == "get"
+                ):
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50},
+                            "description": "Maximum number of remote items to return (1-50).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                        {
+                            "name": "refresh",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "boolean", "default": False},
+                            "description": "Bypass Valkey cache and refresh remote outbox.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
                 elif (
                     openapi_path in ("/api/manifestations", "/api/v1/manifestations", "/api/stats/facets", "/api/v1/stats/facets")
                     and method == "get"

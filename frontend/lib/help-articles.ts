@@ -570,6 +570,13 @@ What do you do with items that never had a barcode in the first place—like a 1
 1. **Local Inventory Barcodes:** Every Item in iqoqo can be assigned a unique **Local Barcode / Inventory Tag** in the Item Editor.
 2. **Printable QR Labels:** Open any Item's detail page and click the **QR Code** button in the sidebar. iqoqo generates a high-contrast, printable QR label containing the item's canonical identifier and title.
 3. **Instant Scan-to-Item Resolution:** Stick that QR code inside the book cover or on the side of the board game box. Next time you open the Scanner and point your camera at that QR code, iqoqo bypasses external metadata lookups and jumps **directly to your exact physical copy**—ready for you to lend it out, mark it returned, or update its reading status!
+
+---
+
+## 6. Social Discovery Hub (\`/friends\`) & Per-Friend Shelf Filtering
+
+* **People & Collections Hub (\`/friends\`):** Open **Friends & Collections** from your user avatar menu to search discoverable \`public\` and \`friends_only\` local collectors without exposing private accounts or emails, resolve federated \`@user@domain\` handles via WebFinger, browse the Community Directory, and click straight into accepted friends' collections (\`/u/[username]\` or federated outboxes).
+* **One-Click Friend Requests & Filtering:** Visiting any public collector's \`/u/[username]\` page lets signed-in users send or accept friend requests inline and jump into \`/collection?scope=friends&owner_username=[friend]\`, where the friend selector filters shelves across all active facets!
 `,
       pl: `Na pierwszy rzut oka iqoqo wygląda jak spokojny, osobisty katalog Twoich zbiorów. Wystarczy jednak zajrzeć nieco głębiej, aby odkryć bogaty zestaw narzędzi ochrony prywatności, precyzyjne mechanizmy udostępniania oraz wielopoziomowe funkcje społecznościowe stworzone z myślą o rodzinach, klubach kolekcjonerskich i sieci znajomych w federacji.
 
@@ -663,6 +670,13 @@ Co zrobić z pozycjami, które nigdy nie miały fabrycznego kodu kreskowego — 
 1. **Lokalne kody kreskowe:** Każdemu Egzemplarzowi w iqoqo możesz nadać własny kod inwentarzowy w Edytorze egzemplarza.
 2. **Drukowalne etykiety QR:** Otwórz stronę Egzemplarza i kliknij przycisk **Kod QR** w panelu bocznym. iqoqo wygeneruje czytelną etykietę z kodem QR zawierającą tytuł i unikalny identyfikator.
 3. **Natychmiastowe rozpoznawanie w Skanerze:** Naklej kod QR wewnątrz okładki lub na pudełku z grą. Następnym razem, gdy skierujesz aparat Skanera na ten kod, iqoqo pominie przeszukiwanie zewnętrznych baz i otworzy **dokładnie Twój fizyczny egzemplarz** — gotowy do oznaczenia wypożyczenia lub zmiany statusu czytania!
+
+---
+
+## 6. Centrum znajomych (\`/friends\`) i filtrowanie półek konkretnego znajomego
+
+* **Centrum znajomych i kolekcji (\`/friends\`):** Otwórz **Znajomi i kolekcje** z menu awatara, aby wyszukiwać kolekcjonerów o widoczności \`public\` i \`friends_only\` (bez ujawniania kont prywatnych ani adresów e-mail), odpytywać zdalne konta \`@user@domena\` przez WebFinger, przeglądać Katalog społeczności oraz przechodzić wprost do półek zaakceptowanych znajomych (\`/u/[username]\` lub kolekcji federacyjnych).
+* **Zaproszenia z poziomu profilu i filtrowanie w kolekcji:** Na stronie \`/u/[username]\` zalogowani użytkownicy mogą jednym kliknięciem wysłać lub zaakceptować zaproszenie oraz przejść do widoku \`/collection?scope=friends&owner_username=[znajomy]\`, gdzie selektor znajomego zawęża wyniki we wszystkich aktywnych fasetkach!
 `,
     },
   },

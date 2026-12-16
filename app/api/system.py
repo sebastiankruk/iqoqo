@@ -302,12 +302,20 @@ def get_faceted_stats():
     invalidated when an item is created, deleted or transferred.
     """
     scope_param = request.args.get("scope", "user").strip().lower()
+    friend_ids_list = None
     if scope_param in ("all", "global"):
         resolved_scope = "all"
         owner_id = None
     elif scope_param == "friends":
         resolved_scope = "friends"
         owner_id = getattr(g, "user_id", None)
+        owner_username = (request.args.get("owner_username") or "").strip() or None
+        if owner_username:
+            from app.core.friend_service import resolve_scoped_friend_ids
+
+            friend_ids_list, friend_err, friend_status = resolve_scoped_friend_ids(owner_id, owner_username)
+            if friend_err:
+                return jsonify({"error": friend_err, "code": friend_status}), friend_status
     else:
         resolved_scope = "own"
         owner_id = getattr(g, "user_id", None)
@@ -363,6 +371,7 @@ def get_faceted_stats():
         has_map=has_map,
         locations=locations_list,
         scope=resolved_scope,
+        friend_ids=friend_ids_list,
     )
     return jsonify({"success": True, "data": stats, "error": None})
 

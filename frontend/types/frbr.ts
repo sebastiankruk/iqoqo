@@ -264,6 +264,8 @@ export interface Item {
   owner_id: string;
   is_owner?: boolean;
   owner_name?: string | null;
+  owner_username?: string | null;
+  owner_display_name?: string | null;
   owner_count?: number;
   status: ProgressStatus;
   collection_status: CollectionStatus;

@@ -208,16 +208,20 @@ describe("parseCollectionUrlScalars", () => {
       appliedQuery: "",
       missingCoverOnly: false,
       missingIdOnly: false,
+      ownerUsername: "",
     });
   });
 
   it("reads every scalar", () => {
-    expect(parseCollectionUrlScalars("sort=title&view=works&q=noir&missing_cover=true&missing_id=true")).toEqual({
+    expect(
+      parseCollectionUrlScalars("sort=title&view=works&q=noir&missing_cover=true&missing_id=true&owner_username=alice")
+    ).toEqual({
       sortBy: "title",
       viewMode: "works",
       appliedQuery: "noir",
       missingCoverOnly: true,
       missingIdOnly: true,
+      ownerUsername: "alice",
     });
   });
 
@@ -287,5 +291,14 @@ describe("round-trip", () => {
     expect(scalars.appliedQuery).toBe(original.appliedQuery);
     expect(scalars.missingCoverOnly).toBe(true);
     expect(scalars.missingIdOnly).toBe(true);
+  });
+
+  it("preserves scope=friends and owner_username while dropping owner_username in personal scope", () => {
+    const friendsQs = buildCollectionUrl(state({ scope: "friends", ownerUsername: "bob_reader" }));
+    expect(friendsQs).toBe("scope=friends&owner_username=bob_reader");
+    expect(parseCollectionUrlScalars(friendsQs).ownerUsername).toBe("bob_reader");
+
+    const personalQs = buildCollectionUrl(state({ scope: "personal", ownerUsername: "bob_reader" }));
+    expect(personalQs).toBe("");
   });
 });

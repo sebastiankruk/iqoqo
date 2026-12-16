@@ -179,7 +179,8 @@ export function useInfiniteItems(
   hasMap?: boolean,
   visibility?: string[],
   expressionKind?: string,
-  locations?: string[]
+  locations?: string[],
+  ownerUsername?: string
 ) {
   return useInfiniteQuery({
     queryKey: [
@@ -208,6 +209,7 @@ export function useInfiniteItems(
       visibility,
       expressionKind,
       locations,
+      scope === "friends" ? ownerUsername || "" : "",
     ],
     initialPageParam: 1,
     queryFn: async ({ pageParam = 1 }) => {
@@ -230,6 +232,7 @@ export function useInfiniteItems(
       if (lodAuthority) params.lod_authority = lodAuthority;
       if (lodStatus) params.lod_status = lodStatus;
       if (scope) params.scope = scope;
+      if (scope === "friends" && ownerUsername) params.owner_username = ownerUsername;
       if (visibility && visibility.length > 0) params.visibility = visibility.join(",");
       if (locations && locations.length > 0) params.location = locations.join(",");
       const res = await apiClient.get<ApiResponse<Item[]>>("/items", { params });

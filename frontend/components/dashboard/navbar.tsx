@@ -26,6 +26,7 @@ import {
   Settings,
   Upload,
   User,
+  Users,
   LogIn,
   LogOut,
   AlertTriangle,
@@ -299,6 +300,11 @@ export function Navbar() {
                       <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
                         <Link href="/profile">
                           <User className="mr-2 h-4 w-4" /> {t("profile")}
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
+                        <Link href="/friends">
+                          <Users className="mr-2 h-4 w-4" /> {t("friendsHub")}
                         </Link>
                       </DropdownMenuItem>
                       <DropdownMenuItem
