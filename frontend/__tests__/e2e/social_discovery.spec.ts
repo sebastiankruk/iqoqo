@@ -138,7 +138,7 @@ test.describe("Social Discovery Hub, Public Profile Actions & Friend Collection 
     await expect(page.getByText("Bob Reader")).toBeVisible();
 
     await page.getByRole("button", { name: /Add Friend/i }).click();
-    await expect(page.getByText(/Request Sent/i)).toBeVisible();
+    await expect(page.getByTestId("collector-card-bob_reader").getByText("Request Sent")).toBeVisible();
 
     // 2. Filtering /collection?scope=friends by specific accepted friend
     let requestedOwnerUsername = "";
@@ -184,6 +184,6 @@ test.describe("Social Discovery Hub, Public Profile Actions & Friend Collection 
     await friendSelect.selectOption("carol_books");
 
     await expect.poll(() => requestedOwnerUsername).toBe("carol_books");
-    await expect(page.getByText("Carol's Dune")).toBeVisible();
+    await expect(page.getByTestId("collection-grid").getByText("Carol's Dune")).toBeVisible();
   });
 });
