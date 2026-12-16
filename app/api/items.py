@@ -1116,7 +1116,7 @@ def delete_item(item_id: int):
         return jsonify({"success": False, "data": None, "error": "An internal database error occurred while processing the request."}), 500
 
 
-@api_bp.route("/items/<int:item_id>/collections", methods=["GET"])
+@api_bp.route("/items/<int(signed=True):item_id>/collections", methods=["GET"])
 @require_auth
 @require_physical_item
 @require_item_access()
@@ -1192,7 +1192,7 @@ def _guard_add_item_to_collection(item_id: int) -> tuple[dict | None, tuple[Resp
     return {"collection_id": payload.collection_id}, None
 
 
-@api_bp.route("/items/<int:item_id>/collections", methods=["POST"])
+@api_bp.route("/items/<int(signed=True):item_id>/collections", methods=["POST"])
 @limiter.limit("60 per minute", override_defaults=True)
 @require_auth
 @require_permission(PermissionName.WRITE_ITEM)
@@ -1227,7 +1227,7 @@ def add_item_to_collection(item_id: int) -> Response | tuple[Response, int]:
         return jsonify({"success": False, "error": "An internal database error occurred while processing the request."}), 500
 
 
-@api_bp.route("/items/<int:item_id>/collections/<int:collection_id>", methods=["DELETE"])
+@api_bp.route("/items/<int(signed=True):item_id>/collections/<int:collection_id>", methods=["DELETE"])
 @limiter.limit("60 per minute", override_defaults=True)
 @require_auth
 @require_permission(PermissionName.WRITE_ITEM)

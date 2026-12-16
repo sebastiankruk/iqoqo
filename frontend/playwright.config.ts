@@ -35,6 +35,9 @@ if (process.env.DATABASE_URL && !process.env.DATABASE_URL_TEST) {
 
 export default defineConfig({
   testDir: "./__tests__/e2e",
+  testIgnore: process.env.FEDERATION_PAIR_LIVE
+    ? []
+    : ["**/federation_pair_live.spec.ts", "**/federation_matrix_workflows.spec.ts"],
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

@@ -486,7 +486,7 @@ jobs:
       PEER_API_PORT: "5005"
       PRIMARY_WEB_PORT: "8000"
       PEER_WEB_PORT: "3001"
-      PRIMARY_ADMIN_EMAIL: admin@iqoqo.local
+      PRIMARY_ADMIN_EMAIL: ci-primary-admin@iqoqo.cc
       PRIMARY_ADMIN_PASSWORD: secure_admin_password
       PEER_ADMIN_EMAIL: peer-admin@iqoqo.cc
       PEER_ADMIN_PASSWORD: PeerBootstrapPassword123!

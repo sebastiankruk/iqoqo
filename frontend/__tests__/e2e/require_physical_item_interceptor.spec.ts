@@ -94,6 +94,22 @@ test.describe("@require_physical_item interceptor — UI response validation", (
     });
   });
 
+  const getAuthHeaders = async (request: Parameters<Parameters<typeof test>[2]>[0]["request"], baseUrl: string) => {
+    const loginRes = await request.post(`${baseUrl}/api/auth/login`, {
+      data: {
+        email: process.env.ADMIN_EMAIL || "ci-admin@iqoqo.cc",
+        password: process.env.ADMIN_PASSWORD || "E2EBootstrapPassword123!",
+      },
+      timeout: 3000,
+    });
+    expect(loginRes.ok()).toBeTruthy();
+    const { token } = (await loginRes.json()) as { token: string };
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+  };
+
   // -------------------------------------------------------------------------
   // Test 1: Direct API rejection returns 400
   // -------------------------------------------------------------------------
@@ -104,11 +120,10 @@ test.describe("@require_physical_item interceptor — UI response validation", (
     const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
+      const headers = await getAuthHeaders(request, baseUrl);
       const response = await request.put(`${baseUrl}/api/items/0`, {
         data: { status: "read" },
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers,
         timeout: 3000,
       });
 
@@ -196,11 +211,10 @@ test.describe("@require_physical_item interceptor — UI response validation", (
     const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
+      const headers = await getAuthHeaders(request, baseUrl);
       const response = await request.post(`${baseUrl}/api/items/-1/collections`, {
         data: { collection_id: 1 },
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers,
         timeout: 3000,
       });
 
@@ -227,11 +241,10 @@ test.describe("@require_physical_item interceptor — UI response validation", (
     const baseUrl = (process.env.FLASK_API_URL || "http://127.0.0.1:5002/api").replace(/\/api\/?$/, "");
 
     try {
+      const headers = await getAuthHeaders(request, baseUrl);
       const response = await request.put(`${baseUrl}/api/items/-1`, {
         data: { status: "want_to_read" },
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers,
         timeout: 3000,
       });
 
