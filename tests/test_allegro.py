@@ -28,7 +28,7 @@ from app.utils.allegro import (
 
 
 @patch("app.utils.allegro.load_allegro_token")
-@patch("app.utils.allegro.requests.post")
+@patch("app.utils.allegro.safe_post")
 def test_get_allegro_token_client_credentials(mock_post, mock_load):
     """Test successful Allegro Client Credentials token retrieval (Fallback when no user token)."""
     mock_load.return_value = None
@@ -62,7 +62,7 @@ def test_get_allegro_token_from_cache_valid(mock_load):
 
 @patch("app.utils.allegro.save_allegro_token")
 @patch("app.utils.allegro.load_allegro_token")
-@patch("app.utils.allegro.requests.post")
+@patch("app.utils.allegro.safe_post")
 def test_get_allegro_token_refresh(mock_post, mock_load, mock_save):
     """Test refreshing Allegro token when cached token is old."""
     mock_load.return_value = {
@@ -88,7 +88,7 @@ def test_get_allegro_token_refresh(mock_post, mock_load, mock_save):
 
 @patch("app.utils.allegro.get_allegro_token")
 @patch("app.utils.allegro.has_allegro_user_token")
-@patch("app.utils.allegro.requests.get")
+@patch("app.utils.allegro.safe_get")
 def test_fetch_allegro_metadata_catalog_success(mock_get, mock_has_user, mock_token):
     """Test successful Allegro product metadata fetch from Catalog."""
     mock_token.return_value = "valid_token"
@@ -119,7 +119,7 @@ def test_fetch_allegro_metadata_catalog_success(mock_get, mock_has_user, mock_to
 
 @patch("app.utils.allegro.get_allegro_token")
 @patch("app.utils.allegro.has_allegro_user_token")
-@patch("app.utils.allegro.requests.get")
+@patch("app.utils.allegro.safe_get")
 def test_fetch_allegro_metadata_listing_fallback(mock_get, mock_has_user, mock_token):
     """Test fallback to Listing when Catalog returns no results."""
     mock_token.return_value = "valid_token"
@@ -150,7 +150,7 @@ def test_fetch_allegro_metadata_listing_fallback(mock_get, mock_has_user, mock_t
 
 @patch("app.utils.allegro.get_allegro_token")
 @patch("app.utils.allegro.has_allegro_user_token")
-@patch("app.utils.allegro.requests.get")
+@patch("app.utils.allegro.safe_get")
 def test_fetch_allegro_metadata_catalog_with_client_credentials_only(mock_get, mock_has_user, mock_token):
     """Verify Catalog search works natively when user token is absent (Client Credentials flow)."""
     mock_token.return_value = "client_credentials_token"
@@ -180,7 +180,7 @@ def test_fetch_allegro_metadata_catalog_with_client_credentials_only(mock_get, m
 
 
 @patch("app.utils.allegro.save_allegro_token")
-@patch("app.utils.allegro.requests.post")
+@patch("app.utils.allegro.safe_post")
 def test_exchange_device_token_saves_to_cache(mock_post, mock_save):
     """Verify exchange_device_token saves retrieved tokens to central store."""
     mock_post.return_value.ok = True
@@ -236,7 +236,7 @@ def test_get_allegro_token_status(mock_load):
             assert st["reason"] == "active"
 
 
-@patch("app.utils.allegro.requests.post")
+@patch("app.utils.allegro.safe_post")
 @patch("app.utils.allegro.load_allegro_token")
 def test_get_allegro_token_refresh_concurrency_double_check(mock_load, mock_post):
     """Test that if another worker refreshed token during lock acquisition, refresh call is bypassed."""

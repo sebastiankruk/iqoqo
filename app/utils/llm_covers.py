@@ -24,6 +24,7 @@ import binascii
 import dataclasses
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +40,7 @@ from app.core.permissions import PermissionName
 from app.core.s3_service import BUCKET_COVERS, get_s3_service, warn_if_legacy_rclone_configured
 from app.db import db
 from app.db.models import LLMTelemetry
+from app.utils.http_client import SSRFError, safe_get, validate_local_service_url
 from app.utils.images import add_text_overlay, optimize_and_save_image
 
 logger = logging.getLogger(__name__)
@@ -122,8 +124,15 @@ def save_image(image_data: bytes, identifier: str, suffix: str, return_bytes: bo
         from app.utils.images import optimize_image_to_bytes
 
         return optimize_image_to_bytes(image_data)
-    filename = f"{identifier}_{suffix}.jpg"
-    filepath = os.path.join(COVERS_DIR, filename)
+    safe_ident = re.sub(r"\.{2,}", "_", re.sub(r"[^A-Za-z0-9._-]", "_", str(identifier))).strip("._")
+    safe_suffix = re.sub(r"\.{2,}", "_", re.sub(r"[^A-Za-z0-9._-]", "_", str(suffix))).strip("._")
+    if not safe_ident or not safe_suffix:
+        raise ValueError("Invalid cover image filename components")
+    filename = f"{safe_ident}_{safe_suffix}.jpg"
+    covers_real = os.path.realpath(COVERS_DIR)
+    filepath = os.path.realpath(os.path.join(covers_real, filename))
+    if not (filepath == covers_real or filepath.startswith(covers_real + os.sep)):
+        raise ValueError("Unsafe cover image output path")
     optimize_and_save_image(image_data, filepath)
 
     return f"{Config.COVERS_BASE_URL}/{filename}"
@@ -236,7 +245,7 @@ def generate_cover_cloud(
             record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message="Invalid image URL in response")
             return None
 
-        img_response = requests.get(image_url, timeout=30)
+        img_response = safe_get(image_url, timeout=30)
 
         if img_response.status_code == 200:
             path = save_image(img_response.content, identifier, "dalle", return_bytes=return_bytes)
@@ -245,7 +254,7 @@ def generate_cover_cloud(
             return path, "llm_openai"
 
         record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message=f"HTTP {img_response.status_code}")
-    except (requests.RequestException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+    except (SSRFError, requests.RequestException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
         logger.error(f"Cloud LLM Gen failed: {e}")
         record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message=str(e))
 
@@ -270,10 +279,20 @@ def generate_cover_gemini(
     if not api_key:
         return None
 
+    api_error_cls: tuple[type[BaseException], ...] = (RuntimeError,)
     start_time = time.time()
     try:
         from google import genai
         from google.genai import types
+
+        try:
+            from google.genai import errors as genai_errors
+
+            resolved_api_err = getattr(genai_errors, "APIError", None)
+            if isinstance(resolved_api_err, type) and issubclass(resolved_api_err, BaseException):
+                api_error_cls = (resolved_api_err,)
+        except ImportError:
+            pass
 
         client = genai.Client(api_key=api_key)
         context = build_context(description, genre)
@@ -307,6 +326,9 @@ def generate_cover_gemini(
 
         record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message="No valid candidates in response")
 
+    except api_error_cls as e:
+        logger.error(f"Gemini Gen API error: {e}")
+        record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message=str(e))
     except (requests.RequestException, ValueError, TypeError, KeyError, IndexError, OSError, binascii.Error) as e:
         logger.error(f"Gemini Gen failed: {e}")
         record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message=str(e))
@@ -333,6 +355,11 @@ def generate_cover_local(
     return_bytes = request.return_bytes
     sd_url = ConfigService.get("LOCAL_SD_URL")
     if not sd_url:
+        return None
+    try:
+        sd_url = validate_local_service_url(sd_url, label="LOCAL_SD_URL")
+    except ValueError as e:
+        logger.warning("Ignoring unsafe LOCAL_SD_URL configuration: %s", e)
         return None
 
     # Trimming for prompt is now removed to give full context to LLM.
@@ -361,7 +388,7 @@ def generate_cover_local(
     logger.debug("Generating local SD cover with prompt: %s", payload["prompt"])
     start_time = time.time()
     try:
-        response = requests.post(f"{sd_url}/sdapi/v1/txt2img", json=payload, timeout=300)
+        response = requests.post(f"{sd_url}/sdapi/v1/txt2img", json=payload, timeout=300, allow_redirects=False)
         if response.status_code == 200:
             r = response.json()
             image_data = base64.b64decode(r["images"][0])

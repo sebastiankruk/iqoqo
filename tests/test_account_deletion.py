@@ -1542,3 +1542,15 @@ class TestEmailVerificationRequest:
         resp2 = client.post("/api/account/email/verification-request", headers=headers)
         assert resp2.status_code == 503
         assert "not configured to send mail" in resp2.get_json()["error"]
+
+    def test_cookie_authenticated_verification_and_deletion_request_require_csrf(self, client, owner, unverified_user) -> None:
+        """Cookie-authenticated verification and deletion requests without X-CSRF-Token return 403."""
+        ver_token = _session_cookie(client, unverified_user)
+        client.set_cookie("iqoqo_session", ver_token)
+        resp_ver = client.post("/api/account/email/verification-request")
+        assert resp_ver.status_code == 403
+
+        del_token = _session_cookie(client, owner)
+        client.set_cookie("iqoqo_session", del_token)
+        resp_del = client.post("/api/account/deletion/request")
+        assert resp_del.status_code == 403

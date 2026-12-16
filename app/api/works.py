@@ -99,7 +99,10 @@ def get_works_catalog() -> Response:
             if user_id:
                 base_query = base_query.join(Item, db.and_(Manifestation.id == Item.manifestation_id, Item.owner_id == user_id))
             else:
-                base_query = base_query.join(Item, Manifestation.id == Item.manifestation_id)
+                base_query = base_query.join(
+                    Item,
+                    db.and_(Manifestation.id == Item.manifestation_id, Item.is_hidden.is_(False), Item.visibility == "public"),
+                )
             has_item_joined = True
         base_query = base_query.join(ItemTag, Item.id == ItemTag.item_id).join(Tag, ItemTag.tag_id == Tag.id)
         tags_conditions = [Tag.name.ilike(f.strip()) for f in tags_list]
@@ -371,7 +374,10 @@ def get_expressions_catalog() -> Response:
             if user_id:
                 base_query = base_query.join(Item, db.and_(Manifestation.id == Item.manifestation_id, Item.owner_id == user_id))
             else:
-                base_query = base_query.join(Item, Manifestation.id == Item.manifestation_id)
+                base_query = base_query.join(
+                    Item,
+                    db.and_(Manifestation.id == Item.manifestation_id, Item.is_hidden.is_(False), Item.visibility == "public"),
+                )
             has_item_joined = True
         base_query = base_query.join(ItemTag, Item.id == ItemTag.item_id).join(Tag, ItemTag.tag_id == Tag.id)
         tags_conditions = [Tag.name.ilike(f.strip()) for f in tags_list]

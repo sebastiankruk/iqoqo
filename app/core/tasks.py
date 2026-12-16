@@ -103,6 +103,13 @@ def submit_task(func: Callable, *args, user_id: str | None = None, queue: str | 
         if target_queue:
             apply_kwargs["queue"] = target_queue
         result = _task_wrapper.apply_async(**apply_kwargs)
+        if user_id is not None:
+            try:
+                from app.core.cache import cache
+
+                cache.set(f"task_owner:{result.id}", str(user_id), timeout=3600)
+            except Exception:
+                pass
         return str(result.id)
     except Exception as exc:
         logger.warning("Background task queue unavailable for %s: %s", func.__name__, exc)
@@ -147,9 +154,21 @@ def get_task_result(task_id: str, user_id: str | None = None) -> dict | None:
         if hasattr(res, "info") and isinstance(res.info, dict):
             task_user_id = res.info.get("user_id")
 
-    # Verify ownership if user_id is provided
-    if user_id and task_user_id:
-        if str(task_user_id) != str(user_id):
+    # Verify ownership if user_id is provided (fail closed on missing or mismatched owner)
+    if user_id is not None:
+        if task_user_id is None:
+            try:
+                from app.core.cache import cache
+
+                cached_owner = cache.get(f"task_owner:{task_id}")
+                if cached_owner is not None:
+                    task_user_id = str(cached_owner)
+            except Exception:
+                pass
+        if task_user_id is None:
+            if res.state in ("STARTED", "SUCCESS", "FAILURE"):
+                return None
+        elif str(task_user_id) != str(user_id):
             return None
 
     # Construct response matching legacy iqoqo format

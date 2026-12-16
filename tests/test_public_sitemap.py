@@ -65,10 +65,10 @@ def test_sitemap_includes_public_users_and_excludes_private(app, client):
     assert b"hidden_user_456" not in resp.data
 
 
-def test_sitemap_includes_active_shares_and_excludes_expired(app, client):
-    """Active shared collections appear in sitemap; expired ones are excluded."""
+def test_sitemap_excludes_share_tokens_and_escapes_xml(app, client):
+    """Shared collection tokens MUST NOT be published in the public sitemap, and XML chars are escaped."""
     with app.app_context():
-        owner = User(email="shares_test@iqoqo.local", display_name="Owner")
+        owner = User(email="shares_test@iqoqo.local", display_name="Owner", public_username="xml&user<1>", visibility="public")
         owner.set_password("test-password")
         db.session.add(owner)
         db.session.flush()
@@ -90,8 +90,10 @@ def test_sitemap_includes_active_shares_and_excludes_expired(app, client):
 
     resp = client.get("/api/public/sitemap.xml")
     assert resp.status_code == 200
-    assert b"active-token-999" in resp.data
+    assert b"active-token-999" not in resp.data
     assert b"expired-token-000" not in resp.data
+    assert b"xml&amp;user&lt;1&gt;" in resp.data
+    ET.fromstring(resp.data.decode("utf-8"))
 
 
 def test_sitemap_includes_manifestations(app, client):
@@ -113,3 +115,27 @@ def test_sitemap_includes_manifestations(app, client):
     resp = client.get("/api/public/sitemap.xml")
     assert resp.status_code == 200
     assert f"/manifestation/{m_id}".encode() in resp.data
+
+
+def test_generate_rss_xml_escapes_special_characters():
+    """generate_rss_xml escapes <, >, and & in titles, creators, descriptions, and links."""
+    from app.api.public_items import generate_rss_xml
+
+    rss_xml = generate_rss_xml(
+        title='Shelf & "Books" <v1>',
+        link="https://iqoqo.example.com/public?a=1&b=2",
+        description="A <script>alert(1)</script> & Test",
+        items=[
+            {
+                "id": 7,
+                "manifestation_id": 7,
+                "title": "Dune <1> & Beyond",
+                "creator": "Frank <Author> & Co",
+            }
+        ],
+    )
+    assert "<script>" not in rss_xml
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rss_xml
+    assert "Dune &lt;1&gt; &amp; Beyond" in rss_xml
+    root = ET.fromstring(rss_xml)
+    assert root.tag == "rss"

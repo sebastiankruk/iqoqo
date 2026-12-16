@@ -131,7 +131,7 @@ def _get_fernet_cipher() -> Fernet:
 
         secret = getattr(Config, "SECRET_KEY", None)
     if not secret:
-        secret = "default-iqoqo-secret-key-for-dev-only"
+        raise RuntimeError("SECRET_KEY must be set to initialize encryption cipher")
 
     key_bytes = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
     return Fernet(key_bytes)
@@ -139,7 +139,12 @@ def _get_fernet_cipher() -> Fernet:
 
 def is_sensitive_key(key: str) -> bool:
     """Check whether a configuration key contains sensitive credentials or tokens."""
-    return key in SENSITIVE_SETTING_KEYS or any(k in key for k in ("_KEY", "_SECRET", "_TOKEN"))
+    upper_key = key.upper()
+    return (
+        key in SENSITIVE_SETTING_KEYS
+        or upper_key in SENSITIVE_SETTING_KEYS
+        or any(k in upper_key for k in ("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_AUTH"))
+    )
 
 
 #: Keys whose value is a browser-bound credential rather than an operator
@@ -228,7 +233,8 @@ def decrypt_setting_value(key: str, stored_value: Any) -> Any:
 
     ciphertext = stored_value.get("ciphertext")
     if not ciphertext or not isinstance(ciphertext, str):
-        return stored_value
+        _log_decrypt_failure(key, ValueError("missing or malformed ciphertext envelope"))
+        return None
 
     try:
         cipher = _get_fernet_cipher()

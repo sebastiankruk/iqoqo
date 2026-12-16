@@ -23,6 +23,8 @@ from typing import Any
 
 import requests
 
+from app.utils.http_client import SSRFError, safe_post
+
 logger = logging.getLogger(__name__)
 
 _CONNECT_TIMEOUT: int = 3
@@ -110,13 +112,13 @@ def get_igdb_token() -> str | None:
             "client_secret": client_secret,
             "grant_type": "client_credentials",
         }
-        response = requests.post(url, data=data, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+        response = safe_post(url, data=data, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
         response.raise_for_status()
         new_tokens = response.json()
         _write_token_file_atomically(new_tokens)
         access_token = new_tokens.get("access_token")
         return str(access_token) if isinstance(access_token, str) else None
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.warning("Failed to obtain IGDB access token from Twitch: %s", e)
         return None
 
@@ -196,7 +198,7 @@ def get_igdb_token_status(probe_remote: bool = False) -> dict[str, Any]:
                 "client_secret": client_secret,
                 "grant_type": "client_credentials",
             }
-            response = requests.post(url, data=data, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+            response = safe_post(url, data=data, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
             if response.status_code in (400, 401, 403):
                 return {
                     "status": "AUTH_ERROR",
@@ -233,7 +235,7 @@ def get_igdb_token_status(probe_remote: bool = False) -> dict[str, Any]:
                 "reason": "network_error_on_refresh",
                 "error": _sanitize_error_message(e),
             }
-        except requests.RequestException as e:
+        except (SSRFError, requests.RequestException) as e:
             return {
                 "status": "EXPIRED_NEEDS_REFRESH",
                 "configured": True,
@@ -276,7 +278,7 @@ def fetch_game_metadata(query: str) -> dict[str, Any] | None:
     body = f'search "{escaped_query}"; fields name, cover.url, first_release_date, summary; limit 1;'
 
     try:
-        response = requests.post(url, headers=headers, data=body, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+        response = safe_post(url, headers=headers, data=body, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
         response.raise_for_status()
         results = response.json()
 
@@ -316,6 +318,6 @@ def fetch_game_metadata(query: str) -> dict[str, Any] | None:
             "Source": "IGDB",
             "Format": "game",
         }
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.warning("IGDB metadata fetch failed for %s: %s", query, e)
         return None

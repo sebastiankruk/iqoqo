@@ -70,6 +70,33 @@ def test_get_task_result_not_found():
     assert result["status"] == "pending"
 
 
+def test_get_task_result_fail_closed_when_owner_missing_or_mismatched():
+    """STARTED/SUCCESS/FAILURE tasks fail closed when user_id is passed and owner is missing or mismatched."""
+    from app.core.cache import cache
+
+    for state in ("STARTED", "SUCCESS", "FAILURE"):
+        fake_res = MagicMock()
+        fake_res.state = state
+        fake_res.result = ValueError("boom") if state == "FAILURE" else {"raw": 123}
+        fake_res.info = {}
+        task_id = f"missing-owner-{state.lower()}"
+        cache.delete(f"task_owner:{task_id}")
+        with patch("app.core.tasks.AsyncResult", return_value=fake_res):
+            assert get_task_result(task_id, user_id="caller-1") is None
+
+    # Cache-backed owner check allows matching caller and blocks mismatched caller
+    fake_res = MagicMock()
+    fake_res.state = "STARTED"
+    fake_res.result = {"step": "ocr"}
+    fake_res.info = {}
+    cache.set("task_owner:cached-started-1", "owner-a", timeout=60)
+    with patch("app.core.tasks.AsyncResult", return_value=fake_res):
+        assert get_task_result("cached-started-1", user_id="other-b") is None
+        allowed = get_task_result("cached-started-1", user_id="owner-a")
+        assert allowed is not None
+        assert allowed["status"] == "processing"
+
+
 def test_batch_link_catalog_lod_task_metrics_and_logs(app):
     """Test batch_link_catalog_lod_task counts per authority and ring-buffers recent logs."""
     from app.core.tasks import batch_link_catalog_lod_task

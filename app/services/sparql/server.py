@@ -135,7 +135,12 @@ def create_service_app(
     """Create and configure the SPARQL execution service Flask app."""
     app = Flask("iqoqo_sparql_service")
 
-    effective_secret = secret or os.environ.get("SPARQL_SERVICE_SECRET", "dev-sparql-service-secret")
+    effective_secret = secret or os.environ.get("SPARQL_SERVICE_SECRET")
+    if os.environ.get("FLASK_ENV") == "production" and not secret:
+        if not effective_secret or effective_secret == "dev-sparql-service-secret" or len(effective_secret) < 16:
+            raise RuntimeError("SPARQL_SERVICE_SECRET must be set to a strong non-default secret in production")
+    if not effective_secret:
+        effective_secret = "dev-sparql-service-secret"
     admission = AdmissionController(max_concurrency=max_concurrency, max_queue=max_queue)
     engine = QueryExecutionEngine()
     protector = replay_protector or get_replay_protector()

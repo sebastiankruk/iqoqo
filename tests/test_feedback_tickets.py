@@ -316,7 +316,7 @@ def test_absent_screenshot_returns_404_with_no_remote_call(client, feedback_setu
     from io import BytesIO
     from unittest.mock import patch
 
-    from app.utils.covers import GALLERY_DIR
+    from app.utils.covers import FEEDBACK_DIR
 
     u1_headers = _auth_headers(app, feedback_setup["user1_id"])
     png_bytes = _sample_png()
@@ -334,7 +334,7 @@ def test_absent_screenshot_returns_404_with_no_remote_call(client, feedback_setu
     assert resp.status_code == 201
 
     filename = resp.json["data"]["attachments"][0].split("/")[-1]
-    local_path = os.path.join(GALLERY_DIR, filename)
+    local_path = os.path.join(FEEDBACK_DIR, filename)
     if os.path.exists(local_path):
         os.remove(local_path)
 
@@ -704,3 +704,29 @@ def test_feedback_screenshot_exact_collision_idor_blocked(client, feedback_setup
     admin_headers = _auth_headers(app, feedback_setup["admin_id"])
     resp_admin = client.get(f"/api/feedback/screenshots/{victim_file}", headers=admin_headers)
     assert resp_admin.status_code == 200
+
+
+def test_feedback_screenshot_not_served_on_public_gallery(client, feedback_setup, app):
+    """Feedback screenshots are stored outside public gallery serving and return 404 there."""
+    import io
+
+    u1_headers = _auth_headers(app, feedback_setup["user1_id"])
+    resp = client.post(
+        "/api/feedback",
+        headers=u1_headers,
+        data={
+            "description": "Private screenshot leak check",
+            "type": "bug",
+            "screenshots": (io.BytesIO(_sample_png()), "private_shot.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 201
+    shot_file = resp.json["data"]["attachments"][0].split("/")[-1]
+    assert shot_file.startswith("feedback-")
+
+    public_resp = client.get(f"/api/static/gallery/{shot_file}")
+    assert public_resp.status_code == 404
+
+    owner_resp = client.get(f"/api/feedback/screenshots/{shot_file}", headers=u1_headers)
+    assert owner_resp.status_code == 200

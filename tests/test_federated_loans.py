@@ -145,7 +145,11 @@ def test_outbound_follow_records_pending_follower(client, app, owner_data):
         db.session.add(inst)
         db.session.commit()
 
-    with patch.object(FederationClient, "fetch_actor") as mock_fetch, patch.object(FederationClient, "post_to_inbox") as mock_post:
+    with (
+        patch.object(FederationClient, "fetch_actor") as mock_fetch,
+        patch.object(FederationClient, "post_to_inbox") as mock_post,
+        patch("app.api.federation.is_safe_url", return_value=True),
+    ):
         mock_fetch.return_value = {
             "id": "https://fedsocial.org/actor/bob",
             "inbox": "https://fedsocial.org/actor/bob/inbox",
@@ -345,7 +349,11 @@ def test_return_loaned_item_records_custody_event(client, app, owner_data, borro
 def test_outbound_federated_loan_request(client, app, owner_data, remote_friend_actor):
     """POST /api/lending/federated-request dispatches an Offer activity to remote actor."""
     owner_id, headers = owner_data
-    with patch.object(FederationClient, "fetch_actor") as mock_fetch, patch.object(FederationClient, "post_to_inbox") as mock_post:
+    with (
+        patch.object(FederationClient, "fetch_actor") as mock_fetch,
+        patch.object(FederationClient, "post_to_inbox") as mock_post,
+        patch("app.api.federation.is_safe_url", return_value=True),
+    ):
         mock_fetch.return_value = {
             "id": "https://remote.library/actor/alice",
             "inbox": "https://remote.library/actor/alice/inbox",

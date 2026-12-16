@@ -321,10 +321,10 @@ class TestAddingBooks:
             work = manifestation.expression.work
             assert work.title == "The Catcher in the Rye"
 
-    def test_add_item_with_metadata_update(self, client, sample_work_complete, normal_user_headers):
-        """Test adding item with metadata updates the manifestation."""
+    def test_add_item_with_metadata_update(self, client, sample_work_complete, admin_headers):
+        """Test adding item with metadata updates the manifestation when authorized."""
         new_metadata = {"Title": "Updated Title", "Authors": ["Updated Author"]}
-        response = client.post("/api/item/9780544003415", json=new_metadata, headers=normal_user_headers, content_type="application/json")
+        response = client.post("/api/item/9780544003415", json=new_metadata, headers=admin_headers, content_type="application/json")
         assert response.status_code == 200
 
         # Verify metadata was updated

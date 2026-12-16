@@ -1101,8 +1101,10 @@ def extract_from_cover():
 @require_auth
 def get_extract_status(task_id: str):
     """Poll for the status of an asynchronous cover extraction task."""
-    user_id = getattr(request, "user_id", None)
-    result = get_task_result(task_id, user_id=user_id)
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": "Unauthorized"}), 401
+    result = get_task_result(task_id, user_id=str(user_id))
 
     if not result:
         return jsonify({"success": False, "data": None, "error": "Task not found"}), 404

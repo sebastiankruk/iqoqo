@@ -104,7 +104,7 @@ def test_tmdb_db_resolution(app):
     with app.app_context():
         with patch.dict(os.environ, {"TMDB_API_KEY": "", "TMDB_API_READ_ACCESS_TOKEN": ""}, clear=True):
             InstanceSettings.set_value("TMDB_API_READ_ACCESS_TOKEN", '"tmdb-bearer-token"')
-            with patch("app.utils.tmdb.requests.get") as mock_get:
+            with patch("app.utils.tmdb.safe_get") as mock_get:
                 mock_resp = MagicMock()
                 mock_resp.status_code = 200
                 mock_resp.json.return_value = {"results": []}
@@ -121,7 +121,7 @@ def test_upc_db_resolution(app):
     with app.app_context():
         with patch.dict(os.environ, {"UPC_DATABASE_ORG_KEY": "", "UPC_ITEM_DB_KEY": ""}, clear=True):
             InstanceSettings.set_value("UPC_DATABASE_ORG_KEY", '"upc-org-secret-key"')
-            with patch("app.utils.upc.requests.get") as mock_get:
+            with patch("app.utils.upc.safe_get") as mock_get:
                 mock_resp = MagicMock()
                 mock_resp.status_code = 200
                 mock_resp.json.return_value = {"valid": "false"}
@@ -129,10 +129,10 @@ def test_upc_db_resolution(app):
 
                 fetch_upcdatabase_org("012345678901")
                 assert mock_get.called
-                assert "apikey=upc-org-secret-key" in mock_get.call_args[0][0]
+                assert mock_get.call_args[1]["params"]["apikey"] == "upc-org-secret-key"
 
             InstanceSettings.set_value("UPC_ITEM_DB_KEY", "'upc-item-secret-key'")
-            with patch("app.utils.upc.requests.get") as mock_get:
+            with patch("app.utils.upc.safe_get") as mock_get:
                 mock_resp = MagicMock()
                 mock_resp.status_code = 200
                 mock_resp.json.return_value = {"items": []}
@@ -191,7 +191,7 @@ def test_vision_and_llm_covers_db_resolution(app):
 
             with (
                 patch("app.utils.llm_covers.OpenAI") as mock_openai_cls,
-                patch("app.utils.llm_covers.requests.get") as mock_http_get,
+                patch("app.utils.llm_covers.safe_get") as mock_http_get,
                 patch("app.utils.llm_covers.save_image", return_value=(b"fake-bytes", "llm_openai")),
             ):
                 mock_client = MagicMock()

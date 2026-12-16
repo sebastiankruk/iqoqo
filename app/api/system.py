@@ -30,6 +30,7 @@ from app.api.decorators import admin_required, optional_auth, require_auth
 from app.api.filters import parse_csv_param
 from app.config import Config
 from app.core.data_manager import DataManager
+from app.core.item_access import _is_admin
 from app.core.limiter import limiter
 from app.core.shacl_service import validate_rdf_string
 from app.db.models import Item, Manifestation, User, Work, db
@@ -81,6 +82,8 @@ def serve_cover(filename: str):
 @limiter.exempt
 def serve_gallery_image(filename: str):
     """Serve a gallery image from the gallery directory."""
+    if os.path.basename(filename).startswith("feedback-"):
+        return jsonify({"success": False, "error": "Not found"}), 404
     return send_from_directory(GALLERY_DIR, filename)
 
 
@@ -262,11 +265,19 @@ def get_system_status():
 def get_dashboard_stats():
     """Return aggregate counts for the caller's dashboard.
 
-    ``scope=global`` switches to instance-wide totals and is restricted by the route's
-    permission; ``scope=friends`` returns counts across caller's friends; otherwise the counts are the caller's own."""
+    ``scope=global`` aggregates public catalog totals (plus caller's own items) for standard users
+    and full instance totals for admins; ``scope=friends`` returns counts across caller's friends;
+    otherwise the counts are the caller's own."""
     scope = request.args.get("scope", "personal")
-    owner_id = getattr(g, "user_id", None) if scope != "global" else None
-    stats = DataManager.get_stats(owner_id=owner_id, scope=scope)
+    caller_id = getattr(g, "user_id", None)
+    owner_id = caller_id if scope != "global" else None
+    caller_user = db.session.get(User, caller_id) if caller_id else None
+    stats = DataManager.get_stats(
+        owner_id=owner_id,
+        scope=scope,
+        viewer_id=caller_id,
+        include_private_global=_is_admin(caller_user),
+    )
     return jsonify({"success": True, "data": stats, "error": None})
 
 

@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import logging
 import os
@@ -42,26 +41,10 @@ def _ensure_keys_dir() -> Path:
 
 
 def _get_fernet_cipher() -> Fernet:
-    """Derive a Fernet cipher instance from the application SECRET_KEY."""
-    secret = None
-    try:
-        from flask import current_app
+    """Derive a Fernet cipher instance from the shared settings SECRET_KEY helper."""
+    from app.db.settings import _get_fernet_cipher as get_settings_fernet_cipher
 
-        if current_app:
-            secret = current_app.config.get("SECRET_KEY")
-    except RuntimeError:
-        pass
-    if not secret:
-        secret = os.environ.get("SECRET_KEY")
-    if not secret:
-        from app.config import Config
-
-        secret = getattr(Config, "SECRET_KEY", None)
-    if not secret:
-        raise RuntimeError("SECRET_KEY must be set to initialize cryptographic key storage")
-
-    key_bytes = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
-    return Fernet(key_bytes)
+    return get_settings_fernet_cipher()
 
 
 def encrypt_private_key_pem(pem_bytes: bytes) -> bytes:

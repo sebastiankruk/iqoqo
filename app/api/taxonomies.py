@@ -26,7 +26,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.core import api_bp
 from app.api.decorators import require_auth
 from app.core.cache import cache
+from app.core.item_access import _is_admin, public_item_filter
 from app.core.limiter import limiter
+from app.db.auth import User
 from app.db.core import BoardgameMechanic, Expression, Item, ItemTag, Manifestation, Tag, UserCollection, Work, db
 
 logger = logging.getLogger(__name__)
@@ -39,10 +41,10 @@ def make_taxonomies_cache_key() -> str:
     fragmentation (e.g., ``?a=1&b=2`` and ``?b=2&a=1`` produce the same key).
     """
     scope = request.args.get("scope", "global")
-    user_id = getattr(g, "user_id", "anon") if scope == "user" else "global"
+    user_id = getattr(g, "user_id", "anon")
     parsed = urlparse(request.full_path)
     sorted_params = urlencode(sorted(parse_qsl(parsed.query)))
-    return f"taxonomies:{user_id}:{parsed.path}?{sorted_params}"
+    return f"taxonomies:{scope}:{user_id}:{parsed.path}?{sorted_params}"
 
 
 def extract_taxonomies_data(
@@ -62,8 +64,16 @@ def extract_taxonomies_data(
         .join(Work, Expression.work_id == Work.id)
     )
 
+    caller_user = db.session.get(User, user_id) if user_id else None
+    is_admin = _is_admin(caller_user)
+
     if scope == "user":
         base_item_q = base_item_q.filter(Item.owner_id == user_id)
+    elif not is_admin:
+        if user_id:
+            base_item_q = base_item_q.filter(db.or_(Item.owner_id == user_id, public_item_filter()))
+        else:
+            base_item_q = base_item_q.filter(public_item_filter())
 
     if category:
         base_item_q = base_item_q.filter(Expression.content_type == category)
@@ -93,8 +103,13 @@ def extract_taxonomies_data(
     # 2. Collections
     if scope == "user":
         collections_query = db.session.query(UserCollection.name).filter(UserCollection.owner_id == user_id).distinct().all()
-    else:
+    elif is_admin:
         collections_query = db.session.query(UserCollection.name).distinct().all()
+    else:
+        coll_cond = db.or_(UserCollection.owner_id == user_id, User.visibility == "public") if user_id else (User.visibility == "public")
+        collections_query = (
+            db.session.query(UserCollection.name).join(User, UserCollection.owner_id == User.id).filter(coll_cond).distinct().all()
+        )
 
     coalesced_pub = func.coalesce(  # pylint: disable=assignment-from-no-return
         Manifestation.publisher,

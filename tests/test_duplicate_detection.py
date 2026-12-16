@@ -1105,11 +1105,11 @@ def test_custodian_can_merge_candidate(client, custodian_headers):
 
 
 def test_read_only_metadata_user_can_list_but_not_mutate(client, read_only_metadata_headers):
-    """The read/write split: read:metadata lists the queue, write:metadata acts on it."""
+    """Standard users holding only read:metadata are blocked from admin duplicate queue & mutations."""
     left, right = make_work("Dune", authors=["Frank Herbert"]), make_work("Dune", authors=["Frank Herbert"])
     candidate = svc.record_candidate("work", left.id, right.id, 0.9, "Same work.")
 
-    assert client.get(DUPLICATES_URL, headers=read_only_metadata_headers).status_code == 200
+    assert client.get(DUPLICATES_URL, headers=read_only_metadata_headers).status_code == 403
     assert client.post(f"{DUPLICATES_URL}/scan", headers=read_only_metadata_headers).status_code == 403
     assert client.post(f"{DUPLICATES_URL}/{candidate.id}/dismiss", headers=read_only_metadata_headers).status_code == 403
     assert (

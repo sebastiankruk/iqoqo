@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import and_, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.db import db
 from app.db.models import (
     COLLECTION_STATUSES,
@@ -708,7 +709,13 @@ class DataManager:
         }
 
     @staticmethod
-    def get_stats(owner_id: uuid.UUID | None = None, scope: str = "personal") -> dict[str, int]:
+    def get_stats(
+        owner_id: uuid.UUID | None = None,
+        scope: str = "personal",
+        *,
+        viewer_id: uuid.UUID | None = None,
+        include_private_global: bool = True,
+    ) -> dict[str, int]:
         """
         Get database statistics.
 
@@ -722,11 +729,14 @@ class DataManager:
         When ``scope="friends"``, counts are aggregated across items owned by the
         user's accepted friends whose visibility is public or friends_only.
 
-        When ``owner_id`` is ``None`` all counts reflect the full database.
+        When ``owner_id`` is ``None`` all counts reflect the full database
+        (restricted to own + public items when ``include_private_global`` is False).
 
         Args:
             owner_id: Optional ID of the owner to filter their specific collection.
             scope: Data scope ('personal', 'friends', 'global').
+            viewer_id: Optional caller ID for scoping non-admin global stats.
+            include_private_global: Whether global scope includes other users' private items.
 
         Returns:
             Dictionary with counts for each FRBR entity type plus UI-friendly
@@ -742,12 +752,14 @@ class DataManager:
             if friend_ids:
                 owner_filter = [
                     Item.owner_id.in_(friend_ids),
-                    db.or_(Item.is_hidden.is_(False), Item.visibility.in_(["public", "friends_only", "shared"])),
+                    friend_item_filter(),
                 ]
             else:
                 owner_filter = [db.false()]
         elif owner_id:
             owner_filter = [Item.owner_id == owner_id]
+        elif not include_private_global:
+            owner_filter = [or_(Item.owner_id == viewer_id, public_item_filter())] if viewer_id else [public_item_filter()]
         else:
             owner_filter = []
         status_rows = db.session.execute(
@@ -779,7 +791,7 @@ class DataManager:
         else:
             borrowed_count = (
                 db.session.execute(
-                    select(func.count(Item.id)).where(Item.lent_to_user_id.isnot(None))  # pylint: disable=not-callable
+                    select(func.count(Item.id)).where(Item.lent_to_user_id.isnot(None), *owner_filter)  # pylint: disable=not-callable
                 ).scalar()
                 or 0
             )

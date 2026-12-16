@@ -217,3 +217,24 @@ def test_check_encrypted_settings_drift_detects_mixed_key_rows(app, monkeypatch)
 
         failed = settings_mod.check_encrypted_settings_drift()
         assert sorted(failed) == ["BGG_API_TOKEN", "TMDB_API_KEY"]
+
+
+def test_get_fernet_cipher_raises_when_secret_key_missing(app, monkeypatch):
+    """Cipher initialization fails closed when SECRET_KEY is unset across config and env."""
+    with app.app_context():
+        monkeypatch.setitem(app.config, "SECRET_KEY", None)
+        monkeypatch.delenv("SECRET_KEY", raising=False)
+        from app.config import Config
+
+        monkeypatch.setattr(Config, "SECRET_KEY", None)
+        with pytest.raises(RuntimeError, match="SECRET_KEY must be set"):
+            settings_mod._get_fernet_cipher()
+
+
+def test_malformed_encrypted_envelope_without_ciphertext_returns_none(app):
+    """An encrypted envelope missing ciphertext returns None rather than raw dict, and auth/password keys encrypt."""
+    assert is_sensitive_key("MY_DB_PASSWORD") is True
+    assert is_sensitive_key("SERVICE_BASIC_AUTH") is True
+    with app.app_context():
+        assert decrypt_setting_value("MY_SECRET_KEY", {"_encrypted": True}) is None
+        assert decrypt_setting_value("MY_SECRET_KEY", {"_encrypted": True, "ciphertext": 123}) is None

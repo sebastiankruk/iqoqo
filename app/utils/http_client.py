@@ -26,6 +26,7 @@ by connecting directly to the resolved IP while preserving the original
 import concurrent.futures
 import ipaddress
 import logging
+import os
 import socket
 import threading
 from typing import Any
@@ -38,18 +39,25 @@ from urllib3.connectionpool import HTTPSConnectionPool
 
 logger = logging.getLogger(__name__)
 
-# Blocked IPv4 networks — RFC 1918 private, loopback, link-local, and
-# cloud metadata endpoints.
+_CGNAT_NETWORK = ipaddress.IPv4Network("100.64.0.0/10")
+
+# Blocked IPv4/IPv6 networks — RFC 1918 private, loopback, link-local,
+# cloud metadata, CGNAT, and unspecified ranges.
 _BLOCKED_NETWORKS: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = [
+    ipaddress.IPv4Network("0.0.0.0/8"),  # Unspecified / "this network"
     ipaddress.IPv4Network("127.0.0.0/8"),  # Loopback
     ipaddress.IPv4Network("10.0.0.0/8"),  # RFC 1918
+    ipaddress.IPv4Network("100.64.0.0/10"),  # Shared address space / CGNAT (RFC 6598)
     ipaddress.IPv4Network("172.16.0.0/12"),  # RFC 1918
     ipaddress.IPv4Network("192.168.0.0/16"),  # RFC 1918
     ipaddress.IPv4Network("169.254.0.0/16"),  # Link-local (includes AWS metadata 169.254.169.254)
+    ipaddress.IPv6Network("::/128"),  # IPv6 unspecified
     ipaddress.IPv6Network("::1/128"),  # IPv6 loopback
     ipaddress.IPv6Network("fc00::/7"),  # IPv6 unique local (RFC 4193)
     ipaddress.IPv6Network("fe80::/10"),  # IPv6 link-local
 ]
+
+_SENSITIVE_REDIRECT_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization", "signature", "digest", "x-api-key", "user_key"})
 
 
 class SSRFError(Exception):
@@ -124,15 +132,27 @@ def is_ip_blocked(ip_str: str) -> bool:
         # Unparseable addresses are treated as blocked for safety.
         return True
 
-    import os
+    # Unwrap IPv4-mapped IPv6 addresses (e.g. ::ffff:169.254.169.254) before range checks.
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
+
+    # Never permit link-local/metadata, unspecified, multicast, reserved, or CGNAT ranges,
+    # even when FEDERATION_ALLOW_LOOPBACK=true is enabled for local federation tests.
+    if (
+        ip_obj.is_link_local
+        or ip_obj.is_unspecified
+        or ip_obj.is_multicast
+        or (ip_obj.is_reserved and not ip_obj.is_loopback)
+        or (isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NETWORK)
+    ):
+        return True
 
     if os.environ.get("FEDERATION_ALLOW_LOOPBACK") == "true":
-        # Allow loopback and Docker container network RFC 1918 private ranges during staging/tests,
-        # but NEVER allow link-local / cloud metadata (169.254.169.254).
-        if not ip_obj.is_link_local and (ip_obj.is_loopback or str(ip_obj) == "127.0.0.1" or ip_obj.is_private):
+        # Allow loopback and Docker container network RFC 1918 private ranges during staging/tests.
+        if ip_obj.is_loopback or str(ip_obj) == "127.0.0.1" or ip_obj.is_private:
             return False
 
-    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local:
+    if ip_obj.is_private or ip_obj.is_loopback:
         return True
 
     for network in _BLOCKED_NETWORKS:
@@ -140,6 +160,64 @@ def is_ip_blocked(ip_str: str) -> bool:
             return True
 
     return False
+
+
+def validate_local_service_url(raw_url: str, label: str = "Service URL") -> str:
+    """Validate an admin-supplied LAN/local service URL (e.g. Ollama, Stable Diffusion).
+
+    Permits loopback and RFC 1918 private LAN addresses while resolving hostnames via DNS
+    and rejecting unsafe schemes, embedded credentials, cloud metadata, link-local,
+    unspecified, multicast, reserved, and CGNAT addresses.
+    """
+    cleaned = str(raw_url).strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"{label} must use http or https with a valid hostname")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"{label} must not contain embedded credentials")
+
+    host = parsed.hostname.lower()
+    if host in {"metadata.google.internal", "metadata", "169.254.169.254"}:
+        raise ValueError(f"{label} must not point to cloud metadata endpoints")
+
+    def _assert_allowed_ip(ip_str: str) -> None:
+        ip_obj = ipaddress.ip_address(ip_str)
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+        if (
+            ip_obj.is_link_local
+            or ip_obj.is_unspecified
+            or ip_obj.is_multicast
+            or (ip_obj.is_reserved and not ip_obj.is_loopback)
+            or (isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NETWORK)
+        ):
+            raise ValueError(f"{label} must not target link-local, unspecified, multicast, reserved, or CGNAT addresses")
+
+    try:
+        _assert_allowed_ip(host.strip("[]"))
+        return cleaned
+    except ValueError as exc:
+        if "must not" in str(exc):
+            raise
+
+    try:
+        addr_results = _resolve_with_timeout(host, timeout=5.0)
+    except SSRFError as exc:
+        if host == "host.docker.internal":
+            return cleaned
+        raise ValueError(f"{label} hostname resolution failed: {exc}") from exc
+
+    if not addr_results:
+        raise ValueError(f"{label} hostname resolved to no addresses")
+    for result in addr_results:
+        ip_str = str(result[4][0])
+        try:
+            _assert_allowed_ip(ip_str)
+        except ValueError as exc:
+            if "must not" in str(exc):
+                raise
+            raise ValueError(f"{label} resolved to invalid address {ip_str}") from exc
+    return cleaned
 
 
 def is_safe_url(url: str) -> bool:
@@ -213,14 +291,47 @@ class SSRFProtectionAdapter(HTTPAdapter):
         return conn
 
 
+def _url_origin(parsed: Any) -> tuple[str, str, int]:
+    """Return normalized ``(scheme, host, port)`` tuple for origin comparisons."""
+    scheme = str(parsed.scheme or "").lower()
+    host = str(parsed.hostname or "").lower()
+    port = parsed.port or (443 if scheme == "https" else (80 if scheme == "http" else 0))
+    return scheme, host, port
+
+
+def _strip_sensitive_headers(headers: dict[str, str]) -> dict[str, str]:
+    """Return a copy of headers with credentials and signatures stripped."""
+    return {k: v for k, v in headers.items() if k.lower() not in _SENSITIVE_REDIRECT_HEADERS}
+
+
+def _strip_host_headers(headers: dict[str, str]) -> dict[str, str]:
+    """Remove any Host header keys case-insensitively before building the next hop."""
+    return {k: v for k, v in headers.items() if k.lower() != "host"}
+
+
+def _attach_stream_session_closer(response: requests.Response, session: requests.Session) -> None:
+    """Attach a wrapper on ``response.close`` so streaming closes the underlying Session too."""
+    orig_close = getattr(response, "close", None)
+
+    def _close_with_session() -> None:
+        try:
+            if callable(orig_close):
+                orig_close()
+        finally:
+            session.close()
+
+    response.close = _close_with_session  # type: ignore[method-assign]
+
+
 def safe_get(
     url: str,
     *,
     headers: dict[str, str] | None = None,
-    params: dict[str, str] | None = None,
+    params: dict[str, Any] | None = None,
     timeout: int | float | tuple[int | float, int | float] = 10,
     stream: bool = False,
     max_redirects: int = 5,
+    auth: Any = None,
 ) -> requests.Response:
     """Perform an SSRF-safe HTTP GET request.
 
@@ -229,102 +340,109 @@ def safe_get(
     ``Host`` header (for HTTP) or via socket-level IP pinning (for HTTPS)
     to prevent DNS rebinding. Follows redirects safely up to max_redirects by
     re-resolving and re-validating the target on each hop.
-
-    Args:
-        url: Target URL.
-        headers: Optional HTTP headers.
-        params: Optional query parameters.
-        timeout: Request timeout (seconds or (connect, read) tuple).
-        stream: Whether to stream the response body.
-        max_redirects: Maximum number of redirects to follow safely.
-
-    Returns:
-        :class:`requests.Response` object.
-
-    Raises:
-        SSRFError: If the target resolves to a restricted IP address or too many redirects.
-        requests.RequestException: On network errors.
     """
     current_url = url
+    active_headers = {str(k): str(v) for k, v in (headers or {}).items()}
+    active_auth = auth
+    prev_origin: tuple[str, str, int] | None = None
+
     session = requests.Session()
+    session.trust_env = False
+    transferred_to_stream = False
 
-    for hop in range(max_redirects + 1):
-        parsed = urlparse(current_url)
-        if parsed.scheme not in ("http", "https"):
-            raise SSRFError(f"Unsupported scheme: {parsed.scheme}")
+    try:
+        for hop in range(max_redirects + 1):
+            parsed = urlparse(current_url)
+            if parsed.scheme not in ("http", "https"):
+                raise SSRFError(f"Unsupported scheme: {parsed.scheme}")
 
-        hostname = parsed.hostname
-        if not hostname:
-            raise SSRFError("Missing hostname in URL")
+            hostname = parsed.hostname
+            if not hostname:
+                raise SSRFError("Missing hostname in URL")
 
-        # Resolve hostname to IP *before* connecting with isolated timeout thread
-        addr_results = _resolve_with_timeout(hostname, timeout=5.0)
+            origin = _url_origin(parsed)
+            if prev_origin is not None and origin != prev_origin:
+                active_headers = _strip_sensitive_headers(active_headers)
+                active_auth = None
+            prev_origin = origin
 
-        if not addr_results:
-            raise SSRFError(f"DNS resolution returned no results for {hostname}")
+            # Resolve hostname to IP *before* connecting with isolated timeout thread
+            addr_results = _resolve_with_timeout(hostname, timeout=5.0)
+            if not addr_results:
+                raise SSRFError(f"DNS resolution returned no results for {hostname}")
 
-        # Validate ALL resolved IPs — block if any are restricted.
-        resolved_ip: str | None = None
-        for result in addr_results:
-            ip_str = str(result[4][0])
-            if is_ip_blocked(ip_str):
-                raise SSRFError(f"Blocked: {hostname} resolved to restricted IP {ip_str}")
-            if resolved_ip is None:
-                resolved_ip = ip_str
+            # Validate ALL resolved IPs — block if any are restricted.
+            resolved_ip: str | None = None
+            for result in addr_results:
+                ip_str = str(result[4][0])
+                if is_ip_blocked(ip_str):
+                    raise SSRFError(f"Blocked: {hostname} resolved to restricted IP {ip_str}")
+                if resolved_ip is None:
+                    resolved_ip = ip_str
 
-        assert resolved_ip is not None  # guaranteed by non-empty addr_results  # noqa: S101
+            assert resolved_ip is not None  # guaranteed by non-empty addr_results  # noqa: S101
 
-        merged_headers = dict(headers or {})
-        request_params = params if hop == 0 else None
+            merged_headers = dict(active_headers) if hop == 0 else _strip_host_headers(active_headers)
+            request_params = params if hop == 0 else None
 
-        if parsed.scheme == "https":
-            rewritten_url = current_url
-            adapter = SSRFProtectionAdapter(pinned_ip=resolved_ip)
-            session.mount("https://", adapter)
-        else:
-            port = parsed.port
-            ip_formatted = f"[{resolved_ip}]" if ":" in resolved_ip and not resolved_ip.startswith("[") else resolved_ip
-            if port:
-                netloc = f"{ip_formatted}:{port}"
+            if parsed.scheme == "https":
+                rewritten_url = current_url
+                adapter = SSRFProtectionAdapter(pinned_ip=resolved_ip)
+                session.mount("https://", adapter)
             else:
-                netloc = ip_formatted
+                port = parsed.port
+                ip_formatted = f"[{resolved_ip}]" if ":" in resolved_ip and not resolved_ip.startswith("[") else resolved_ip
+                netloc = f"{ip_formatted}:{port}" if port else ip_formatted
 
-            rewritten_url = urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
-            host_header_val = f"{hostname}:{port}" if port and port not in (80, 443) else hostname
-            merged_headers.setdefault("Host", host_header_val)
+                rewritten_url = urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
+                host_header_val = f"{hostname}:{port}" if port and port not in (80, 443) else hostname
+                merged_headers.setdefault("Host", host_header_val)
 
-        response = session.get(
-            rewritten_url,
-            headers=merged_headers,
-            params=request_params,
-            timeout=timeout,
-            stream=stream,
-            verify=True,
-            allow_redirects=False,
-        )
+            req_kwargs: dict[str, Any] = {
+                "headers": merged_headers,
+                "params": request_params,
+                "timeout": timeout,
+                "stream": stream,
+                "verify": True,
+                "allow_redirects": False,
+            }
+            if active_auth is not None:
+                req_kwargs["auth"] = active_auth
 
-        if getattr(response, "is_redirect", False) is True:
-            if hop >= max_redirects:
-                raise SSRFError("Too many redirects")
-            next_url = response.headers.get("location")
-            if not next_url:
-                raise SSRFError("Redirect missing location header")
-            current_url = urljoin(str(current_url), str(next_url))
-        else:
-            return response
+            response = session.get(rewritten_url, **req_kwargs)
 
-    raise SSRFError("Too many redirects")
+            if getattr(response, "is_redirect", False) is True:
+                if callable(getattr(response, "close", None)):
+                    response.close()
+                if hop >= max_redirects:
+                    raise SSRFError("Too many redirects")
+                next_url = response.headers.get("location")
+                if not next_url:
+                    raise SSRFError("Redirect missing location header")
+                current_url = urljoin(str(current_url), str(next_url))
+            else:
+                if stream:
+                    _attach_stream_session_closer(response, session)
+                    transferred_to_stream = True
+                return response
+
+        raise SSRFError("Too many redirects")
+    finally:
+        if not transferred_to_stream:
+            session.close()
 
 
 def safe_post(
     url: str,
     *,
-    data: bytes | str | None = None,
+    data: Any = None,
     json: Any = None,
     headers: dict[str, str] | None = None,
+    params: dict[str, Any] | None = None,
     timeout: int | float | tuple[int | float, int | float] = 10,
     stream: bool = False,
     max_redirects: int = 5,
+    auth: Any = None,
 ) -> requests.Response:
     """Perform an SSRF-safe HTTP POST request.
 
@@ -332,82 +450,111 @@ def safe_post(
     ranges, and makes the request directly to the resolved IP with the original
     Host header (for HTTP) or via socket-level IP pinning (for HTTPS)
     to prevent DNS rebinding.
-
-    Args:
-        url: Target URL.
-        data: Optional payload bytes or string.
-        json: Optional JSON-serializable payload.
-        headers: Optional HTTP headers.
-        timeout: Request timeout (seconds or (connect, read) tuple).
-        stream: Whether to stream the response body.
-        max_redirects: Maximum number of redirects to follow safely.
-
-    Returns:
-        :class:`requests.Response` object.
-
-    Raises:
-        SSRFError: If the target resolves to a restricted IP address or too many redirects.
-        requests.RequestException: On network errors.
     """
     current_url = url
+    active_headers = {str(k): str(v) for k, v in (headers or {}).items()}
+    active_auth = auth
+    method = "POST"
+    current_data = data
+    current_json = json
+    prev_origin: tuple[str, str, int] | None = None
+
     session = requests.Session()
+    session.trust_env = False
+    transferred_to_stream = False
 
-    for hop in range(max_redirects + 1):
-        parsed = urlparse(current_url)
-        if parsed.scheme not in ("http", "https"):
-            raise SSRFError(f"Unsupported scheme: {parsed.scheme}")
+    try:
+        for hop in range(max_redirects + 1):
+            parsed = urlparse(current_url)
+            if parsed.scheme not in ("http", "https"):
+                raise SSRFError(f"Unsupported scheme: {parsed.scheme}")
 
-        hostname = parsed.hostname
-        if not hostname:
-            raise SSRFError("Missing hostname in URL")
+            hostname = parsed.hostname
+            if not hostname:
+                raise SSRFError("Missing hostname in URL")
 
-        addr_results = _resolve_with_timeout(hostname, timeout=5.0)
-        if not addr_results:
-            raise SSRFError(f"DNS resolution returned no results for {hostname}")
+            origin = _url_origin(parsed)
+            if prev_origin is not None and origin != prev_origin:
+                active_headers = _strip_sensitive_headers(active_headers)
+                active_auth = None
+            prev_origin = origin
 
-        resolved_ip: str | None = None
-        for result in addr_results:
-            ip_str = str(result[4][0])
-            if is_ip_blocked(ip_str):
-                raise SSRFError(f"Blocked: {hostname} resolved to restricted IP {ip_str}")
-            if resolved_ip is None:
-                resolved_ip = ip_str
+            addr_results = _resolve_with_timeout(hostname, timeout=5.0)
+            if not addr_results:
+                raise SSRFError(f"DNS resolution returned no results for {hostname}")
 
-        assert resolved_ip is not None  # noqa: S101
+            resolved_ip: str | None = None
+            for result in addr_results:
+                ip_str = str(result[4][0])
+                if is_ip_blocked(ip_str):
+                    raise SSRFError(f"Blocked: {hostname} resolved to restricted IP {ip_str}")
+                if resolved_ip is None:
+                    resolved_ip = ip_str
 
-        merged_headers = dict(headers or {})
+            assert resolved_ip is not None  # noqa: S101
 
-        if parsed.scheme == "https":
-            rewritten_url = current_url
-            adapter = SSRFProtectionAdapter(pinned_ip=resolved_ip)
-            session.mount("https://", adapter)
-        else:
-            port = parsed.port
-            ip_formatted = f"[{resolved_ip}]" if ":" in resolved_ip and not resolved_ip.startswith("[") else resolved_ip
-            netloc = f"{ip_formatted}:{port}" if port else ip_formatted
-            rewritten_url = urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
-            host_header_val = f"{hostname}:{port}" if port and port not in (80, 443) else hostname
-            merged_headers.setdefault("Host", host_header_val)
+            merged_headers = dict(active_headers) if hop == 0 else _strip_host_headers(active_headers)
+            request_params = params if hop == 0 else None
 
-        response = session.post(
-            rewritten_url,
-            data=data,
-            json=json,
-            headers=merged_headers,
-            timeout=timeout,
-            stream=stream,
-            verify=True,
-            allow_redirects=False,
-        )
+            if parsed.scheme == "https":
+                rewritten_url = current_url
+                adapter = SSRFProtectionAdapter(pinned_ip=resolved_ip)
+                session.mount("https://", adapter)
+            else:
+                port = parsed.port
+                ip_formatted = f"[{resolved_ip}]" if ":" in resolved_ip and not resolved_ip.startswith("[") else resolved_ip
+                netloc = f"{ip_formatted}:{port}" if port else ip_formatted
+                rewritten_url = urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
+                host_header_val = f"{hostname}:{port}" if port and port not in (80, 443) else hostname
+                merged_headers.setdefault("Host", host_header_val)
 
-        if getattr(response, "is_redirect", False) is True:
-            if hop >= max_redirects:
-                raise SSRFError("Too many redirects")
-            next_url = response.headers.get("location")
-            if not next_url:
-                raise SSRFError("Redirect missing location header")
-            current_url = urljoin(str(current_url), str(next_url))
-        else:
-            return response
+            req_kwargs: dict[str, Any] = {
+                "headers": merged_headers,
+                "timeout": timeout,
+                "stream": stream,
+                "verify": True,
+                "allow_redirects": False,
+            }
+            if request_params is not None:
+                req_kwargs["params"] = request_params
+            if active_auth is not None:
+                req_kwargs["auth"] = active_auth
 
-    raise SSRFError("Too many redirects")
+            if method == "GET":
+                response = session.get(rewritten_url, **req_kwargs)
+            else:
+                response = session.post(rewritten_url, data=current_data, json=current_json, **req_kwargs)
+
+            if getattr(response, "is_redirect", False) is True:
+                if callable(getattr(response, "close", None)):
+                    response.close()
+                if hop >= max_redirects:
+                    raise SSRFError("Too many redirects")
+                next_url = response.headers.get("location")
+                if not next_url:
+                    raise SSRFError("Redirect missing location header")
+                resolved_next = urljoin(str(current_url), str(next_url))
+                next_origin = _url_origin(urlparse(resolved_next))
+                status_code = getattr(response, "status_code", None)
+                if status_code in (301, 302, 303):
+                    method = "GET"
+                    current_data = None
+                    current_json = None
+                    active_headers = {
+                        k: v
+                        for k, v in active_headers.items()
+                        if k.lower() not in ("content-type", "content-length", "digest", "signature")
+                    }
+                elif next_origin != origin and method == "POST":
+                    raise SSRFError("Refusing cross-origin POST redirect")
+                current_url = resolved_next
+            else:
+                if stream:
+                    _attach_stream_session_closer(response, session)
+                    transferred_to_stream = True
+                return response
+
+        raise SSRFError("Too many redirects")
+    finally:
+        if not transferred_to_stream:
+            session.close()

@@ -199,3 +199,25 @@ def test_prebuilt_compose_keeps_ghcr_prefix_when_image_prefix_empty() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "ghcr.io/sebastiankruk/iqoqo-backend:" in result.stdout
+
+
+def test_sparql_runner_and_frontend_compose_isolation():
+    """sparql-runner and frontend omit .env file, and sparql-runner only shares sparql_isolated with web."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    networks = compose["networks"]
+
+    assert networks["sparql_isolated"]["internal"] is True
+    assert "env_file" not in services["sparql-runner"]
+    assert "env_file" not in services["frontend"]
+    assert services["sparql-runner"]["networks"] == ["sparql_isolated"]
+    assert set(services["web"]["networks"]) == {"default", "sparql_isolated"}
+    for svc_name in ("db", "redis", "worker", "celery-beat"):
+        assert "sparql_isolated" not in services[svc_name].get("networks", [])
+
+    dockerfile_sparql = (REPO_ROOT / "deploy" / "Dockerfile.sparql").read_text(encoding="utf-8")
+    assert '--workers", "1"' in dockerfile_sparql
+    assert "pip wheel --no-cache-dir --wheel-dir /wheels -c requirements.txt" in dockerfile_sparql
+    assert "opentelemetry-api" in dockerfile_sparql

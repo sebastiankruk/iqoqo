@@ -100,3 +100,57 @@ class TestFederationSSRF:
 
         assert resp.status_code == 202
         mock_safe_post.assert_called_once()
+
+
+def test_resolve_federation_scheme_exact_host_only():
+    """HTTP scheme is used only for exact local loopback or peer-web hosts, never substrings."""
+    from app.api.federation import _resolve_federation_scheme
+
+    assert _resolve_federation_scheme("localhost:8000") == "http"
+    assert _resolve_federation_scheme("127.0.0.1:5000") == "http"
+    assert _resolve_federation_scheme("peer-web:5000") == "http"
+    assert _resolve_federation_scheme("peer-web-2:5000") == "http"
+    assert _resolve_federation_scheme("evil-localhost.example.com") == "https"
+    assert _resolve_federation_scheme("notpeer-web.example.com") == "https"
+
+
+def test_follow_remote_rejects_unsafe_or_mismatched_inbox_url(client, app):
+    """POST /api/federation/follow blocks SSRF inbox_url and cross-origin explicit inbox overrides."""
+    from app.api.auth import generate_internal_jwt
+    from app.db.auth import User
+    from app.db.models import db
+
+    with app.app_context():
+        app.config["FEDERATION_ENABLED"] = True
+        u = User(email="fed-follow-ssrf@iqoqo.local", display_name="Fed Tester")
+        db.session.add(u)
+        db.session.commit()
+        token = generate_internal_jwt(u)
+
+    headers = {"Authorization": f"Bearer {token}"}
+    fake_actor = {
+        "id": "https://remote-fed.example.com/users/carol",
+        "inbox": "https://remote-fed.example.com/users/carol/inbox",
+    }
+
+    with patch.object(FederationClient, "fetch_actor", return_value=fake_actor):
+        resp_ssrf = client.post(
+            "/api/federation/follow",
+            headers=headers,
+            json={
+                "actor_uri": "https://remote-fed.example.com/users/carol",
+                "inbox_url": "http://169.254.169.254/latest/meta-data/",
+            },
+        )
+        assert resp_ssrf.status_code == 400
+
+        with patch("app.api.federation.is_safe_url", return_value=True):
+            resp_mismatch = client.post(
+                "/api/federation/follow",
+                headers=headers,
+                json={
+                    "actor_uri": "https://remote-fed.example.com/users/carol",
+                    "inbox_url": "https://attacker.example/steal-follow",
+                },
+            )
+            assert resp_mismatch.status_code == 400

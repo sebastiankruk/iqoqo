@@ -51,7 +51,14 @@ from app.core.data_manager import invalidate_facets_cache
 from app.core.events import publish_transition_event
 from app.core.export_service import ExportService
 from app.core.iri import get_lod_base_url
-from app.core.item_access import require_item_access, verify_item_ownership
+from app.core.item_access import (
+    can_mutate_item,
+    can_read_item,
+    friend_item_filter,
+    public_item_filter,
+    require_item_access,
+    verify_item_ownership,
+)
 from app.core.limiter import limiter
 from app.core.meta_display import build_display_projection
 from app.core.permissions import PermissionName
@@ -387,7 +394,7 @@ def get_items():
             if friend_ids:
                 stmt = stmt.where(
                     Item.owner_id.in_(friend_ids),
-                    db.or_(Item.is_hidden.is_(False), Item.visibility.in_(["public", "friends_only", "shared"])),
+                    friend_item_filter(),
                 )
             else:
                 stmt = stmt.where(db.false())
@@ -404,7 +411,7 @@ def get_items():
                     Item.lent_to_user_id == user_id,
                     db.and_(
                         Item.owner_id != user_id,
-                        Item.is_hidden.is_(False),
+                        public_item_filter(),
                         Item.collection_status == "available",
                     ),
                 )
@@ -587,25 +594,17 @@ def _get_physical_item_detail(item_id: int) -> tuple[Response, int] | Response:
 
     is_friend = is_friend_of(user_id, item.owner_id) if user_id else False
 
-    if user_id:
-        user = db.session.get(User, user_id)
-        if user and any(role.name == "admin" for role in getattr(user, "roles", [])):
-            is_admin = True
-        if user:
-            has_read_owners = user.has_permission(PermissionName.READ_OWNERS)
+    user = db.session.get(User, user_id) if user_id else None
+    is_admin = bool(user and any(role.name == "admin" for role in getattr(user, "roles", [])))
 
-    is_authorized = (
-        is_owner or is_admin or is_borrowed or has_read_owners or (is_friend and item.visibility in ("friends_only", "shared", "public"))
-    )
-
-    if item.is_hidden and not is_authorized:
+    if not can_read_item(user or user_id, item):
         return jsonify({"success": False, "data": None, "error": "Item not found"}), 404
 
     manifestation = item.manifestation
     owner_count = (
         db.session.execute(
             select(func.count(Item.id)).where(  # pylint: disable=not-callable
-                Item.manifestation_id == item.manifestation_id, Item.is_hidden.is_(False)
+                Item.manifestation_id == item.manifestation_id, public_item_filter()
             )
         ).scalar()
         or 0
@@ -855,20 +854,17 @@ def _parse_update_payload(req) -> tuple[ItemUpdateSchema | None, Response | tupl
 
 def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | None) -> tuple[Response, int] | Response:
     item = db.session.get(Item, item_id)
-    is_owner = (str(item.owner_id) == str(user_id)) if item and user_id else False
-    is_borrower = item is not None and item.lent_to_user_id is not None and str(item.lent_to_user_id) == str(user_id)
-    is_admin = any(role.name == "admin" for role in getattr(user, "roles", [])) if user else False
-    has_update_permission = user.has_permission(PermissionName.UPDATE_ITEM) if user else False
-
-    if not item or not (is_owner or is_borrower or is_admin or has_update_permission):
+    allowed, is_borrower_only = can_mutate_item(user or user_id, item, allow_borrower_status_only=True)
+    if not allowed:
         return jsonify({"success": False, "data": None, "error": "Item not found"}), 404
 
+    assert item is not None
     payload, err = _parse_update_payload(request)
     if err:
         return err
     assert payload is not None
 
-    if not (is_owner or is_admin or has_update_permission):
+    if is_borrower_only:
         # Must be borrower. Borrowers can only update progress status.
         disallowed = [f for f in payload.model_fields_set if f != "status"]
         if disallowed:
@@ -1244,6 +1240,7 @@ def remove_item_from_collection(item_id: int, collection_id: int) -> Response | 
 
 
 @api_bp.route("/item/<isbn>", methods=["GET"])
+@optional_auth
 def get_items_by_isbn(isbn: str) -> Response | tuple[Response, int]:
     """List every physical item of the manifestation with this ISBN.
 
@@ -1252,7 +1249,9 @@ def get_items_by_isbn(isbn: str) -> Response | tuple[Response, int]:
     if not manifestation:
         return jsonify({"error": f"Manifestation not found for ISBN = {isbn}"}), 404
 
-    items = db.session.execute(select(Item).where(Item.manifestation_id == manifestation.id, Item.is_hidden.is_(False))).scalars().all()
+    user_id = getattr(g, "user_id", None)
+    vis_filter = db.or_(Item.owner_id == user_id, public_item_filter()) if user_id else public_item_filter()
+    items = db.session.execute(select(Item).where(Item.manifestation_id == manifestation.id, vis_filter)).scalars().all()
     if not items:
         return jsonify({"error": f"No items found for ISBN = {isbn}"}), 404
 
@@ -1381,16 +1380,25 @@ def add_item(isbn: str) -> Response | tuple[Response, int]:
         metadata.update(payload.meta)
 
     if metadata:
-        manifestation.update_meta(**metadata)
-        if manifestation.expression and manifestation.expression.work:
-            if "Title" in metadata:
-                manifestation.expression.work.title = metadata["Title"]
-            if "Authors" in metadata:
-                if not manifestation.expression.work.meta:
-                    manifestation.expression.work.meta = {}
-                work_meta = dict(manifestation.expression.work.meta)
-                work_meta["authors"] = metadata["Authors"]
-                manifestation.expression.work.meta = work_meta
+        current_user = db.session.get(User, user_id)
+        can_edit_catalog = bool(
+            current_user
+            and (
+                any(role.name == "admin" for role in getattr(current_user, "roles", []))
+                or current_user.has_permission(PermissionName.WRITE_METADATA)
+            )
+        )
+        if can_edit_catalog:
+            manifestation.update_meta(**metadata)
+            if manifestation.expression and manifestation.expression.work:
+                if "Title" in metadata:
+                    manifestation.expression.work.title = metadata["Title"]
+                if "Authors" in metadata:
+                    if not manifestation.expression.work.meta:
+                        manifestation.expression.work.meta = {}
+                    work_meta = dict(manifestation.expression.work.meta)
+                    work_meta["authors"] = metadata["Authors"]
+                    manifestation.expression.work.meta = work_meta
 
     if payload.collection_status == "lent":
         if not payload.lent_to_user_id and not (payload.lent_to_name or "").strip():
@@ -1987,13 +1995,9 @@ def get_item_logs(item_id: int) -> Response | tuple[Response, int]:
     if not user_id:
         return jsonify({"success": False, "data": None, "error": "Unauthorized"}), 401
 
-    is_owner = str(item.owner_id) == str(user_id)
     user = db.session.get(User, user_id)
-    is_admin = user and any(role.name == "admin" for role in getattr(user, "roles", []))
-    has_update_permission = user.has_permission(PermissionName.UPDATE_ITEM) if user else False
-
-    is_borrower = item.lent_to_user_id is not None and str(item.lent_to_user_id) == str(user_id)
-    if not (is_owner or is_borrower or is_admin or has_update_permission):
+    allowed, _ = can_mutate_item(user or user_id, item, allow_borrower_status_only=True)
+    if not allowed:
         return jsonify({"success": False, "data": None, "error": "Forbidden"}), 403
 
     from app.core.taxonomy import PROGRESS_STATUSES
@@ -2027,7 +2031,7 @@ def get_item_logs(item_id: int) -> Response | tuple[Response, int]:
             if str(entry.user_id) == str(user_id):
                 operator_name = "You"
             else:
-                operator_name = entry.user.display_name or entry.user.email or "Unknown User"
+                operator_name = entry.user.display_name or entry.user.public_username or "Unknown User"
 
         data.append(
             {
@@ -2052,6 +2056,9 @@ def toggle_item_visibility(item_id: int):
     shared wishlist or public profile).
     """
     user_id = getattr(g, "user_id", None)
+    hub_guard = reject_if_federation_head_item_write()
+    if hub_guard is not None:
+        return hub_guard
 
     data = request.get_json() or {}
     if "is_hidden" not in data:
@@ -2062,13 +2069,15 @@ def toggle_item_visibility(item_id: int):
         return jsonify({"error": "Field 'is_hidden' must be a boolean.", "code": 400}), 400
 
     item = db.session.get(Item, item_id)
-
-    if not item or str(item.owner_id) != str(user_id):
+    allowed, _ = can_mutate_item(user_id, item)
+    if not allowed or item is None:
         # Return 404 even if forbidden to prevent data leakage (BOLA protection)
         return jsonify({"success": False, "data": None, "error": "Item not found"}), 404
 
-    item.is_hidden = new_val
+    item.set_visibility("private" if new_val else "public")
     db.session.commit()
+    invalidate_facets_cache(item.owner_id)
+    enqueue_fts_reindex("item", item.id)
 
     return jsonify(
         {

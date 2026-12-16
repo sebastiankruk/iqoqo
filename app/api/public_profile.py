@@ -24,6 +24,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.decorators import optional_auth
 from app.api.public_rdf import public_bp
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.core.limiter import limiter
 from app.db.models import Item, Manifestation, User, Work, db
 
@@ -50,13 +51,15 @@ def get_public_profile(username: str):
     if user.visibility == "friends_only" and not (is_owner or is_friend):
         return jsonify({"error": "Public profile not found or user has disabled public sharing."}), 404
 
-    if is_owner or is_friend:
+    if is_owner:
+        count_stmt = select(func.count(Item.id)).where(Item.owner_id == user.id)  # pylint: disable=not-callable
+    elif is_friend:
         count_stmt = select(func.count(Item.id)).where(  # pylint: disable=not-callable
             Item.owner_id == user.id,
-            or_(Item.is_hidden.is_(False), Item.visibility.in_(["public", "friends_only", "shared"])),
+            friend_item_filter(),
         )
     else:
-        count_stmt = select(func.count(Item.id)).where(Item.owner_id == user.id, Item.is_hidden.is_(False))  # pylint: disable=not-callable
+        count_stmt = select(func.count(Item.id)).where(Item.owner_id == user.id, public_item_filter())  # pylint: disable=not-callable
 
     item_count = db.session.execute(count_stmt).scalar() or 0
 
@@ -93,50 +96,57 @@ def check_inventory(username: str):
     if not query_term:
         return jsonify({"error": "Query parameter is required"}), 400
 
-    # 1. Search for Item owned by user
-    # Join Item -> Manifestation -> Expression -> Work
+    viewer_id = getattr(g, "user_id", None)
+    is_owner = bool(viewer_id and str(viewer_id) == str(user.id))
+    from app.core.friend_service import get_friend_user_ids, is_friend_of
+
+    is_direct_friend = is_friend_of(viewer_id, user.id) if (viewer_id and not is_owner) else False
+    own_item_filters = [
+        Item.owner_id == user.id,
+        or_(
+            Work.title.ilike(f"%{query_term}%"),
+            Manifestation.isbn13 == query_term,
+            Manifestation.upc == query_term,
+            db.cast(Manifestation.meta, db.String).ilike(f"%{query_term}%"),
+        ),
+    ]
+    if not is_owner:
+        own_item_filters.append(friend_item_filter() if is_direct_friend else public_item_filter())
+
     item_stmt = (
-        select(Item)
-        .join(Manifestation)
-        .join(Manifestation.expression)
-        .join(Work)
-        .where(
-            Item.owner_id == user.id,
-            Item.is_hidden.is_(False),
-            or_(
-                Work.title.ilike(f"%{query_term}%"),
-                Manifestation.isbn13 == query_term,
-                Manifestation.upc == query_term,
-                db.cast(Manifestation.meta, db.String).ilike(f"%{query_term}%"),
-            ),
-        )
-        .order_by(Work.title.asc())
+        select(Item).join(Manifestation).join(Manifestation.expression).join(Work).where(*own_item_filters).order_by(Work.title.asc())
     )
     items = db.session.execute(item_stmt.options(selectinload(Item.manifestation)).limit(5)).scalars().all()
 
     friend_items = []
-    # If include_friends is requested, allow if anonymous or owner/friend (unauthenticated public requests default to public friends)
+    # If include_friends is requested, strictly apply direct (non-transitive) friendship:
+    # viewer only sees friends_only/shared items for users the *viewer* is directly friends with.
     if data.get("include_friends"):
-        from app.core.friend_service import get_friend_user_ids, is_friend_of
-
-        viewer_id = getattr(g, "user_id", None)
-        can_view_friends_only = bool(viewer_id and (str(viewer_id) == str(user.id) or is_friend_of(viewer_id, user.id)))
-        friend_vis_filter = (
-            Item.visibility.in_(["public", "friends_only", "shared"])
-            if can_view_friends_only
-            else and_(Item.is_hidden.is_(False), Item.visibility == "public")
-        )
-
         local_friend_ids = list(get_friend_user_ids(user.id))
         if local_friend_ids:
+            if not viewer_id:
+                friend_scope_cond = and_(Item.owner_id.in_(local_friend_ids), public_item_filter())
+            elif is_owner:
+                friend_scope_cond = and_(Item.owner_id.in_(local_friend_ids), friend_item_filter())
+            else:
+                viewer_friend_ids = {str(fid) for fid in get_friend_user_ids(viewer_id)}
+                viewer_friend_ids.add(str(viewer_id))
+                direct_ids = [fid for fid in local_friend_ids if str(fid) in viewer_friend_ids]
+                transitive_ids = [fid for fid in local_friend_ids if str(fid) not in viewer_friend_ids]
+                clauses = []
+                if direct_ids:
+                    clauses.append(and_(Item.owner_id.in_(direct_ids), friend_item_filter()))
+                if transitive_ids:
+                    clauses.append(and_(Item.owner_id.in_(transitive_ids), public_item_filter()))
+                friend_scope_cond = or_(*clauses) if clauses else db.false()
+
             local_friend_stmt = (
                 select(Item)
                 .join(Manifestation)
                 .join(Manifestation.expression)
                 .join(Work)
                 .where(
-                    Item.owner_id.in_(local_friend_ids),
-                    friend_vis_filter,
+                    friend_scope_cond,
                     or_(
                         Work.title.ilike(f"%{query_term}%"),
                         Manifestation.isbn13 == query_term,
@@ -149,7 +159,7 @@ def check_inventory(username: str):
             local_friend_items = db.session.execute(local_friend_stmt.options(selectinload(Item.manifestation))).scalars().all()
             for lfi in local_friend_items:
                 owner_obj = db.session.get(User, lfi.owner_id)
-                handle = (owner_obj.public_username or owner_obj.email) if owner_obj else "friend"
+                handle = (owner_obj.public_username or owner_obj.display_name or "friend") if owner_obj else "friend"
                 friend_items.append(
                     {
                         "type": "friend_item",

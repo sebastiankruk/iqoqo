@@ -112,6 +112,9 @@ services:
         reservations:
           cpus: "0.5"
           memory: "512m"
+    networks:
+      - default
+      - sparql_isolated
 
   sparql-runner:
     build:
@@ -125,8 +128,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ${ENV_FILE:-.env}
+    networks:
+      - sparql_isolated
     environment:
       - SPARQL_SERVICE_SECRET=${SPARQL_SERVICE_SECRET:-dev-sparql-service-secret}
       - SPARQL_SERVICE_PORT=5050
@@ -161,8 +164,6 @@ services:
         APP_VERSION: ${APP_VERSION:-prod}
         NEXT_PUBLIC_APP_VERSION: ${APP_VERSION:-prod}
         NEXT_PUBLIC_FRONTEND_URL: ${NEXT_PUBLIC_FRONTEND_URL:-${BASE_URL:-https://iqoqo.kruk.cc}}
-    env_file:
-      - ${ENV_FILE:-.env}
     environment:
       - FLASK_API_URL=${FLASK_API_URL:-http://web:5000/api}
       - NEXT_PUBLIC_APP_VERSION=${APP_VERSION:-prod}
@@ -301,3 +302,8 @@ services:
       - "host.docker.internal:host-gateway"
 volumes:
   postgres_data:
+
+networks:
+  default: {}
+  sparql_isolated:
+    internal: true

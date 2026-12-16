@@ -5,12 +5,17 @@
 # by the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
+import logging
 from unittest.mock import patch
 
-from app.utils.upc import fetch_upc_metadata, resolve_physical_media
+import pytest
+import requests
+
+from app.core.config_service import ConfigService
+from app.utils.upc import fetch_upc_metadata, fetch_upcdatabase_org, resolve_physical_media
 
 
-@patch("app.utils.upc.requests.get")
+@patch("app.utils.upc.safe_get")
 def test_fetch_upc_metadata_success(mock_get):
     mock_get.return_value.status_code = 200
     mock_get.return_value.json.return_value = {
@@ -27,7 +32,7 @@ def test_fetch_upc_metadata_success(mock_get):
     assert result["source"] == "upcitemdb"
 
 
-@patch("app.utils.upc.requests.get")
+@patch("app.utils.upc.safe_get")
 def test_fetch_upc_metadata_not_found(mock_get):
     mock_get.return_value.status_code = 200
     mock_get.return_value.json.return_value = {"items": []}
@@ -52,3 +57,22 @@ def test_waterfall_resolution_full_pipeline(mock_upcdb, mock_upcitem, mock_alleg
     assert result is not None
     assert result["title"] == "Matrix DVD 1999"  # Keeps original manifestation title
     assert result["cover_url"] == "http://allegro.pl/matrix.jpg"  # Enriched cover
+
+
+def test_fetch_upcdatabase_org_encodes_barcode_and_redacts_apikey_in_logs(monkeypatch, caplog):
+    """upcdatabase.org lookup percent-encodes path segments and redacts API keys on error logs."""
+    secret_key = "upc-super-secret-apikey-999"
+    monkeypatch.setattr(ConfigService, "get", staticmethod(lambda key: secret_key if key == "UPC_DATABASE_ORG_KEY" else None))
+
+    def fake_safe_get(url, **kwargs):
+        assert "/foo%2Fbar%3Fx%3D1" in url
+        assert secret_key not in url
+        assert kwargs.get("params") == {"apikey": secret_key}
+        raise requests.exceptions.ConnectionError(f"failed hitting {url}?apikey={secret_key}")
+
+    monkeypatch.setattr("app.utils.upc.safe_get", fake_safe_get)
+    with caplog.at_level(logging.WARNING):
+        result = fetch_upcdatabase_org("foo/bar?x=1")
+
+    assert result is None
+    assert secret_key not in caplog.text

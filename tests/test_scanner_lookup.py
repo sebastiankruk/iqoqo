@@ -111,7 +111,7 @@ def test_fetch_allegro_candidates_returns_multiple():
 
     with (
         patch("app.utils.allegro.get_allegro_token", return_value="mock_token"),
-        patch("app.utils.allegro.requests.get") as mock_get,
+        patch("app.utils.allegro.safe_get") as mock_get,
     ):
         mock_resp = MagicMock()
         mock_resp.status_code = 200

@@ -459,7 +459,9 @@ def get_manifestation_detail(manifestation_id: int) -> tuple[Response, int]:
 
     owner_count = (
         db.session.execute(
-            select(func.count(Item.id)).filter(Item.manifestation_id == m.id, Item.is_hidden.is_(False))  # pylint: disable=not-callable
+            select(func.count(Item.id)).filter(  # pylint: disable=not-callable
+                Item.manifestation_id == m.id, Item.is_hidden.is_(False), Item.visibility == "public"
+            )
         ).scalar()
         or 0
     )

@@ -23,6 +23,7 @@ from typing import Any
 import requests
 
 from app.core.config_service import ConfigService
+from app.utils.http_client import SSRFError, safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,7 @@ def fetch_video_metadata(query: str) -> dict[str, Any] | None:
         params["api_key"] = api_key
 
     try:
-        response = requests.get(url, params=params, headers=headers, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+        response = safe_get(url, params=params, headers=headers, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
         response.raise_for_status()
         data = response.json()
 
@@ -104,6 +105,6 @@ def fetch_video_metadata(query: str) -> dict[str, Any] | None:
             "Source": "TMDB",
             "raw_payload": best_match,
         }
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.warning(f"TMDB fetch failed for {query}: {e}")
         return None

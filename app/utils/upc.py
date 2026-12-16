@@ -9,11 +9,14 @@
 
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import requests
 
 from app.core.config_service import ConfigService
+from app.core.log_redaction import redact_text
 from app.utils.allegro import fetch_allegro_metadata
+from app.utils.http_client import SSRFError, safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +30,9 @@ def fetch_upcdatabase_org(barcode: str) -> dict[str, Any] | None:
         return None
 
     try:
-        url = f"https://api.upcdatabase.org/product/{barcode}?apikey={api_key}"
-        response = requests.get(url, timeout=_TIMEOUT)
+        safe_barcode = quote(str(barcode).strip(), safe="")
+        url = f"https://api.upcdatabase.org/product/{safe_barcode}"
+        response = safe_get(url, params={"apikey": api_key}, timeout=_TIMEOUT)
 
         if response.status_code == 200:
             data = response.json()
@@ -40,10 +44,12 @@ def fetch_upcdatabase_org(barcode: str) -> dict[str, Any] | None:
                     "manufacturer": data.get("brand"),
                     "source": "upcdatabase.org",
                 }
+    except SSRFError as e:
+        logger.warning("upcdatabase.org lookup blocked for barcode %s: %s", barcode, redact_text(str(e)))
     except requests.exceptions.Timeout:
         logger.warning("upcdatabase.org lookup timed out for barcode %s", barcode)
     except requests.exceptions.RequestException as e:
-        logger.warning("upcdatabase.org lookup network error for barcode %s: %s", barcode, e)
+        logger.warning("upcdatabase.org lookup network error for barcode %s: %s", barcode, redact_text(str(e)))
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RuntimeError):
         logger.exception("upcdatabase.org lookup unexpected error for barcode %s", barcode)
     return None
@@ -53,13 +59,19 @@ def fetch_upc_metadata(barcode: str) -> dict[str, Any] | None:
     """Tier 1b: Fetch product metadata using UPCitemdb (High Quality, Strict Rate Limits)."""
     api_key = ConfigService.get("UPC_ITEM_DB_KEY")
     try:
+        safe_barcode = str(barcode).strip()
         if api_key:
-            url = f"https://api.upcitemdb.com/prod/v1/lookup?upc={barcode}"
-            response = requests.get(url, headers={"user_key": api_key, "Accept": "application/json"}, timeout=_TIMEOUT)
+            url = "https://api.upcitemdb.com/prod/v1/lookup"
+            response = safe_get(
+                url,
+                params={"upc": safe_barcode},
+                headers={"user_key": api_key, "Accept": "application/json"},
+                timeout=_TIMEOUT,
+            )
         else:
             # Fallback to trial endpoint (no key required, limited rate)
-            url = f"https://api.upcitemdb.com/prod/trial/lookup?upc={barcode}"
-            response = requests.get(url, timeout=_TIMEOUT)
+            url = "https://api.upcitemdb.com/prod/trial/lookup"
+            response = safe_get(url, params={"upc": safe_barcode}, timeout=_TIMEOUT)
 
         if response.status_code == 200:
             data = response.json()
@@ -74,10 +86,12 @@ def fetch_upc_metadata(barcode: str) -> dict[str, Any] | None:
                     "publisher": item.get("brand"),
                     "source": "upcitemdb",
                 }
+    except SSRFError as e:
+        logger.warning("UPCitemdb lookup blocked for barcode %s: %s", barcode, redact_text(str(e)))
     except requests.exceptions.Timeout:
         logger.warning("UPCitemdb lookup timed out for barcode %s", barcode)
     except requests.exceptions.RequestException as e:
-        logger.warning("UPCitemdb lookup network error for barcode %s: %s", barcode, e)
+        logger.warning("UPCitemdb lookup network error for barcode %s: %s", barcode, redact_text(str(e)))
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RuntimeError):
         logger.exception("UPCitemdb lookup unexpected error for barcode %s", barcode)
     return None

@@ -48,6 +48,7 @@ from app.api.schemas import (
 from app.core import duplicate_service, frbr_service, work_linking_service
 from app.core.celery_app import celery
 from app.core.config_service import is_federation_head_mode
+from app.core.item_access import public_item_filter
 from app.core.limiter import limiter
 from app.core.permissions import PROTECTED_ROLE_NAMES, PermissionName
 from app.core.search_service import build_ilike_search_clause
@@ -585,8 +586,8 @@ def get_frbr_tree(manif_id):
     """Fetches the full FRBR lineage upward from a Manifestation."""
     user = _get_current_user()
 
-    if not _has_permission(user, PermissionName.READ_METADATA):
-        return jsonify({"success": False, "error": f"Permission denied: {PermissionName.READ_METADATA} required"}), 403
+    if not _has_permission(user, PermissionName.WRITE_METADATA):
+        return jsonify({"success": False, "error": f"Permission denied: {PermissionName.WRITE_METADATA} required"}), 403
 
     manif = db.session.get(Manifestation, manif_id)
     if manif is None:
@@ -595,12 +596,16 @@ def get_frbr_tree(manif_id):
     expr = db.session.get(Expression, manif.expression_id) if manif.expression_id else None
     work = db.session.get(Work, expr.work_id) if expr and expr.work_id else None
 
-    items = db.session.execute(db.select(Item).filter_by(manifestation_id=manif.id).order_by(Item.id)).scalars().all()
+    is_admin = bool(user and any(role.name == "admin" for role in getattr(user, "roles", [])))
+    items_stmt = db.select(Item).filter_by(manifestation_id=manif.id)
+    if not is_admin and user is not None:
+        items_stmt = items_stmt.filter(or_(Item.owner_id == user.id, public_item_filter()))
+    items = db.session.execute(items_stmt.order_by(Item.id)).scalars().all()
 
     items_data = []
     for i in items:
         owner = db.session.get(AuthUser, i.owner_id) if i.owner_id else None
-        owner_name = owner.display_name if owner and owner.display_name else (owner.email if owner else None)
+        owner_name = (owner.display_name or getattr(owner, "public_username", None) or "Collector") if owner else None
         items_data.append(
             {
                 "id": i.id,
@@ -895,12 +900,12 @@ def delete_frbr_entity(entity_type: str, entity_id: int) -> tuple[Response, int]
 
 @admin_bp.route("/frbr/search", methods=["GET"])
 @require_auth
-@require_permission(PermissionName.READ_METADATA)
+@require_permission(PermissionName.WRITE_METADATA)
 def search_frbr_entities():
     """Search for FRBR entities (Works, Expressions, Manifestations) by title or identifier."""
     query = request.args.get("q", "").strip()
     entity_type = request.args.get("type", "manifestation")  # work, expression, manifestation
-    limit = request.args.get("limit", 20, type=int)
+    limit = max(1, min(request.args.get("limit", 20, type=int) or 20, 100))
 
     if not query:
         return jsonify({"success": True, "data": [], "meta": {"total": 0}})
@@ -1780,7 +1785,7 @@ def trigger_lod_cleanup():
 #: as permissive as the other custodian metadata surfaces (``frbr/search`` and the
 #: SPARQL endpoints use ``read:metadata``), while every state change -- and only
 #: a human decision may change state -- demands ``write:metadata``.
-_DUPLICATE_READ_PERMISSION = PermissionName.READ_METADATA
+_DUPLICATE_READ_PERMISSION = PermissionName.WRITE_METADATA
 _DUPLICATE_WRITE_PERMISSION = PermissionName.WRITE_METADATA
 
 

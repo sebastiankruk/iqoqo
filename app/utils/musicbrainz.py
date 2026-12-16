@@ -21,6 +21,7 @@ import logging
 import requests
 
 from app.config import Config
+from app.utils.http_client import SSRFError, safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +62,12 @@ def fetch_audio_metadata(barcode: str) -> dict | None:
     Returns:
         dict | None: Dictionary containing title, author, cover_url, etc. or None if not found.
     """
-    url = f"https://musicbrainz.org/ws/2/release/?query=barcode:{barcode}&fmt=json"
+    url = "https://musicbrainz.org/ws/2/release/"
+    params = {"query": f"barcode:{str(barcode).strip()}", "fmt": "json"}
     headers = {"User-Agent": f"iqoqo/{Config.VERSION} ( dev@kruk.me )"}
 
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = safe_get(url, headers=headers, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -98,6 +100,6 @@ def fetch_audio_metadata(barcode: str) -> dict | None:
             "language": "en",  # Defaulting, as MusicBrainz language tags are complex
             "raw_payload": release,
         }
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.error(f"Failed to fetch audio metadata for {barcode}: {e}")
         return None

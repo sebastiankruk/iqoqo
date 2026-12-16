@@ -279,8 +279,8 @@ class TestSitemap:
         assert resp.status_code == 200
         assert b"sitemapuser" in resp.data
 
-    def test_sitemap_includes_shared_collections(self, app, client):
-        """Sitemap lists URLs for shared collections."""
+    def test_sitemap_excludes_shared_collections(self, app, client):
+        """Sitemap must not expose SharedCollection capability share tokens."""
         from app.db.models import SharedCollection, User, db
 
         with app.app_context():
@@ -293,7 +293,7 @@ class TestSitemap:
 
         resp = client.get("/api/public/sitemap.xml")
         assert resp.status_code == 200
-        assert b"test-share-token-xyz" in resp.data
+        assert b"test-share-token-xyz" not in resp.data
 
 
 class TestETLScript:

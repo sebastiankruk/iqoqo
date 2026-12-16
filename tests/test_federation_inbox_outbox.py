@@ -757,3 +757,67 @@ class TestCeleryTaskAndQueueRouting:
         with patch("app.core.tasks._task_wrapper.apply_async", side_effect=RuntimeError("Retry limit exceeded while trying to reconnect")):
             tid = submit_task(process_inbound_activity, "act-id", {"type": "Follow"})
             assert tid is None
+
+
+def test_inbox_rejects_missing_payload_actor(client, app):
+    """Inbound inbox rejects signed payloads that omit payload['actor'] with 403."""
+    with app.app_context():
+        app.config["FEDERATION_ENABLED"] = True
+
+    with patch("app.api.federation.verify_request", return_value="https://remote.example.org/u/alice"):
+        resp = client.post(
+            "/api/federation/inbox",
+            json={"id": "https://remote.example.org/act/missing-actor", "type": "Create"},
+            headers={"Signature": "keyId=...,signature=..."},
+        )
+    assert resp.status_code == 403
+
+
+def test_inbox_deduplicates_replayed_activity_id(client, app, fed_user):
+    """Replaying the same activity id from the same actor deduplicates without re-enqueuing Celery."""
+    with app.app_context():
+        app.config["FEDERATION_ENABLED"] = True
+        app.config["CACHE_TYPE"] = "SimpleCache"
+
+    actor = "https://peer.example.org/u/carol"
+    payload = {
+        "id": f"https://peer.example.org/activities/{uuid.uuid4()}",
+        "type": "Create",
+        "actor": actor,
+        "object": {"type": "Note", "content": "Hello"},
+    }
+    with (
+        patch("app.api.federation.verify_request", return_value=actor),
+        patch("app.core.tasks.submit_task", return_value="task-1") as mock_submit,
+    ):
+        resp1 = client.post("/api/federation/inbox", json=payload, headers={"Signature": "s"})
+        resp2 = client.post("/api/federation/inbox", json=payload, headers={"Signature": "s"})
+
+    assert resp1.status_code == 202
+    assert resp1.get_json()["status"] == "accepted"
+    assert resp2.status_code == 202
+    assert resp2.get_json()["status"] == "duplicate"
+    mock_submit.assert_called_once()
+
+
+def test_inbox_returns_503_when_celery_unavailable(client, app):
+    """When background broker is unavailable (submit_task -> None), inbox returns 503 with no sync execution."""
+    with app.app_context():
+        app.config["FEDERATION_ENABLED"] = True
+
+    actor = "https://peer.example.org/u/dave"
+    payload = {
+        "id": f"https://peer.example.org/activities/{uuid.uuid4()}",
+        "type": "Follow",
+        "actor": actor,
+        "object": "https://iqoqo.local/users/alice",
+    }
+    with (
+        patch("app.api.federation.verify_request", return_value=actor),
+        patch("app.core.tasks.submit_task", return_value=None),
+        patch("app.core.federation_tasks.process_inbound_activity") as mock_inline,
+    ):
+        resp = client.post("/api/federation/inbox", json=payload, headers={"Signature": "s"})
+
+    assert resp.status_code == 503
+    mock_inline.assert_not_called()

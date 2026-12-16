@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import threading
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
     from app.core.permissions import PermissionName
 
 from . import db
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Schema selector
@@ -475,12 +478,19 @@ class User(db.Model):  # type: ignore[name-defined]
         """Decrypt and return base32 TOTP secret if set."""
         if not self.totp_secret:
             return None
+        from cryptography.fernet import InvalidToken
+
         from app.db.settings import _get_fernet_cipher
 
         cipher = _get_fernet_cipher()
         try:
             return cipher.decrypt(self.totp_secret.encode("utf-8")).decode("utf-8")
-        except Exception:
+        except (InvalidToken, ValueError, TypeError) as exc:
+            logger.warning(
+                "Failed to decrypt TOTP secret for user %s (%s)",
+                self.id,
+                type(exc).__name__,
+            )
             return None
 
     def set_totp_secret(self, secret: str | None) -> None:

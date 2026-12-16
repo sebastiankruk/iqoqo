@@ -32,7 +32,7 @@ from app.api.schemas import FeedbackUpdateSchema
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
 from app.db.models import FeedbackComment, FeedbackItem, User, db
-from app.utils.covers import GALLERY_DIR
+from app.utils.covers import FEEDBACK_DIR, GALLERY_DIR
 from app.utils.images import save_upload_image, validate_upload_file
 
 logger = logging.getLogger(__name__)
@@ -88,8 +88,8 @@ def submit_feedback() -> tuple[Response, int] | Response:
         for upload in uploads:
             validate_upload_file(upload, max_size_bytes=10 * 1024 * 1024)
             filename = f"feedback-{uuid.uuid4().hex}.jpg"
-            # save_upload_image returns /static/gallery/...
-            _ = save_upload_image(upload, subfolder="gallery", filename=filename)
+            # Store screenshots outside public gallery directory
+            _ = save_upload_image(upload, subfolder="feedback", filename=filename)
             attachments.append(filename)
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
@@ -143,9 +143,10 @@ def get_feedback_screenshot(filename: str) -> tuple[Response, int] | Response:
     if access_err:
         return access_err
 
-    local_path = os.path.join(GALLERY_DIR, safe_name)
-    if os.path.exists(local_path):
-        return send_from_directory(GALLERY_DIR, safe_name)
+    for base_dir in (FEEDBACK_DIR, GALLERY_DIR):
+        local_path = os.path.join(base_dir, safe_name)
+        if os.path.exists(local_path):
+            return send_from_directory(base_dir, safe_name)
 
     return jsonify({"success": False, "error": "Screenshot not found"}), 404
 

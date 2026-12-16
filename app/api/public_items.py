@@ -20,6 +20,7 @@ Handles public collection feeds, item grids, shared collection tokens, and sitem
 
 import datetime
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 import sqlalchemy as sa
 from flask import Response, current_app, g, has_request_context, jsonify, request, stream_with_context
@@ -30,6 +31,7 @@ from app.api.decorators import optional_auth
 from app.api.public_rdf import MAX_SHARED_COLLECTION_LIMIT, _parse_safe_rdf_limit, public_bp
 from app.core.frbr_service import serialize_collection_to_rdf, stream_collection_to_rdf
 from app.core.iri import get_lod_base_url
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.core.limiter import limiter
 from app.core.search_service import (
     SearchService,
@@ -66,9 +68,9 @@ def generate_rss_xml(
         '<?xml version="1.0" encoding="UTF-8" ?>',
         '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
         "<channel>",
-        f"  <title>{title}</title>",
-        f"  <link>{link}</link>",
-        f"  <description>{description}</description>",
+        f"  <title>{xml_escape(str(title))}</title>",
+        f"  <link>{xml_escape(str(link))}</link>",
+        f"  <description>{xml_escape(str(description))}</description>",
         f'  <lastBuildDate>{datetime.datetime.now(datetime.UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")}</lastBuildDate>',
     ]
 
@@ -94,11 +96,11 @@ def generate_rss_xml(
             creator = ", ".join(authors) if authors else "Unknown Creator"
             pub_date_val = item.added_at or datetime.datetime.now(datetime.UTC)
 
-        item_title = title_val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        item_desc = creator.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        item_title = xml_escape(str(title_val))
+        item_desc = xml_escape(str(creator))
 
         if isinstance(pub_date_val, str):
-            pub_date = pub_date_val
+            pub_date = xml_escape(pub_date_val)
         else:
             pub_date = pub_date_val.strftime("%a, %d %b %Y %H:%M:%S GMT")
 
@@ -114,8 +116,8 @@ def generate_rss_xml(
         xml_lines.append("  <item>")
         xml_lines.append(f"    <title>{item_title}</title>")
         xml_lines.append(f"    <description>{item_desc}</description>")
-        xml_lines.append(f"    <link>{entry_link}</link>")
-        xml_lines.append(f'    <guid isPermaLink="false">{entry_guid}</guid>')
+        xml_lines.append(f"    <link>{xml_escape(entry_link)}</link>")
+        xml_lines.append(f'    <guid isPermaLink="false">{xml_escape(entry_guid)}</guid>')
         xml_lines.append(f"    <pubDate>{pub_date}</pubDate>")
         xml_lines.append("  </item>")
 
@@ -136,7 +138,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
                 .join(Manifestation, Item.manifestation_id == Manifestation.id)
                 .join(Expression, Manifestation.expression_id == Expression.id)
                 .join(Work, Expression.work_id == Work.id)
-                .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+                .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
                 .distinct(Work.id)
                 .order_by(Work.id, Item.updated_at.desc())
                 .subquery()
@@ -151,7 +153,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
                 .join(Manifestation, Item.manifestation_id == Manifestation.id)
                 .join(Expression, Manifestation.expression_id == Expression.id)
                 .join(Work, Expression.work_id == Work.id)
-                .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+                .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
                 .subquery()
             )
             top_ids_stmt = select(subq.c.id).where(subq.c.rn == 1).order_by(subq.c.updated_at.desc()).limit(limit)
@@ -174,7 +176,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
                 .join(User, Item.owner_id == User.id)
                 .join(Manifestation, Item.manifestation_id == Manifestation.id)
                 .join(Expression, Manifestation.expression_id == Expression.id)
-                .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+                .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
                 .distinct(Expression.id)
                 .order_by(Expression.id, Item.updated_at.desc())
                 .subquery()
@@ -188,7 +190,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
                 .join(User, Item.owner_id == User.id)
                 .join(Manifestation, Item.manifestation_id == Manifestation.id)
                 .join(Expression, Manifestation.expression_id == Expression.id)
-                .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+                .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
                 .subquery()
             )
             top_ids_stmt = select(subq.c.id).where(subq.c.rn == 1).order_by(subq.c.updated_at.desc()).limit(limit)
@@ -209,7 +211,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
             select(Item.id, Item.updated_at)
             .join(User, Item.owner_id == User.id)
             .join(Manifestation, Item.manifestation_id == Manifestation.id)
-            .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+            .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
             .distinct(Manifestation.id)
             .order_by(Manifestation.id, Item.updated_at.desc())
             .subquery()
@@ -222,7 +224,7 @@ def fetch_global_fresh_arrivals(limit: int = 50, level: str = "manifestations") 
             select(Item.id, Item.updated_at, rn)
             .join(User, Item.owner_id == User.id)
             .join(Manifestation, Item.manifestation_id == Manifestation.id)
-            .where(Item.is_hidden.is_(False), User.visibility == "public", Item.status != "wish_list")
+            .where(public_item_filter(), User.visibility == "public", Item.status != "wish_list")
             .subquery()
         )
         top_ids_stmt = select(subq.c.id).where(subq.c.rn == 1).order_by(subq.c.updated_at.desc()).limit(limit)
@@ -257,7 +259,7 @@ def fetch_user_public_collection(username: str, limit: int = 50, stream: bool = 
     stmt = (
         select(Item)
         .options(joinedload(Item.manifestation).joinedload(Manifestation.expression).joinedload(Expression.work))
-        .where(Item.owner_id == user.id, Item.is_hidden.is_(False))
+        .where(Item.owner_id == user.id, public_item_filter())
         .order_by(Item.updated_at.desc())
         .limit(limit)
     )
@@ -739,10 +741,12 @@ def get_public_items(username: str):
     page = request.args.get("page", 1, type=int)
     per_page = min(request.args.get("per_page", 24, type=int), 100)
 
-    if is_owner or is_friend:
-        visibility_cond = or_(Item.is_hidden.is_(False), Item.visibility.in_(["public", "friends_only", "shared"]))
+    if is_owner:
+        visibility_cond = sa.true()
+    elif is_friend:
+        visibility_cond = friend_item_filter()
     else:
-        visibility_cond = Item.is_hidden.is_(False)
+        visibility_cond = public_item_filter()
 
     stmt = (
         select(Item)
@@ -1203,19 +1207,9 @@ def get_shared_collection(token: str):
 
 
 def generate_sitemap_xml(base_url: str) -> str:
-    """Generate an XML sitemap listing public user profiles, shared collections, and catalog manifestations."""
+    """Generate an XML sitemap listing public user profiles and catalog manifestations/works."""
     # Public users
     users = db.session.execute(select(User.public_username).where(User.visibility == "public")).scalars().all()
-
-    # Active shared collections (not expired)
-    now = datetime.datetime.now(datetime.UTC)
-    shares = (
-        db.session.execute(
-            select(SharedCollection.share_token).where(or_(SharedCollection.expires_at.is_(None), SharedCollection.expires_at > now))
-        )
-        .scalars()
-        .all()
-    )
 
     # Public catalog manifestations (bounded up to 50,000 URLs)
     manifestations = db.session.execute(select(Manifestation.id).limit(50000)).scalars().all()
@@ -1224,27 +1218,19 @@ def generate_sitemap_xml(base_url: str) -> str:
     for username in users:
         if not username:
             continue
-        loc_profile = f"{base_url}/u/{username}"
-        loc_api = f"{base_url}/api/public/u/{username}/items"
+        loc_profile = xml_escape(f"{base_url}/u/{username}")
+        loc_api = xml_escape(f"{base_url}/api/public/u/{username}/items")
         urls.append(f"  <url><loc>{loc_profile}</loc><changefreq>weekly</changefreq></url>")
         urls.append(f"  <url><loc>{loc_api}</loc><changefreq>weekly</changefreq></url>")
 
-    for token in shares:
-        if not token:
-            continue
-        loc_share = f"{base_url}/share/{token}"
-        loc_api_share = f"{base_url}/api/public/share/{token}"
-        urls.append(f"  <url><loc>{loc_share}</loc><changefreq>monthly</changefreq></url>")
-        urls.append(f"  <url><loc>{loc_api_share}</loc><changefreq>monthly</changefreq></url>")
-
     for mid in manifestations:
-        loc_m = f"{base_url}/manifestation/{mid}"
+        loc_m = xml_escape(f"{base_url}/manifestation/{mid}")
         urls.append(f"  <url><loc>{loc_m}</loc><changefreq>monthly</changefreq></url>")
 
     # Public catalog works (bounded up to 50,000 URLs)
     works = db.session.execute(select(Work.id).limit(50000)).scalars().all()
     for wid in works:
-        loc_w = f"{base_url}/work/{wid}"
+        loc_w = xml_escape(f"{base_url}/work/{wid}")
         urls.append(f"  <url><loc>{loc_w}</loc><changefreq>monthly</changefreq></url>")
 
     return (

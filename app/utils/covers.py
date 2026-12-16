@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 COVERS_DIR = os.path.join(Config.BASE_DIR, "app", "static", "covers")
 RAW_DIR = os.path.join(Config.BASE_DIR, "app", "static", "uploads", "raw_covers")
 GALLERY_DIR = os.path.join(Config.BASE_DIR, "app", "static", "gallery")
+FEEDBACK_DIR = os.path.join(Config.BASE_DIR, "app", "static", "feedback_screenshots")
 
 # Convert to an absolute path resilient to worker context (Celery/Cron) execution
 _DEFAULT_WATERMARK = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "resources", "images", "iqoqo-logo.png"))

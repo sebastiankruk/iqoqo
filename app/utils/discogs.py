@@ -19,10 +19,12 @@
 import logging
 import os
 from typing import Any
+from urllib.parse import quote
 
 import requests
 
 from app.core.config_service import ConfigService
+from app.utils.http_client import SSRFError, safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +168,7 @@ def fetch_discogs_metadata(barcode: str) -> dict | None:
     headers = {"User-Agent": f"iqoqo/{Config.VERSION} ( info@iqoqo.cc )", "Authorization": auth_header}
 
     try:
-        response = requests.get(url, headers=headers, params=params, timeout=10)
+        response = safe_get(url, headers=headers, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
 
@@ -176,7 +178,7 @@ def fetch_discogs_metadata(barcode: str) -> dict | None:
         release = data["results"][0]
         return _normalize_release_data(release)
 
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.error(f"Failed to fetch Discogs metadata for {barcode}: {e}")
         return None
 
@@ -205,12 +207,12 @@ def fetch_discogs_candidates(query: str, max_results: int = 5) -> list[dict]:
     headers = {"User-Agent": f"iqoqo/{Config.VERSION} ( info@iqoqo.cc )", "Authorization": auth_header}
 
     try:
-        response = requests.get(url, headers=headers, params=params, timeout=10)
+        response = safe_get(url, headers=headers, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
         results = data.get("results") or []
         return [_normalize_release_data(r) for r in results[:max_results]]
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.error(f"Failed to fetch Discogs candidates for '{query}': {e}")
         return []
 
@@ -230,11 +232,12 @@ def fetch_discogs_by_id(discogs_id: str) -> dict | None:
 
     from app.config import Config
 
-    url = f"https://api.discogs.com/releases/{discogs_id}"
+    safe_id = quote(str(discogs_id).strip(), safe="")
+    url = f"https://api.discogs.com/releases/{safe_id}"
     headers = {"User-Agent": f"iqoqo/{Config.VERSION} ( info@iqoqo.cc )", "Authorization": auth_header}
 
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = safe_get(url, headers=headers, timeout=10)
         response.raise_for_status()
         release = response.json()
 
@@ -253,6 +256,6 @@ def fetch_discogs_by_id(discogs_id: str) -> dict | None:
 
         return normalized
 
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.error(f"Failed to fetch Discogs metadata for ID {discogs_id}: {e}")
         return None

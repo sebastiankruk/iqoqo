@@ -197,7 +197,7 @@ def test_generate_cover_cloud_success(tmp_path, app):
             mock_client = mock_client_cls.return_value
             mock_client.images.generate.return_value.data = [MagicMock(url="http://fake.url/img.jpg")]
 
-            with patch("requests.get") as mock_req:
+            with patch("app.utils.llm_covers.safe_get") as mock_req:
                 mock_req.return_value.status_code = 200
                 mock_req.return_value.content = b"image_bytes"
 
@@ -551,10 +551,13 @@ def test_generate_cover_gemini_handles_api_permission_error():
     process_cover_pipeline and then the Celery _task_wrapper, marking the task as
     FAILURE and leaving cover_status stuck at 'processing' forever.
     """
-    from app.utils.llm_covers import generate_cover_gemini
+    from google.genai.errors import APIError
 
-    class FakeClientError(Exception):
+    class FakeClientError(APIError):
         """Stand-in for google.genai.errors.ClientError."""
+
+        def __init__(self, message: str) -> None:
+            Exception.__init__(self, message)
 
     with patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key"}):
         with patch("app.utils.llm_covers.record_telemetry"):
@@ -577,20 +580,33 @@ def test_generate_cover_gemini_handles_api_permission_error():
                 mock_time.time.return_value = 0.0
                 # Patch the import so genai.Client raises on instantiation
                 with patch.dict("sys.modules", {}):
-                    # Simulate google.genai raising ClientError
-                    import importlib
                     import sys
+                    import types
 
                     orig_google = sys.modules.get("google")
                     orig_genai = sys.modules.get("google.genai")
+                    orig_genai_types = sys.modules.get("google.genai.types")
+                    orig_genai_errors = sys.modules.get("google.genai.errors")
+                    orig_google_genai_attr = getattr(orig_google, "genai", None) if orig_google is not None else None
                     try:
-                        # Replace google.genai with a module whose Client raises
-                        import types
-
+                        # Replace google.genai with a module whose Client raises FakeClientError
                         fake_genai = types.ModuleType("google.genai")
-                        fake_genai.Client = lambda api_key: (_ for _ in ()).throw(FakeClientError("403"))  # type: ignore[attr-defined]
+                        fake_types = types.ModuleType("google.genai.types")
+                        fake_errors = types.ModuleType("google.genai.errors")
+                        fake_errors.APIError = APIError  # type: ignore[attr-defined]
+
+                        def _raise_client_error(*_args, **_kwargs):
+                            raise FakeClientError("403")
+
+                        fake_genai.Client = _raise_client_error  # type: ignore[attr-defined]
+                        fake_genai.types = fake_types  # type: ignore[attr-defined]
+                        fake_genai.errors = fake_errors  # type: ignore[attr-defined]
                         sys.modules["google.genai"] = fake_genai
-                        # Re-import the function in isolation via its current state
+                        sys.modules["google.genai.types"] = fake_types
+                        sys.modules["google.genai.errors"] = fake_errors
+                        if orig_google is not None:
+                            orig_google.genai = fake_genai  # type: ignore[attr-defined]
+
                         from app.utils.llm_covers import generate_cover_gemini as real_fn  # pylint: disable=reimported
 
                         result = real_fn("id", "Title", "Author", "user1")
@@ -599,8 +615,20 @@ def test_generate_cover_gemini_handles_api_permission_error():
                     finally:
                         if orig_google is not None:
                             sys.modules["google"] = orig_google
+                            if orig_google_genai_attr is not None:
+                                orig_google.genai = orig_google_genai_attr  # type: ignore[attr-defined]
                         if orig_genai is not None:
                             sys.modules["google.genai"] = orig_genai
+                        else:
+                            sys.modules.pop("google.genai", None)
+                        if orig_genai_types is not None:
+                            sys.modules["google.genai.types"] = orig_genai_types
+                        else:
+                            sys.modules.pop("google.genai.types", None)
+                        if orig_genai_errors is not None:
+                            sys.modules["google.genai.errors"] = orig_genai_errors
+                        else:
+                            sys.modules.pop("google.genai.errors", None)
 
 
 @patch("app.utils.covers.fetch_upc_cover")
