@@ -212,8 +212,8 @@ def test_friends_crud_and_notifications_flow(client, app, collector_a, headers_a
         notif = Notification.query.filter_by(user_id=collector_b, type="friend_request").first()
         assert notif is not None
         assert notif.payload_json["username"] in ("alice", "alice@iqoqo.local")
-        assert notif.target_iri == "/profile?tab=incoming#friends"
-        assert notif.payload_json["target_iri"] == "/profile?tab=incoming#friends"
+        assert notif.target_iri == "/friends?tab=requests"
+        assert notif.payload_json["target_iri"] == "/friends?tab=requests"
 
         fs = db.session.get(UserFriendship, friendship_id)
         assert fs.status == "pending"
@@ -230,8 +230,8 @@ def test_friends_crud_and_notifications_flow(client, app, collector_a, headers_a
     with app.app_context():
         accept_notif = Notification.query.filter_by(user_id=collector_a, type="friend_accepted").first()
         assert accept_notif is not None
-        assert accept_notif.target_iri == "/profile?tab=accepted#friends"
-        assert accept_notif.payload_json["target_iri"] == "/profile?tab=accepted#friends"
+        assert accept_notif.target_iri == "/friends?tab=friends"
+        assert accept_notif.payload_json["target_iri"] == "/friends?tab=friends"
 
         assert is_friend_of(collector_a, collector_b) is True
         assert is_friend_of(collector_b, collector_a) is True

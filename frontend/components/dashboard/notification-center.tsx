@@ -67,10 +67,15 @@ export function NotificationCenter({ enabled = true }: NotificationCenterProps) 
   };
 
   const getNotificationTargetUrl = (notif: NotificationItem): string | null => {
-    if (notif.target_iri) return notif.target_iri;
-    if (typeof notif.payload?.target_iri === "string") return notif.payload.target_iri;
-    if (notif.type === "friend_request" || notif.type === "follow_request") return "/profile?tab=incoming#friends";
-    if (notif.type === "friend_accepted") return "/profile?tab=accepted#friends";
+    const rawTarget =
+      notif.target_iri || (typeof notif.payload?.target_iri === "string" ? notif.payload.target_iri : null);
+    if (rawTarget) {
+      if (rawTarget.startsWith("/profile?tab=incoming")) return "/friends?tab=requests";
+      if (rawTarget.startsWith("/profile?tab=accepted")) return "/friends?tab=friends";
+      return rawTarget;
+    }
+    if (notif.type === "friend_request" || notif.type === "follow_request") return "/friends?tab=requests";
+    if (notif.type === "friend_accepted") return "/friends?tab=friends";
     return null;
   };
 

@@ -87,6 +87,7 @@ export interface CollectionUrlState {
   missingIdOnly: boolean;
   scope?: CollectionScope;
   ownerUsername?: string;
+  householdId?: number | null;
 }
 
 /**
@@ -126,8 +127,11 @@ export function parseCollectionUrlScalars(search: string | null | undefined): {
   missingCoverOnly: boolean;
   missingIdOnly: boolean;
   ownerUsername: string;
+  householdId: number | null;
 } {
   const params = new URLSearchParams(search ?? "");
+  const rawHh = params.get("household_id")?.trim();
+  const parsedHh = rawHh && /^\d+$/.test(rawHh) ? Number.parseInt(rawHh, 10) : null;
   return {
     sortBy: params.get("sort") || DEFAULT_SORT,
     viewMode: params.get("view") || DEFAULT_VIEW,
@@ -135,6 +139,7 @@ export function parseCollectionUrlScalars(search: string | null | undefined): {
     missingCoverOnly: params.get("missing_cover") === "true",
     missingIdOnly: params.get("missing_id") === "true",
     ownerUsername: params.get("owner_username")?.trim() ?? "",
+    householdId: parsedHh && parsedHh > 0 ? parsedHh : null,
   };
 }
 
@@ -171,6 +176,9 @@ export function buildCollectionUrl(state: CollectionUrlState): string {
   }
   if (state.scope === "friends" && state.ownerUsername?.trim()) {
     params.set("owner_username", state.ownerUsername.trim());
+  }
+  if (state.scope === "household" && state.householdId && state.householdId > 0) {
+    params.set("household_id", String(state.householdId));
   }
 
   for (const [type, param] of [...MULTI_VALUE_PARAMS, ...SINGLE_VALUE_PARAMS]) {

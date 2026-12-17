@@ -344,4 +344,11 @@ describe("ProfilePage", () => {
       expect(removeSpy).toHaveBeenCalled();
     });
   });
+
+  it("does not embed redundant FriendsCard connections UI inside /profile", async () => {
+    render(<ProfilePage />);
+
+    await screen.findByDisplayValue("Test User");
+    expect(screen.queryByTestId("friends-card")).not.toBeInTheDocument();
+  });
 });

@@ -37,7 +37,6 @@ import { EmailVerificationCard } from "@/components/profile/email-verification-c
 import { DeleteAccountDialog } from "@/components/profile/delete-account-dialog";
 import { DeletionPendingNotice } from "@/components/profile/deletion-pending-notice";
 import { FederationConsentSettings } from "@/components/settings/federation-consent";
-import { FriendsCard } from "@/components/profile/friends-card";
 import { TotpSetup } from "@/components/profile/totp-setup";
 import { PatManagement } from "@/components/profile/pat-management";
 
@@ -467,9 +466,6 @@ export default function ProfilePage() {
             </Button>
           </div>
         </div>
-
-        {/* ── Friends & Social Library ── */}
-        <FriendsCard />
 
         {/* ── Email Verification ── */}
         <EmailVerificationCard

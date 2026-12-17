@@ -165,7 +165,7 @@ describe("NotificationCenter", () => {
     expect(screen.getByText("Bob requested Dune")).toBeInTheDocument();
   });
 
-  it("links friend_request notification to /profile?tab=incoming#friends and marks as read on click", async () => {
+  it("links friend_request notification to /friends?tab=requests and marks as read on click", async () => {
     const user = userEvent.setup();
     vi.mocked(notificationsApi.useNotifications).mockReturnValue({
       data: {
@@ -175,7 +175,7 @@ describe("NotificationCenter", () => {
             user_id: "user-1",
             type: "friend_request",
             payload: { message: "Alice sent you a friend request" },
-            target_iri: "/profile?tab=incoming#friends",
+            target_iri: "/friends?tab=requests",
             read_at: null,
             created_at: new Date().toISOString(),
           },
@@ -195,13 +195,13 @@ describe("NotificationCenter", () => {
     expect(item).toBeInTheDocument();
 
     const link = screen.getByTestId("notification-link-201");
-    expect(link).toHaveAttribute("href", "/profile?tab=incoming#friends");
+    expect(link).toHaveAttribute("href", "/friends?tab=requests");
 
     await user.click(link);
     expect(mockMarkRead).toHaveBeenCalledWith([201]);
   });
 
-  it("links friend_accepted notification to /profile?tab=accepted#friends", async () => {
+  it("links friend_accepted notification to /friends?tab=friends", async () => {
     const user = userEvent.setup();
     vi.mocked(notificationsApi.useNotifications).mockReturnValue({
       data: {
@@ -227,10 +227,10 @@ describe("NotificationCenter", () => {
     await user.click(screen.getByTestId("notification-bell"));
 
     const link = await screen.findByTestId("notification-link-202");
-    expect(link).toHaveAttribute("href", "/profile?tab=accepted#friends");
+    expect(link).toHaveAttribute("href", "/friends?tab=friends");
   });
 
-  it("links follow_request notification to /profile?tab=incoming#friends", async () => {
+  it("links follow_request notification to /friends?tab=requests", async () => {
     const user = userEvent.setup();
     vi.mocked(notificationsApi.useNotifications).mockReturnValue({
       data: {
@@ -256,7 +256,7 @@ describe("NotificationCenter", () => {
     await user.click(screen.getByTestId("notification-bell"));
 
     const link = await screen.findByTestId("notification-link-203");
-    expect(link).toHaveAttribute("href", "/profile?tab=incoming#friends");
+    expect(link).toHaveAttribute("href", "/friends?tab=requests");
   });
 
   it("renders inline accept and reject buttons for pending follow_request with friendship_id and responds on click", async () => {

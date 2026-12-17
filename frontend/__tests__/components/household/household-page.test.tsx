@@ -154,6 +154,10 @@ describe("HouseholdHubClient & /household page (C190)", () => {
 
     const card = await screen.findByTestId("household-card-7");
     expect(card).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /browseHomeLibrary/i })).toHaveAttribute(
+      "href",
+      "/collection?scope=household&household_id=7"
+    );
 
     fireEvent.click(screen.getByTestId("generate-invite-7"));
     await waitFor(() => {

@@ -337,7 +337,9 @@
     "offlineUnknownSync": "recently",
     "filterByFriend": "Filter by friend",
     "allFriendsOption": "All Friends",
-    "scopeHousehold": "Home / Family"
+    "scopeHousehold": "Home / Family",
+    "filterByHousehold": "Filter by household",
+    "allHouseholdsOption": "All Households"
   },
   "ShareCollection": {
     "triggerLabel": "Share View",

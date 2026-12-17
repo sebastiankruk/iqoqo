@@ -479,9 +479,9 @@ def send_friend_request(
                         "friend_id": str(requester.id),
                         "username": requester.public_username or requester.email,
                         "message": f"{requester.public_username or requester.email} accepted your friend request",
-                        "target_iri": "/profile?tab=accepted#friends",
+                        "target_iri": "/friends?tab=friends",
                     },
-                    target_iri="/profile?tab=accepted#friends",
+                    target_iri="/friends?tab=friends",
                 )
                 db.session.commit()
                 return existing.to_dict(), None, 200
@@ -502,9 +502,9 @@ def send_friend_request(
                 "requester_id": str(requester.id),
                 "username": requester.public_username or requester.email,
                 "message": f"New friend request from {requester.public_username or requester.email}",
-                "target_iri": "/profile?tab=incoming#friends",
+                "target_iri": "/friends?tab=requests",
             },
-            target_iri="/profile?tab=incoming#friends",
+            target_iri="/friends?tab=requests",
         )
         db.session.commit()
         return new_friendship.to_dict(), None, 201
@@ -859,9 +859,9 @@ def respond_friend_request(
                 "friend_id": str(u_uuid),
                 "username": user.public_username if user else "Friend",
                 "message": f"{user.public_username if user else 'A user'} accepted your friend request",
-                "target_iri": "/profile?tab=accepted#friends",
+                "target_iri": "/friends?tab=friends",
             },
-            target_iri="/profile?tab=accepted#friends",
+            target_iri="/friends?tab=friends",
         )
         db.session.commit()
         return friendship.to_dict(), None, 200

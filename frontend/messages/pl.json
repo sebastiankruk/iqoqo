@@ -337,7 +337,9 @@
     "offlineUnknownSync": "niedawno",
     "filterByFriend": "Filtruj wg znajomego",
     "allFriendsOption": "Wszyscy znajomi",
-    "scopeHousehold": "Dom / Rodzina"
+    "scopeHousehold": "Dom / Rodzina",
+    "filterByHousehold": "Filtruj wg gospodarstwa",
+    "allHouseholdsOption": "Wszystkie gospodarstwa"
   },
   "ShareCollection": {
     "triggerLabel": "Udostępnij widok",

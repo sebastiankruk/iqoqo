@@ -140,23 +140,22 @@ test.describe("Multi-Instance Dual-Origin Live Federation E2E Suite", () => {
   });
 
   test("1.3 Cross-instance social follow and handshake via Notification Center", async () => {
-    // 1. User Alpha on Instance Alpha opens /profile and submits follow request to peer user
-    await pageA.goto(`${primaryUrl}/profile`);
-    const friendsCard = pageA.getByTestId("friends-card");
-    if (await friendsCard.isVisible()) {
-      const identifierInput = pageA.getByPlaceholder(/Username, email, or @user@domain/i);
-      await identifierInput.fill(`@peeradmin@${peerDomain}`);
-      await pageA.getByRole("button", { name: /Send Request/i }).click();
+    // 1. User Alpha on Instance Alpha opens /friends and submits direct follow request to peer user
+    await pageA.goto(`${primaryUrl}/friends?tab=find`);
+    const directInput = pageA.locator("#direct-invite-input");
+    if (await directInput.isVisible()) {
+      await directInput.fill(`@peeradmin@${peerDomain}`);
+      await pageA.getByRole("button", { name: /Send Invite|Wyślij zaproszenie/i }).click();
     }
 
-    // 2. User Beta on Instance Beta verifies notification or incoming friend request
-    await pageB.goto(`${peerUrl}/profile?tab=incoming`);
+    // 2. User Beta on Instance Beta verifies notification or incoming friend request on /friends
+    await pageB.goto(`${peerUrl}/friends?tab=requests`);
     // Assert incoming or already accepted relationship
-    await expect(pageB.getByRole("tab", { name: /Incoming/i })).toBeVisible();
-    const acceptBtn = pageB.getByRole("button", { name: /Accept/i });
+    await expect(pageB.getByRole("tab", { name: /Requests|Zaproszenia/i })).toBeVisible();
+    const acceptBtn = pageB.getByRole("button", { name: /Accept|Akceptuj/i });
     if (await acceptBtn.isVisible()) {
       await acceptBtn.click();
-      await expect(pageB.getByText(/Friend request accepted/i)).toBeVisible();
+      await expect(pageB.getByText(/Friend request accepted|accepted/i)).toBeVisible();
     }
   });
 

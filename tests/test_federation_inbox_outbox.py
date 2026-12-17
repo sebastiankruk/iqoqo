@@ -491,9 +491,9 @@ class TestActivityHandlers:
                 .first()
             )
             assert notif is not None
-            assert notif.target_iri == "/profile?tab=incoming#friends"
+            assert notif.target_iri == "/friends?tab=requests"
             assert notif.payload_json.get("friendship_id") == f"fed:{follower.id}"
-            assert notif.payload_json.get("target_iri") == "/profile?tab=incoming#friends"
+            assert notif.payload_json.get("target_iri") == "/friends?tab=requests"
             assert "New friend request from" in notif.payload_json.get("message", "")
 
     def test_handle_accept_and_reject(self, app, fed_user, remote_peer_instance):

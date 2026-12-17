@@ -254,7 +254,7 @@ def handle_follow(activity: dict[str, Any]) -> bool:
             f"{actor_label} ({domain_label}) followed you" if should_accept else f"New friend request from {actor_label} ({domain_label})"
         )
 
-        target_tab = "/profile?tab=accepted#friends" if should_accept else "/profile?tab=incoming#friends"
+        target_tab = "/friends?tab=friends" if should_accept else "/friends?tab=requests"
         create_notification(
             user_id=user.id,
             notification_type="follow_request",

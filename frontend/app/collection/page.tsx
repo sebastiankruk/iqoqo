@@ -51,6 +51,7 @@ import {
 } from "@/lib/api/hooks";
 import { useWishlist } from "@/lib/api/wishlist";
 import { getFriendsList } from "@/lib/api/friends";
+import { getHouseholds } from "@/lib/api/households";
 import type { Item, CatalogEntry } from "@/types/frbr";
 import { WishlistCard } from "@/components/collection/wishlist-card";
 import { PermissionName } from "@/lib/permissions";
@@ -129,6 +130,7 @@ function CollectionContent() {
     missingCoverOnly: initialMissingCover,
     missingIdOnly: initialMissingId,
     ownerUsername: selectedFriendUsername,
+    householdId: selectedHouseholdId,
   } = useMemo(() => parseCollectionUrlScalars(urlSearch), [urlSearch]);
 
   const initialViewMode = parsedViewMode as "items" | "manifestations" | "works" | "expressions" | "roadmap";
@@ -198,6 +200,13 @@ function CollectionContent() {
     () => (friendsListData?.accepted ?? []).filter(f => !f.is_federated && Boolean(f.username)),
     [friendsListData]
   );
+
+  const { data: userHouseholds = [] } = useQuery({
+    queryKey: ["households", "scope-selector"],
+    queryFn: getHouseholds,
+    enabled: isLoggedIn && currentScope === "household",
+    staleTime: 30_000,
+  });
 
   const [mounted, setMounted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -309,6 +318,7 @@ function CollectionContent() {
       missingIdOnly,
       scope: currentScope,
       ownerUsername: currentScope === "friends" ? selectedFriendUsername : undefined,
+      householdId: currentScope === "household" ? selectedHouseholdId : undefined,
     });
 
     // Replace state blocks messy rapid history buildup while keeping deep link persistency active
@@ -322,6 +332,7 @@ function CollectionContent() {
     missingIdOnly,
     currentScope,
     selectedFriendUsername,
+    selectedHouseholdId,
     pathname,
     router,
   ]);
@@ -367,7 +378,8 @@ function CollectionContent() {
     visibilityFilters.length > 0 ? visibilityFilters : undefined,
     expressionKindFilters.length > 0 ? expressionKindFilters.join(",") : undefined,
     locationFilters.length > 0 ? locationFilters : undefined,
-    currentScope === "friends" && selectedFriendUsername ? selectedFriendUsername : undefined
+    currentScope === "friends" && selectedFriendUsername ? selectedFriendUsername : undefined,
+    currentScope === "household" && selectedHouseholdId ? selectedHouseholdId : undefined
   );
 
   const {
@@ -467,6 +479,9 @@ function CollectionContent() {
     if (isLoggedIn && currentScope === "friends" && selectedFriendUsername) {
       f.owner_username = selectedFriendUsername;
     }
+    if (isLoggedIn && currentScope === "household" && selectedHouseholdId) {
+      f.household_id = String(selectedHouseholdId);
+    }
     f.view = viewMode;
     return f;
   }, [
@@ -491,6 +506,7 @@ function CollectionContent() {
     isLoggedIn,
     currentScope,
     selectedFriendUsername,
+    selectedHouseholdId,
   ]);
 
   const facetStatsScope = isLoggedIn
@@ -1014,6 +1030,7 @@ function CollectionContent() {
                           const params = new URLSearchParams(searchParams?.toString() ?? "");
                           params.delete("scope");
                           params.delete("owner_username");
+                          params.delete("household_id");
                           router.replace(params.toString() ? `${pathname}?${params.toString()}` : pathname, {
                             scroll: false,
                           });
@@ -1050,6 +1067,7 @@ function CollectionContent() {
                         onClick={() => {
                           const params = new URLSearchParams(searchParams?.toString() ?? "");
                           params.set("scope", "friends");
+                          params.delete("household_id");
                           router.replace(`${pathname}?${params.toString()}`, { scroll: false });
                         }}
                         className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
@@ -1085,6 +1103,34 @@ function CollectionContent() {
                         {acceptedLocalFriends.map(friend => (
                           <option key={friend.user_id} value={friend.username}>
                             {friend.display_name || friend.username} (@{friend.username})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {currentScope === "household" && (
+                      <select
+                        data-testid="household-filter-select"
+                        aria-label={t("filterByHousehold") || "Filter by household"}
+                        value={selectedHouseholdId ? String(selectedHouseholdId) : ""}
+                        onChange={e => {
+                          const nextHh = e.target.value.trim();
+                          const params = new URLSearchParams(searchParams?.toString() ?? "");
+                          params.set("scope", "household");
+                          params.delete("owner_username");
+                          if (nextHh) {
+                            params.set("household_id", nextHh);
+                          } else {
+                            params.delete("household_id");
+                          }
+                          router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+                        }}
+                        className="h-9 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      >
+                        <option value="">{t("allHouseholdsOption") || "All Households"}</option>
+                        {userHouseholds.map(hh => (
+                          <option key={hh.id} value={String(hh.id)}>
+                            {hh.name}
                           </option>
                         ))}
                       </select>

@@ -211,7 +211,7 @@ export function HouseholdHubClient() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="default" size="sm" className="gap-1.5">
-              <Link href="/collection?scope=household">
+              <Link href={`/collection?scope=household&household_id=${hh.id}`}>
                 <Library className="h-4 w-4" />
                 {t("browseHomeLibrary")}
               </Link>

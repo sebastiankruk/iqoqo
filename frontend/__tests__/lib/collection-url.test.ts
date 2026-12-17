@@ -209,6 +209,7 @@ describe("parseCollectionUrlScalars", () => {
       missingCoverOnly: false,
       missingIdOnly: false,
       ownerUsername: "",
+      householdId: null,
     });
   });
 
@@ -222,6 +223,7 @@ describe("parseCollectionUrlScalars", () => {
       missingCoverOnly: true,
       missingIdOnly: true,
       ownerUsername: "alice",
+      householdId: null,
     });
   });
 
@@ -299,6 +301,17 @@ describe("round-trip", () => {
     expect(parseCollectionUrlScalars(friendsQs).ownerUsername).toBe("bob_reader");
 
     const personalQs = buildCollectionUrl(state({ scope: "personal", ownerUsername: "bob_reader" }));
+    expect(personalQs).toBe("");
+  });
+
+  it("preserves scope=household and household_id while dropping household_id outside household scope", () => {
+    const householdQs = buildCollectionUrl(state({ scope: "household", householdId: 7 }));
+    expect(householdQs).toBe("scope=household&household_id=7");
+    expect(parseCollectionUrlScalars(householdQs).householdId).toBe(7);
+
+    expect(parseCollectionUrlScalars("scope=household&household_id=not-a-number").householdId).toBeNull();
+
+    const personalQs = buildCollectionUrl(state({ scope: "personal", householdId: 7 }));
     expect(personalQs).toBe("");
   });
 });
