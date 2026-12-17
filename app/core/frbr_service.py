@@ -4413,9 +4413,10 @@ _ROLLUP_TIE_BREAK_ORDER: dict[str, int] = {
 def compute_work_reading_rollup(user_id: Any, work_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
     """Compute user-scoped consumption rollup per Work in a single batched GROUP BY query.
 
-    Aggregates owned ``Item`` statuses (including private/hidden copies owned by
-    ``user_id``) across all ``Expression`` and ``Manifestation`` records of each
-    requested ``Work``, applying strict precedence:
+    Aggregates both owned ``Item`` statuses (including private/hidden copies owned
+    by ``user_id``) and per-user ``UserItemReadingState`` rows on owned or active
+    household-shared copies across all ``Expression`` and ``Manifestation``
+    records of each requested ``Work``, applying strict precedence:
     completed > in_progress > intent > dnf.
 
     Returns ``{work_id: {"work_reading_status": str | None, "completed_manifestation_ids": list[int]}}``.
@@ -4427,23 +4428,47 @@ def compute_work_reading_rollup(user_id: Any, work_ids: Iterable[int]) -> dict[i
     if not unique_work_ids:
         return {}
 
+    from sqlalchemy import and_, case, or_
+
+    from app.db.auth import HouseholdMember
+    from app.db.core import UserItemReadingState
+
+    household_subq = select(HouseholdMember.household_id).where(HouseholdMember.user_id == user_id)
+    effective_status = func.coalesce(
+        UserItemReadingState.status,
+        case((Item.owner_id == user_id, Item.status), else_=None),
+    )
+
     stmt = (
         select(
             Expression.work_id,
-            Item.status,
+            effective_status.label("effective_status"),
             Manifestation.id,
             func.count(Item.id),  # pylint: disable=not-callable
         )
         .select_from(Item)
         .join(Manifestation, Item.manifestation_id == Manifestation.id)
         .join(Expression, Manifestation.expression_id == Expression.id)
-        .where(
-            Item.owner_id == user_id,
-            Expression.work_id.in_(unique_work_ids),
-            Item.status.isnot(None),
+        .outerjoin(
+            UserItemReadingState,
+            and_(
+                UserItemReadingState.item_id == Item.id,
+                UserItemReadingState.user_id == user_id,
+            ),
         )
-        .group_by(Expression.work_id, Item.status, Manifestation.id)
-        .order_by(Expression.work_id.asc(), Item.status.asc(), Manifestation.id.asc())
+        .where(
+            Expression.work_id.in_(unique_work_ids),
+            effective_status.isnot(None),
+            or_(
+                Item.owner_id == user_id,
+                and_(
+                    UserItemReadingState.user_id == user_id,
+                    Item.household_id.in_(household_subq),
+                ),
+            ),
+        )
+        .group_by(Expression.work_id, effective_status, Manifestation.id)
+        .order_by(Expression.work_id.asc(), effective_status.asc(), Manifestation.id.asc())
     )
     rows = db.session.execute(stmt).all()
 

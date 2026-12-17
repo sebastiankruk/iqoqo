@@ -44,7 +44,7 @@ import { triggerScanHaptic, triggerErrorHaptic } from "@/lib/capacitor/haptics";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import axios from "axios";
-import type { IsbnMeta, ScanFormat, ApiResponse } from "@/types/frbr";
+import type { IsbnMeta, ScanFormat, ApiResponse, HouseholdScanMatch } from "@/types/frbr";
 import { apiClient } from "@/lib/api/client";
 import { mapFormatToApi } from "@/lib/media";
 import {
@@ -116,6 +116,7 @@ export default function ScanPage() {
   const [pendingBatchDuplicate, setPendingBatchDuplicate] = useState<{
     canonicalId: string;
     meta: IsbnMeta;
+    status: "duplicate_item_confirmation_required" | "household_duplicate_confirmation_required";
     matchLevel: "manifestation" | "work";
     existingItems: Array<{
       id: number;
@@ -124,6 +125,7 @@ export default function ScanPage() {
       format?: string | null;
       physical_location?: string | null;
     }>;
+    householdMatches: HouseholdScanMatch[];
   } | null>(null);
   const [confirmingBatchDuplicate, setConfirmingBatchDuplicate] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -311,14 +313,20 @@ export default function ScanPage() {
                     format?: string | null;
                     physical_location?: string | null;
                   }>;
+                  household_matches?: HouseholdScanMatch[];
                 }
               | undefined;
-            if (errPayload?.status === "duplicate_item_confirmation_required") {
+            if (
+              errPayload?.status === "duplicate_item_confirmation_required" ||
+              errPayload?.status === "household_duplicate_confirmation_required"
+            ) {
               setPendingBatchDuplicate({
                 canonicalId,
                 meta,
+                status: errPayload.status,
                 matchLevel: errPayload.match_level === "work" ? "work" : "manifestation",
                 existingItems: errPayload.existing_items ?? [],
+                householdMatches: errPayload.household_matches ?? [],
               });
               return;
             }
@@ -741,9 +749,14 @@ export default function ScanPage() {
               <div className="text-xs space-y-1">
                 <p className="font-semibold">{t("batchMode.duplicateFoundTitle")}</p>
                 <p>
-                  {pendingBatchDuplicate.matchLevel === "work"
-                    ? t("successCard.duplicateWorkWarning")
-                    : t("successCard.duplicateManifestationWarning")}
+                  {pendingBatchDuplicate.status === "household_duplicate_confirmation_required" &&
+                  pendingBatchDuplicate.existingItems.length === 0
+                    ? t("successCard.householdDuplicateWarning", {
+                        owner: pendingBatchDuplicate.householdMatches[0]?.owner_display_name ?? "",
+                      })
+                    : pendingBatchDuplicate.matchLevel === "work"
+                      ? t("successCard.duplicateWorkWarning")
+                      : t("successCard.duplicateManifestationWarning")}
                 </p>
                 {pendingBatchDuplicate.existingItems[0] && (
                   <p className="text-muted-foreground">
@@ -755,6 +768,12 @@ export default function ScanPage() {
                       : ""}
                   </p>
                 )}
+                {pendingBatchDuplicate.householdMatches.map(match => (
+                  <p key={match.item_id} className="text-muted-foreground">
+                    {match.owner_display_name}
+                    {match.physical_location ? ` · ${match.physical_location}` : ""}
+                  </p>
+                ))}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -766,6 +785,17 @@ export default function ScanPage() {
                   onClick={() => router.push(`/item/${pendingBatchDuplicate.existingItems[0].id}`)}
                 >
                   {t("batchMode.openExisting")}
+                </Button>
+              )}
+              {pendingBatchDuplicate.householdMatches[0] && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={pendingBatchDuplicate.existingItems[0] ? "outline" : "default"}
+                  data-testid="batch-duplicate-open-household"
+                  onClick={() => router.push(`/item/${pendingBatchDuplicate.householdMatches[0].item_id}`)}
+                >
+                  {t("successCard.openHouseholdCopy")}
                 </Button>
               )}
               <Button

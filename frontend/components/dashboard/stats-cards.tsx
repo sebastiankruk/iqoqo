@@ -16,7 +16,7 @@
 "use client";
 
 import { useState } from "react";
-import { BookMarked, BookOpen, Globe, HandHelping, Target, User, Users } from "lucide-react";
+import { BookMarked, BookOpen, Globe, HandHelping, Home, Target, User, Users } from "lucide-react";
 import { useStats } from "@/lib/api/hooks";
 import { useAppConfig } from "@/lib/api/hooks/catalog";
 import Link from "next/link";
@@ -32,9 +32,9 @@ export function StatsCards() {
   const t = useTranslations("StatsCards");
   const { data: config } = useAppConfig();
   const [viewMode, setViewMode] = useState<"stats" | "insights">("stats");
-  const [userScope, setUserScope] = useState<"personal" | "friends" | "global" | null>(null);
+  const [userScope, setUserScope] = useState<"personal" | "friends" | "household" | "global" | null>(null);
 
-  const scope: "personal" | "friends" | "global" =
+  const scope: "personal" | "friends" | "household" | "global" =
     userScope !== null ? userScope : config?.federation_head_mode ? "global" : "personal";
 
   const { data: stats, isLoading, isError } = useStats(scope);
@@ -42,7 +42,13 @@ export function StatsCards() {
   const topCards = [
     {
       label:
-        scope === "global" ? t("itemsGlobal") : scope === "friends" ? t("scopeFriends") || "Friends Items" : t("items"),
+        scope === "global"
+          ? t("itemsGlobal")
+          : scope === "friends"
+            ? t("scopeFriends") || "Friends Items"
+            : scope === "household"
+              ? t("scopeHousehold") || "Home / Family"
+              : t("items"),
       value: stats?.total_items ?? 0,
       icon: BookOpen,
       borderColor: "border-l-primary",
@@ -53,8 +59,15 @@ export function StatsCards() {
           ? t("itemsDescGlobal")
           : scope === "friends"
             ? t("itemsDescFriends") || "Total in friends' collections"
-            : t("itemsDesc"),
-      href: scope === "friends" ? "/collection?scope=friends" : "/collection",
+            : scope === "household"
+              ? t("itemsDescHousehold") || "Total in Home Library"
+              : t("itemsDesc"),
+      href:
+        scope === "friends"
+          ? "/collection?scope=friends"
+          : scope === "household"
+            ? "/collection?scope=household"
+            : "/collection",
     },
     {
       label: scope === "global" ? t("readingGlobal") : t("reading"),
@@ -64,7 +77,12 @@ export function StatsCards() {
       iconBg: "bg-green-500/10",
       iconColor: "text-green-600",
       description: scope === "global" ? t("readingDescGlobal") : t("readingDesc"),
-      href: scope === "friends" ? "/collection?scope=friends&statuses=reading" : "/collection?statuses=reading",
+      href:
+        scope === "friends"
+          ? "/collection?scope=friends&statuses=reading"
+          : scope === "household"
+            ? "/collection?scope=household&statuses=reading"
+            : "/collection?statuses=reading",
     },
     {
       label: scope === "global" ? t("wishListGlobal") : t("wishList"),
@@ -74,7 +92,12 @@ export function StatsCards() {
       iconBg: "bg-chart-3/10",
       iconColor: "text-chart-3",
       description: scope === "global" ? t("wishListDescGlobal") : t("wishListDesc"),
-      href: scope === "friends" ? "/collection?scope=friends&statuses=wish_list" : "/collection?statuses=wish_list",
+      href:
+        scope === "friends"
+          ? "/collection?scope=friends&statuses=wish_list"
+          : scope === "household"
+            ? "/collection?scope=household&statuses=wish_list"
+            : "/collection?statuses=wish_list",
     },
     {
       label: t("lentOut"),
@@ -136,15 +159,33 @@ export function StatsCards() {
           <button
             type="button"
             aria-label={
-              scope === "personal" ? t("scopePersonal") : scope === "friends" ? t("scopeFriends") : t("scopeGlobal")
+              scope === "personal"
+                ? t("scopePersonal")
+                : scope === "friends"
+                  ? t("scopeFriends")
+                  : scope === "household"
+                    ? t("scopeHousehold")
+                    : t("scopeGlobal")
             }
             title={
-              scope === "personal" ? t("scopePersonal") : scope === "friends" ? t("scopeFriends") : t("scopeGlobal")
+              scope === "personal"
+                ? t("scopePersonal")
+                : scope === "friends"
+                  ? t("scopeFriends")
+                  : scope === "household"
+                    ? t("scopeHousehold")
+                    : t("scopeGlobal")
             }
             onClick={() => {
               setUserScope(prev => {
                 const current = prev !== null ? prev : config?.federation_head_mode ? "global" : "personal";
-                return current === "personal" ? "friends" : current === "friends" ? "global" : "personal";
+                return current === "personal"
+                  ? "friends"
+                  : current === "friends"
+                    ? "global"
+                    : current === "global"
+                      ? "household"
+                      : "personal";
               });
             }}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 text-muted-foreground hover:text-foreground transition-colors"
@@ -153,6 +194,8 @@ export function StatsCards() {
               <User className="h-4 w-4" />
             ) : scope === "friends" ? (
               <Users className="h-4 w-4" />
+            ) : scope === "household" ? (
+              <Home className="h-4 w-4" />
             ) : (
               <Globe className="h-4 w-4" />
             )}

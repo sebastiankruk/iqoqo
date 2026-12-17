@@ -188,6 +188,7 @@ def can_read_item(
     item: Item | dict[str, Any],
     *,
     direct_friend_ids: set[uuid.UUID] | set[str] | None = None,
+    household_ids: set[int] | list[int] | None = None,
     check_consent: bool = False,
     owner_cache: dict[uuid.UUID, tuple[User | None, bool]] | None = None,
 ) -> bool:
@@ -203,6 +204,22 @@ def can_read_item(
         return True
     if viewer_user is not None and viewer_user.has_permission(PermissionName.READ_OWNERS):
         return True
+
+    raw_household_id = item.get("household_id") if isinstance(item, dict) else getattr(item, "household_id", None)
+    if viewer_uuid is not None and raw_household_id is not None:
+        try:
+            hid_int = int(raw_household_id)
+        except (TypeError, ValueError):
+            hid_int = None
+        if hid_int is not None:
+            if household_ids is not None:
+                if hid_int in household_ids:
+                    return True
+            else:
+                from app.core.household_service import is_household_member
+
+                if is_household_member(hid_int, viewer_uuid):
+                    return True
 
     owner_uuid = _coerce_uuid(owner_id)
     if viewer_uuid is not None and owner_uuid is not None:
@@ -248,6 +265,18 @@ def can_mutate_item(
         return True, True
 
     return False, False
+
+
+def can_edit_household_location(viewer: User | uuid.UUID | str | None, item: Item | None) -> bool:
+    """Return True if *viewer* is an active household member allowed to update *item.physical_location*."""
+    if item is None or getattr(item, "household_id", None) is None:
+        return False
+    _, viewer_uuid = _resolve_viewer(viewer)
+    if viewer_uuid is None:
+        return False
+    from app.core.household_service import is_household_member
+
+    return is_household_member(int(item.household_id), viewer_uuid)
 
 
 def require_item_access(bola: bool = False) -> Callable:

@@ -75,7 +75,7 @@ const DEFAULT_VIEW = "items";
 const DEFAULT_SCOPE = "personal";
 
 /** Supported collection scope modes in URL state. */
-export type CollectionScope = "personal" | "friends" | "global";
+export type CollectionScope = "personal" | "friends" | "household" | "global";
 
 /** The full filter state this module round-trips through the query string. */
 export interface CollectionUrlState {

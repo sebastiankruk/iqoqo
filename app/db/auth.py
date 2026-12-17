@@ -680,3 +680,164 @@ def generate_pat_token() -> tuple[str, str, str]:
     token_prefix = raw_token[:10]  # 'iqo_' + 6 chars
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     return raw_token, token_prefix, token_hash
+
+
+HOUSEHOLD_ROLES: tuple[str, ...] = ("owner", "member")
+
+
+class Household(db.Model):  # type: ignore[name-defined]
+    """First-class household / family group sharing a home shelf library."""
+
+    __tablename__ = "households"
+    __table_args__ = ({"schema": _AUTH},) if _AUTH else ()
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    created_by = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    members = relationship("HouseholdMember", back_populates="household", cascade="all, delete-orphan", lazy="selectin")
+    invites = relationship("HouseholdInvite", back_populates="household", cascade="all, delete-orphan", lazy="dynamic")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household metadata to dictionary."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "created_by": str(self.created_by) if self.created_by else None,
+            "member_count": len(self.members or []),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class HouseholdMember(db.Model):  # type: ignore[name-defined]
+    """Active user membership inside a shared Household."""
+
+    __tablename__ = "household_members"
+    __table_args__ = (
+        db.UniqueConstraint("household_id", "user_id", name="uq_household_members_household_user"),
+        db.CheckConstraint("role IN ('owner', 'member')", name="ck_household_members_role"),
+        *(({"schema": _AUTH},) if _AUTH else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    household_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_AUTH_PFX}households.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role = db.Column(db.String(20), nullable=False, default="member")
+    auto_share_items = db.Column(db.Boolean, nullable=False, default=True)
+    joined_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    household = relationship("Household", back_populates="members")
+    user = relationship(
+        "User", foreign_keys=[user_id], backref=db.backref("household_memberships", cascade="all, delete-orphan", lazy="dynamic")
+    )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household member metadata to dictionary."""
+        member_user = self.user
+        return {
+            "id": self.id,
+            "household_id": self.household_id,
+            "user_id": str(self.user_id),
+            "username": getattr(member_user, "public_username", None) if member_user else None,
+            "public_username": getattr(member_user, "public_username", None) if member_user else None,
+            "display_name": getattr(member_user, "display_name", None) if member_user else None,
+            "role": self.role,
+            "auto_share_items": bool(self.auto_share_items),
+            "joined_at": self.joined_at.isoformat() if self.joined_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class HouseholdInvite(db.Model):  # type: ignore[name-defined]
+    """Single/multi-use invite token hash for joining a Household."""
+
+    __tablename__ = "household_invites"
+    __table_args__ = (
+        db.CheckConstraint("role IN ('owner', 'member')", name="ck_household_invites_role"),
+        db.CheckConstraint("max_uses >= 1", name="ck_household_invites_max_uses"),
+        db.CheckConstraint("uses_count >= 0", name="ck_household_invites_uses_count"),
+        *(({"schema": _AUTH},) if _AUTH else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    household_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_AUTH_PFX}households.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_by = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    role = db.Column(db.String(20), nullable=False, default="member")
+    max_uses = db.Column(db.Integer, nullable=False, default=1)
+    uses_count = db.Column(db.Integer, nullable=False, default=0)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+
+    household = relationship("Household", back_populates="invites")
+    creator = relationship("User", foreign_keys=[created_by])
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household invite metadata without exposing raw tokens or hashes."""
+        now = datetime.now(UTC)
+        is_expired = False
+        if self.expires_at is not None:
+            exp = self.expires_at if self.expires_at.tzinfo else self.expires_at.replace(tzinfo=UTC)
+            is_expired = exp <= now
+        is_exhausted = int(self.uses_count or 0) >= int(self.max_uses or 1)
+        is_revoked = self.revoked_at is not None
+        return {
+            "id": self.id,
+            "household_id": self.household_id,
+            "role": self.role,
+            "max_uses": self.max_uses,
+            "uses_count": self.uses_count,
+            "expires_at": self.expires_at.isoformat() if self.expires_at else None,
+            "revoked_at": self.revoked_at.isoformat() if self.revoked_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "is_active": not is_revoked and not is_expired and not is_exhausted,
+        }
+
+
+def generate_household_invite_token() -> tuple[str, str]:
+    """Generate a high-entropy (256-bit) household invite token and its SHA-256 hash."""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    return raw_token, token_hash

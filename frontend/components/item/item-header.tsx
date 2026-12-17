@@ -15,6 +15,7 @@
 //
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
@@ -27,7 +28,21 @@ import { isBoardGameFormat, isVideoFormat } from "@/lib/media-classification";
 import { hasMeta, readMeta, readMetaChain } from "@/lib/meta";
 import { resolveMediaBadge, composeMediaBadgeLabel } from "@/lib/media-badge";
 import { useWorkParts, useUpdateItem } from "@/lib/api/hooks";
-import { Disc, BookOpen, Calendar, ChevronRight, GitBranch, Music, Video, Gamepad2 } from "lucide-react";
+import {
+  Disc,
+  BookOpen,
+  Calendar,
+  ChevronRight,
+  GitBranch,
+  Home,
+  MapPin,
+  Pencil,
+  Check,
+  X,
+  Music,
+  Video,
+  Gamepad2,
+} from "lucide-react";
 import { TagCloud } from "@/components/ui/tag-cloud";
 
 import { DiscoveryPivot } from "./discovery-pivot";
@@ -85,7 +100,25 @@ function normalizeAuthors(authors: unknown): string[] {
 export function ItemHeader({ item }: ItemHeaderProps) {
   const tGraph = useTranslations("graph");
   const tCta = useTranslations("ItemDetail.primaryCta");
+  const tHousehold = useTranslations("ItemDetail.household");
   const updateItem = useUpdateItem(item.id);
+  const isOwner = Boolean(item.is_owner);
+  const isHouseholdCompanion = Boolean(item.is_household_member);
+  const canEditLocation = item.id > 0 && (isOwner || isHouseholdCompanion);
+
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [locationDraft, setLocationDraft] = useState(item.physical_location ?? "");
+
+  const handleSaveLocation = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    try {
+      await updateItem.mutateAsync({ physical_location: locationDraft.trim() || null });
+      toast.success(tHousehold("locationSavedToast"));
+      setEditingLocation(false);
+    } catch {
+      toast.error(tHousehold("locationErrorToast"));
+    }
+  };
 
   const work = item.work;
   const meta = item.manifestation_meta ?? {};
@@ -239,7 +272,7 @@ export function ItemHeader({ item }: ItemHeaderProps) {
           </span>
         </nav>
 
-        {/* Media type Badge */}
+        {/* Media type & Home Library badges */}
         <div className="flex flex-wrap items-center gap-2 mb-2">
           <Badge
             variant={isSeries ? "default" : isAudio ? "secondary" : "outline"}
@@ -248,6 +281,20 @@ export function ItemHeader({ item }: ItemHeaderProps) {
             {badge.isAudio ? <Disc className="h-3 w-3" /> : <BookOpen className="h-3 w-3" />}
             {badgeLabel}
           </Badge>
+          {!isOwner && (isHouseholdCompanion || Boolean(item.household_id)) && (
+            <Badge
+              variant="secondary"
+              data-testid="household-owner-attribution"
+              className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium"
+            >
+              <Home className="h-3 w-3 text-primary" />
+              <span>
+                {tHousehold("ownedByLabel", {
+                  owner: item.owner_display_name || item.owner_name || tHousehold("memberFallback"),
+                })}
+              </span>
+            </Badge>
+          )}
         </div>
 
         {/* Tags */}
@@ -319,8 +366,71 @@ export function ItemHeader({ item }: ItemHeaderProps) {
         )}
 
         {/* Quick Meta block */}
-        {(identifier || publisher || year || hasMeta(meta, "pages") || hasMeta(meta, "tracks")) && (
+        {(identifier || publisher || year || canEditLocation || hasMeta(meta, "pages") || hasMeta(meta, "tracks")) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-muted/30 px-4 py-3 rounded-xl mb-2 border border-border/50">
+            {canEditLocation && (
+              <div className="space-y-1 sm:col-span-2" data-testid="household-location-editor">
+                <span className="text-muted-foreground block text-[10px] uppercase font-bold tracking-widest flex items-center gap-1">
+                  <MapPin className="h-2.5 w-2.5" />
+                  {tHousehold("physicalLocationLabel")}
+                </span>
+                {editingLocation ? (
+                  <form onSubmit={handleSaveLocation} className="flex items-center gap-2 pt-0.5">
+                    <input
+                      type="text"
+                      maxLength={255}
+                      data-testid="household-location-input"
+                      value={locationDraft}
+                      onChange={e => setLocationDraft(e.target.value)}
+                      placeholder={tHousehold("locationPlaceholder")}
+                      className="flex h-8 flex-1 rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="h-8 px-2.5 text-xs"
+                      disabled={updateItem.isPending}
+                      data-testid="household-location-save"
+                    >
+                      <Check className="h-3.5 w-3.5 mr-1" />
+                      {tHousehold("saveButton")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2"
+                      onClick={() => {
+                        setLocationDraft(item.physical_location ?? "");
+                        setEditingLocation(false);
+                      }}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </form>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-xs text-foreground">
+                      {item.physical_location || tHousehold("locationUnset")}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="household-location-edit-btn"
+                      onClick={() => {
+                        setLocationDraft(item.physical_location ?? "");
+                        setEditingLocation(true);
+                      }}
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <Pencil className="h-3 w-3 mr-1" />
+                      {tHousehold("editLocationButton")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             {identifier && (
               <div className="space-y-1">
                 <span className="text-muted-foreground block text-[10px] uppercase font-bold tracking-widest">

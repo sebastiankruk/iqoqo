@@ -39,6 +39,7 @@ import { SidebarIdentifiers } from "./sidebar/sidebar-identifiers";
 import { SidebarActions } from "./sidebar/sidebar-actions";
 import { SidebarFrbrInfo } from "./sidebar/sidebar-frbr-info";
 import { ReadingDurationCard } from "./reading-duration-card";
+import { PersonalReadingCard } from "./personal-reading-card";
 import { EditItemDialog } from "./edit-item-dialog";
 import { ItemActions } from "./item-actions";
 import { SemanticLinks } from "../manifestation/semantic-links";
@@ -231,6 +232,9 @@ export function ItemSidebar({ item, onEdit }: ItemSidebarProps) {
 
       {/* Reading Duration Card (owned text items) */}
       {isBook && <ReadingDurationCard item={item} isOwner={isOwner} />}
+
+      {/* Independent Personal Reading State for Household Companions (C190) */}
+      {!isOwner && Boolean(item.is_household_member) && <PersonalReadingCard item={item} />}
 
       {/* FRBR quick info */}
       <SidebarFrbrInfo item={item} />

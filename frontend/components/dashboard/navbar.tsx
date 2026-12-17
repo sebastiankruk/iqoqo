@@ -307,6 +307,11 @@ export function Navbar() {
                           <Users className="mr-2 h-4 w-4" /> {t("friendsHub")}
                         </Link>
                       </DropdownMenuItem>
+                      <DropdownMenuItem asChild className="cursor-pointer rounded-md py-2 px-3 text-sm">
+                        <Link href="/household">
+                          <Home className="mr-2 h-4 w-4" /> {t("householdHub")}
+                        </Link>
+                      </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() => setManageCollOpen(true)}
                         className="cursor-pointer rounded-md py-2 px-3 text-sm"

@@ -766,6 +766,11 @@ class DataManager:
                 ]
             else:
                 owner_filter = [db.false()]
+        elif scope == "household" and owner_id:
+            from app.core.household_service import get_user_household_ids
+
+            household_ids = get_user_household_ids(owner_id)
+            owner_filter = [Item.household_id.in_(household_ids)] if household_ids else [db.false()]
         elif owner_id:
             owner_filter = [Item.owner_id == owner_id]
         elif not include_private_global:
@@ -999,6 +1004,7 @@ class DataManager:
         has_map: bool = False,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
         expression_kind: list[str] | None = None,
         locations: list[str] | None = None,
     ):
@@ -1028,12 +1034,12 @@ class DataManager:
         target_cls, target_id_col = _target_map.get(target_entity, (Item, Item.id))
 
         _has_user_filters = (
-            scope != "friends"
+            scope not in ("friends", "household")
             and owner_id is not None
             and (tags is not None or collections is not None or statuses is not None or locations is not None or borrowed_only)
         )
 
-        _needs_item_join = _has_user_filters or (missing_cover is True) or (missing_id is True) or (scope == "friends")
+        _needs_item_join = _has_user_filters or (missing_cover is True) or (missing_id is True) or (scope in ("friends", "household"))
 
         # Build base query starting from the target entity and joining down
         if target_entity == "works":
@@ -1079,7 +1085,9 @@ class DataManager:
                 .join(Work, Expression.work_id == Work.id)
             )
 
-        _apply_owner_filter = scope != "friends" and owner_id is not None and (target_entity == "items" or _has_user_filters)
+        _apply_owner_filter = (
+            scope not in ("friends", "household") and owner_id is not None and (target_entity == "items" or _has_user_filters)
+        )
 
         if scope == "friends":
             if friend_ids:
@@ -1091,6 +1099,11 @@ class DataManager:
                     ),
                     Item.visibility != "private",
                 )
+            else:
+                base_query = base_query.where(db.false())
+        elif scope == "household":
+            if household_ids:
+                base_query = base_query.where(Item.household_id.in_(household_ids))
             else:
                 base_query = base_query.where(db.false())
         elif _apply_owner_filter:
@@ -1268,7 +1281,10 @@ class DataManager:
         if locations and owner_id and scope != "friends":
             clean_locs = [str(loc).strip() for loc in locations if str(loc).strip()]
             if clean_locs:
-                base_query = base_query.where(Item.owner_id == owner_id, Item.physical_location.in_(clean_locs))
+                if scope == "household":
+                    base_query = base_query.where(Item.physical_location.in_(clean_locs))
+                else:
+                    base_query = base_query.where(Item.owner_id == owner_id, Item.physical_location.in_(clean_locs))
 
         return base_query.subquery()
 
@@ -1295,6 +1311,7 @@ class DataManager:
         locations: list[str] | None = None,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
     ) -> dict[str, Any]:
         """Return cross-filtered per-facet counts for sidebar faceted navigation.
 
@@ -1324,6 +1341,13 @@ class DataManager:
                 friend_ids = list(get_friend_user_ids(owner_id))
             elif friend_ids is None:
                 friend_ids = []
+        elif scope == "household":
+            if household_ids is None and owner_id:
+                from app.core.household_service import get_user_household_ids
+
+                household_ids = get_user_household_ids(owner_id)
+            elif household_ids is None:
+                household_ids = []
 
         cache_params = {
             "borrowed_only": borrowed_only,
@@ -1351,6 +1375,8 @@ class DataManager:
             cache_params["scope"] = scope
         if scope == "friends":
             cache_params["friend_ids"] = sorted(str(fid) for fid in (friend_ids or []))
+        elif scope == "household":
+            cache_params["household_ids"] = sorted(int(hid) for hid in (household_ids or []))
         cache_key = normalize_facet_cache_key(cache_params, owner_id)
 
         from app.core.cache import cache
@@ -1380,6 +1406,7 @@ class DataManager:
             locations=locations,
             scope=scope,
             friend_ids=friend_ids,
+            household_ids=household_ids,
         )
         cache.set(cache_key, stats, timeout=FACETS_CACHE_TTL_SECONDS)
         return stats
@@ -1407,6 +1434,7 @@ class DataManager:
         locations: list[str] | None = None,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
     ) -> dict[str, Any]:
         """Uncached implementation behind :meth:`get_faceted_stats`."""
         sa_distinct = distinct
@@ -1504,6 +1532,7 @@ class DataManager:
                 has_map=has_map,
                 scope=scope,
                 friend_ids=friend_ids,
+                household_ids=household_ids,
                 locations=_locations,
             )
 
@@ -1580,6 +1609,11 @@ class DataManager:
                         ),
                         Item.visibility != "private",
                     )
+                else:
+                    res = res.where(db.false())
+            elif scope == "household":
+                if household_ids:
+                    res = res.where(Item.household_id.in_(household_ids))
                 else:
                     res = res.where(db.false())
             elif owner_id:
@@ -1760,14 +1794,19 @@ class DataManager:
             tag_rows = db.session.execute(tag_query).all()
             tag_counts = {t: cnt for t, cnt in tag_rows if t}
 
-        # ── Physical location counts (owner-scoped only) ──────────────────
+        # ── Physical location counts (owner or household scoped) ──────────
         location_counts: dict[str, int] = {}
         if owner_id and scope != "friends":
+            loc_scope_cond = (
+                [Item.household_id.in_(household_ids)]
+                if (scope == "household" and household_ids)
+                else ([db.false()] if scope == "household" else [Item.owner_id == owner_id])
+            )
             loc_query = (
                 select(Item.physical_location, func.count(sa_distinct(cfg["target_clause"])).label("cnt"))  # pylint: disable=not-callable
                 .select_from(cfg["from_clause"])
                 .where(
-                    Item.owner_id == owner_id,
+                    *loc_scope_cond,
                     Item.physical_location.isnot(None),
                     Item.physical_location != "",
                     subq_filter_col.in_(select(loc_subq.c.id)),

@@ -254,6 +254,94 @@ export interface ReadingDurationSummary {
   elapsed_days?: number | null;
 }
 
+/** Per-member isolated reading session entry on an accessible/household Item (C190). */
+export interface PersonalReadingSessionEntry {
+  duration_minutes: number;
+  pages_read?: number | null;
+  note?: string | null;
+  logged_at?: string | null;
+}
+
+/** Per-member personal reading progress summary on a shared/owned Item (C190). */
+export interface MyReadingSummary extends ReadingDurationSummary {
+  user_id?: string;
+  item_id?: number;
+  status?: ProgressStatus | string | null;
+  reading_sessions?: PersonalReadingSessionEntry[];
+  completed_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Household membership entry (C190). */
+export interface HouseholdMemberEntry {
+  id: number;
+  household_id: number;
+  user_id: string;
+  username?: string | null;
+  public_username?: string | null;
+  display_name?: string | null;
+  role: "owner" | "member";
+  auto_share_items: boolean;
+  joined_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Household invite link summary (C190). */
+export interface HouseholdInviteEntry {
+  id: number;
+  household_id: number;
+  role: "owner" | "member";
+  max_uses: number;
+  uses_count: number;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  created_at?: string | null;
+  is_active: boolean;
+  invite_path?: string;
+  invite_url?: string;
+}
+
+/** First-class Family / Home library group (C190). */
+export interface Household {
+  id: number;
+  name: string;
+  description?: string | null;
+  created_by?: string | null;
+  member_count: number;
+  shared_item_count: number;
+  my_role?: "owner" | "member" | null;
+  auto_share_items: boolean;
+  members: HouseholdMemberEntry[];
+  invites: HouseholdInviteEntry[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Non-mutating invite preview metadata for `/household/join/[token]` (C190). */
+export interface HouseholdInvitePreview {
+  household_id: number;
+  household_name: string;
+  household_description?: string | null;
+  member_count: number;
+  role: "owner" | "member";
+  expires_at?: string | null;
+  already_member: boolean;
+}
+
+/** Existing copy owned by a household member returned during `/scan` check (C190). */
+export interface HouseholdScanMatch {
+  item_id: number;
+  manifestation_id: number;
+  household_id: number;
+  owner_id: string;
+  owner_display_name: string;
+  owner_username?: string | null;
+  physical_location?: string | null;
+  status?: string | null;
+  collection_status?: string | null;
+  exact_manifestation: boolean;
+}
+
 /**
  * A single exemplar of a manifestation.
  * E.g., The specific dog-eared copy of the 2004 paperback sitting on *your* bookshelf.
@@ -276,6 +364,9 @@ export interface Item {
   lent_to_name?: string | null;
   is_borrowed?: boolean;
   is_friend?: boolean;
+  household_id?: number | null;
+  household_name?: string | null;
+  is_household_member?: boolean;
   is_hidden?: boolean;
   visibility?: "private" | "friends_only" | "shared" | "public";
   meta: Record<string, unknown>;
@@ -313,6 +404,7 @@ export interface Item {
   expression?: Pick<Expression, "id" | "content_type" | "language" | "kind">;
   work?: Pick<Work, "id" | "title" | "authors" | "meta" | "container_work_id" | "series_memberships">;
   reading_duration_summary?: ReadingDurationSummary;
+  my_reading_summary?: MyReadingSummary | null;
 }
 
 /**

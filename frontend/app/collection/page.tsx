@@ -23,6 +23,7 @@ import {
   BookOpen,
   Layers,
   Type,
+  Home,
   User,
   Users,
   Loader2,
@@ -133,8 +134,14 @@ function CollectionContent() {
   const initialViewMode = parsedViewMode as "items" | "manifestations" | "works" | "expressions" | "roadmap";
 
   const rawScope = searchParams?.get("scope");
-  const currentScope: "personal" | "friends" | "global" =
-    rawScope === "global" || rawScope === "all" ? "global" : rawScope === "friends" ? "friends" : "personal";
+  const currentScope: "personal" | "friends" | "household" | "global" =
+    rawScope === "global" || rawScope === "all"
+      ? "global"
+      : rawScope === "friends"
+        ? "friends"
+        : rawScope === "household"
+          ? "household"
+          : "personal";
 
   const [viewMode, setViewMode] = useState<"items" | "manifestations" | "works" | "expressions" | "roadmap">(
     initialViewMode
@@ -453,7 +460,9 @@ function CollectionContent() {
         ? "global"
         : currentScope === "friends"
           ? "friends"
-          : "user"
+          : currentScope === "household"
+            ? "household"
+            : "user"
       : "global";
     if (isLoggedIn && currentScope === "friends" && selectedFriendUsername) {
       f.owner_username = selectedFriendUsername;
@@ -489,7 +498,9 @@ function CollectionContent() {
       ? "global"
       : currentScope === "friends"
         ? "friends"
-        : "user"
+        : currentScope === "household"
+          ? "household"
+          : "user"
     : "global";
   const {
     data: facetStatsData,
@@ -1008,13 +1019,31 @@ function CollectionContent() {
                           });
                         }}
                         className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
-                          currentScope !== "friends"
+                          currentScope !== "friends" && currentScope !== "household"
                             ? "bg-primary text-primary-foreground shadow-xs font-semibold"
                             : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                         }`}
                       >
                         <User className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">{t("tabMyItems")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="scope-household-tab"
+                        onClick={() => {
+                          const params = new URLSearchParams(searchParams?.toString() ?? "");
+                          params.set("scope", "household");
+                          params.delete("owner_username");
+                          router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+                        }}
+                        className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors ${
+                          currentScope === "household"
+                            ? "bg-primary text-primary-foreground shadow-xs font-semibold"
+                            : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                        }`}
+                      >
+                        <Home className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{t("scopeHousehold") || "Home / Family"}</span>
                       </button>
                       <button
                         type="button"

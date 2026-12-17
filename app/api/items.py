@@ -38,6 +38,7 @@ from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import CatalogFilterBuilder, normalize_visibility_filter, parse_csv_param
 from app.api.manifestations import persist_isbn_manifestation
 from app.api.schemas import (
+    BulkItemHouseholdSchema,
     BulkItemLocationSchema,
     BulkItemVisibilitySchema,
     ItemBulkCreateSchema,
@@ -45,6 +46,7 @@ from app.api.schemas import (
     ItemCreateSchema,
     ItemManualCreateSchema,
     ItemUpdateSchema,
+    MyReadingUpdateSchema,
     ReadingSessionCreateSchema,
 )
 from app.core.data_manager import invalidate_facets_cache
@@ -52,6 +54,7 @@ from app.core.events import publish_transition_event
 from app.core.export_service import ExportService
 from app.core.iri import get_lod_base_url
 from app.core.item_access import (
+    can_edit_household_location,
     can_mutate_item,
     can_read_item,
     friend_item_filter,
@@ -317,12 +320,20 @@ def get_items():
 
     combined_items_data = []
     friend_ids_list: list[Any] | None = None
+    household_ids_list: list[int] | None = None
     if scope == "friends":
         from app.core.friend_service import resolve_scoped_friend_ids
 
         friend_ids_list, friend_err, friend_status = resolve_scoped_friend_ids(user_id, owner_username)
         if friend_err:
             return jsonify({"success": False, "data": [], "error": friend_err, "code": friend_status}), friend_status
+    elif scope == "household":
+        from app.core.household_service import resolve_scoped_household_ids
+
+        household_id_param = request.args.get("household_id", type=int)
+        household_ids_list, hh_err, hh_status = resolve_scoped_household_ids(user_id, household_id_param)
+        if hh_err:
+            return jsonify({"success": False, "data": [], "error": hh_err, "code": hh_status}), hh_status
 
     if q:
         from app.core.search_service import SearchService
@@ -350,22 +361,25 @@ def get_items():
             has_map=has_map,
             scope=scope,
             friend_ids=friend_ids_list,
+            household_ids=household_ids_list,
             visibility=visibility_list,
             locations=location_list,
         )
 
         for row in results:
             is_owner = str(row["owner_id"]) == str(g.user_id) if hasattr(g, "user_id") else False
+            can_see_location = is_owner or scope == "household"
             combined_items_data.append(
                 {
                     "id": row["item_id"],
                     "owner_id": str(row["owner_id"]) if row["owner_id"] else None,
+                    "household_id": row.get("household_id"),
                     "status": row["status"],
                     "collection_status": row["collection_status"],
                     "visibility": row.get("visibility"),
                     "is_hidden": row.get("is_hidden"),
                     "local_barcode": row.get("local_barcode"),
-                    "physical_location": row.get("physical_location") if is_owner else None,
+                    "physical_location": row.get("physical_location") if can_see_location else None,
                     "lent_to_user_id": row.get("lent_to_user_id"),
                     "lent_to_name": row.get("lent_to_name"),
                     "manifestation_id": row["manifestation_id"],
@@ -399,6 +413,11 @@ def get_items():
                     Item.owner_id.in_(friend_ids_list),
                     friend_item_filter(),
                 )
+            else:
+                stmt = stmt.where(db.false())
+        elif scope == "household":
+            if household_ids_list:
+                stmt = stmt.where(Item.household_id.in_(household_ids_list))
             else:
                 stmt = stmt.where(db.false())
         elif borrowed_only:
@@ -442,7 +461,10 @@ def get_items():
                 stmt = stmt.where(Item.visibility.in_(visibility_list))
 
         if location_list:
-            stmt = stmt.where(Item.owner_id == user_id, Item.physical_location.in_(location_list))
+            if scope == "household":
+                stmt = stmt.where(Item.physical_location.in_(location_list))
+            else:
+                stmt = stmt.where(Item.owner_id == user_id, Item.physical_location.in_(location_list))
 
         needs_mfn_join = bool(
             category_list or expression_kind_list or format_list or missing_cover or missing_id or has_map or lod_authority or lod_status
@@ -524,16 +546,18 @@ def get_items():
 
             is_owner = str(item.owner_id) == str(g.user_id) if hasattr(g, "user_id") else False
             is_borrowed = bool(item.lent_to_user_id and str(item.lent_to_user_id) == str(g.user_id)) if hasattr(g, "user_id") else False
+            can_see_location = is_owner or (scope == "household")
             combined_items_data.append(
                 {
                     "id": item.id,
                     "owner_id": item.owner_id,
+                    "household_id": item.household_id,
                     "status": item.status,
                     "collection_status": item.collection_status,
                     "visibility": item.visibility,
                     "is_hidden": item.is_hidden,
                     "local_barcode": item.local_barcode,
-                    "physical_location": item.physical_location if is_owner else None,
+                    "physical_location": item.physical_location if can_see_location else None,
                     "lent_to_user_id": item.lent_to_user_id,
                     "lent_to_name": item.lent_to_name,
                     "manifestation_id": item.manifestation_id,
@@ -569,7 +593,7 @@ def get_items():
             )
 
     total = total_count if q else total_physical
-    if scope == "friends" and combined_items_data:
+    if scope in ("friends", "household") and combined_items_data:
         owner_uuids_for_labels = []
         for entry in combined_items_data:
             raw_oid = entry.get("owner_id")
@@ -613,8 +637,10 @@ def _get_physical_item_detail(item_id: int) -> tuple[Response, int] | Response:
     has_read_owners = False
 
     from app.core.friend_service import is_friend_of
+    from app.core.household_service import get_or_build_my_reading_summary, is_household_member
 
     is_friend = is_friend_of(user_id, item.owner_id) if user_id else False
+    is_household_companion = bool(user_id and item.household_id and is_household_member(item.household_id, user_id))
 
     user = db.session.get(User, user_id) if user_id else None
     is_admin = bool(user and any(role.name == "admin" for role in getattr(user, "roles", [])))
@@ -636,33 +662,49 @@ def _get_physical_item_detail(item_id: int) -> tuple[Response, int] | Response:
     if not (is_owner or is_admin) and isinstance(item.meta, dict) and "reading_sessions" in item.meta:
         item_meta_payload = {k: v for k, v in item.meta.items() if k != "reading_sessions"}
 
+    owner_duration_summary = _compute_reading_duration_summary(item)
+    household_name = None
+    if item.household_id and (is_owner or is_household_companion or is_admin):
+        from app.db.auth import Household
+
+        hh = db.session.get(Household, item.household_id)
+        household_name = hh.name if hh else None
+
     item_data = {
         "id": item.id,
-        "owner_id": str(item.owner_id) if (is_owner or is_admin or is_borrowed or is_friend) else "Unavailable",
+        "owner_id": str(item.owner_id) if (is_owner or is_admin or is_borrowed or is_friend or is_household_companion) else "Unavailable",
         "is_owner": is_owner,
         "is_borrowed": is_borrowed,
         "is_friend": is_friend,
+        "household_id": item.household_id if (is_owner or is_household_companion or is_admin) else None,
+        "household_name": household_name,
+        "is_household_member": is_household_companion,
         "owner_name": None,
         "owner_count": owner_count,
         "status": item.status,
         "collection_status": item.collection_status,
         "condition": item.condition,
         "local_barcode": item.local_barcode,
-        "physical_location": item.physical_location if (is_owner or is_admin) else None,
+        "physical_location": item.physical_location if (is_owner or is_admin or is_household_companion) else None,
         "visibility": item.visibility,
         "is_hidden": item.is_hidden,
         "manifestation_id": item.manifestation_id,
         "tags": [link.tag.name for link in getattr(item, "tag_links", [])],
         "meta": item_meta_payload,
         "map_insert_present": (item.meta or {}).get("map_insert_present"),
-        "reading_duration_summary": _compute_reading_duration_summary(item),
+        "reading_duration_summary": owner_duration_summary,
+        "my_reading_summary": (
+            get_or_build_my_reading_summary(item, user_id, owner_summary_fallback=owner_duration_summary)
+            if (user_id and (is_owner or is_household_companion or is_borrowed))
+            else None
+        ),
     }
 
     if is_owner or is_admin or is_borrowed:
         item_data["lent_to_user_id"] = item.lent_to_user_id
         item_data["lent_to_name"] = item.lent_to_name
 
-    if is_owner or is_admin or has_read_owners or is_borrowed or is_friend:
+    if is_owner or is_admin or has_read_owners or is_borrowed or is_friend or is_household_companion:
         owner = db.session.get(User, item.owner_id)
         if owner:
             item_data["owner_name"] = owner.display_name or owner.email
@@ -877,7 +919,8 @@ def _parse_update_payload(req) -> tuple[ItemUpdateSchema | None, Response | tupl
 def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | None) -> tuple[Response, int] | Response:
     item = db.session.get(Item, item_id)
     allowed, is_borrower_only = can_mutate_item(user or user_id, item, allow_borrower_status_only=True)
-    if not allowed:
+    is_household_location_editor = (not allowed) and can_edit_household_location(user or user_id, item)
+    if not allowed and not is_household_location_editor:
         return jsonify({"success": False, "data": None, "error": "Item not found"}), 404
 
     assert item is not None
@@ -885,6 +928,41 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
     if err:
         return err
     assert payload is not None
+
+    if is_household_location_editor:
+        extra_keys = set(payload.model_extra or {})
+        disallowed = [f for f in payload.model_fields_set if f != "physical_location"]
+        if disallowed or extra_keys or "physical_location" not in payload.model_fields_set:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "data": None,
+                        "error": "Forbidden: household members may only update physical_location on shared copies",
+                    }
+                ),
+                403,
+            )
+        old_loc = item.physical_location
+        new_loc = payload.physical_location.strip() if (payload.physical_location and payload.physical_location.strip()) else None
+        item.physical_location = new_loc
+        from app.db.core import EntityAuditLog
+
+        db.session.add(
+            EntityAuditLog(
+                entity_type="item",
+                entity_id=item.id,
+                actor_id=user_id,
+                change_type="household_location_update",
+                diff={"physical_location": {"before": old_loc, "after": new_loc}},
+            )
+        )
+        db.session.commit()
+        invalidate_facets_cache(user_id)
+        if item.owner_id:
+            invalidate_facets_cache(item.owner_id)
+        enqueue_fts_reindex("item", item.id)
+        return jsonify({"success": True, "data": {"id": item.id, "physical_location": item.physical_location}, "error": None})
 
     if is_borrower_only:
         # Must be borrower. Borrowers can only update progress status.
@@ -1460,10 +1538,13 @@ def add_item(isbn: str) -> Response | tuple[Response, int]:
         if not payload.lent_to_user_id and not (payload.lent_to_name or "").strip():
             return jsonify({"error": "Lent items require either a borrower user ID or a name.", "code": 400}), 400
 
+    from app.core.household_service import resolve_default_household_id_for_user
+
     visibility, is_hidden = _resolve_item_visibility_and_hidden(user_id, payload_json, payload.is_hidden, payload.visibility)
     item = Item(
         manifestation_id=manifestation.id,
         owner_id=user_id,
+        household_id=resolve_default_household_id_for_user(user_id),
         status=payload.status or "want_to_read",
         collection_status=payload.collection_status,
         local_barcode=payload.local_barcode,
@@ -1588,10 +1669,13 @@ def add_item_by_manifestation(manifestation_id: int) -> Response | tuple[Respons
     if guard_err:
         return guard_err
 
+    from app.core.household_service import resolve_default_household_id_for_user
+
     visibility, is_hidden = _resolve_item_visibility_and_hidden(user_id, payload_json, payload.is_hidden, payload.visibility)
     item = Item(
         manifestation_id=manifestation.id,
         owner_id=user_id,
+        household_id=resolve_default_household_id_for_user(user_id),
         status=payload.status or "want_to_read",
         collection_status=payload.collection_status,
         local_barcode=payload.local_barcode,
@@ -1709,6 +1793,9 @@ def add_items_bulk() -> Response | tuple[Response, int]:
     bulk_visibility, bulk_is_hidden = _resolve_item_visibility_and_hidden(
         user_id, payload_json, schema_is_hidden=payload.is_hidden, schema_visibility=payload.visibility
     )
+    from app.core.household_service import resolve_default_household_id_for_user
+
+    auto_household_id = resolve_default_household_id_for_user(user_id)
     created_items = []
     for man in manifestations:
         status = payload.status
@@ -1724,6 +1811,7 @@ def add_items_bulk() -> Response | tuple[Response, int]:
         item = Item(
             manifestation_id=man.id,
             owner_id=user_id,
+            household_id=auto_household_id,
             status=status,
             collection_status=payload.collection_status,
             visibility=bulk_visibility,
@@ -1900,9 +1988,12 @@ def add_item_manual() -> Response | tuple[Response, int]:
         visibility, is_hidden = _resolve_item_visibility_and_hidden(
             user_id, data, getattr(payload, "is_hidden", None), getattr(payload, "visibility", None)
         )
+        from app.core.household_service import resolve_default_household_id_for_user
+
         item = Item(
             manifestation_id=manifestation.id,
             owner_id=user_id,
+            household_id=resolve_default_household_id_for_user(user_id),
             status=payload.status or default_status,
             collection_status=payload.collection_status,
             local_barcode=payload.local_barcode,
@@ -1974,10 +2065,13 @@ def create_item() -> Response | tuple[Response, int]:
         if not payload.lent_to_user_id and not (payload.lent_to_name or "").strip():
             return jsonify({"error": "Lent items require either a borrower user ID or a name.", "code": 400}), 400
 
+    from app.core.household_service import resolve_default_household_id_for_user
+
     visibility, is_hidden = _resolve_item_visibility_and_hidden(user_id, payload_json, payload.is_hidden, payload.visibility)
     item = Item(
         manifestation_id=manifestation.id,
         owner_id=user_id,
+        household_id=resolve_default_household_id_for_user(user_id),
         status=payload.status or "want_to_read",
         collection_status=payload.collection_status or "available",
         local_barcode=payload.local_barcode,
@@ -2127,6 +2221,8 @@ def toggle_item_visibility(item_id: int):
     item = db.session.get(Item, item_id)
     allowed, _ = can_mutate_item(user_id, item)
     if not allowed or item is None:
+        if item is not None and can_edit_household_location(user_id, item):
+            return jsonify({"success": False, "data": None, "error": "Forbidden: only the item owner may change visibility"}), 403
         # Return 404 even if forbidden to prevent data leakage (BOLA protection)
         return jsonify({"success": False, "data": None, "error": "Item not found"}), 404
 
@@ -2416,3 +2512,180 @@ def get_item_by_barcode(barcode: str) -> tuple[Response, int]:
         ),
         200,
     )
+
+
+@api_bp.route("/items/bulk/household", methods=["PATCH"])
+@limiter.limit("30 per minute", override_defaults=True)
+@require_auth
+@require_permission(PermissionName.WRITE_ITEM)
+def bulk_update_item_household() -> Response | tuple[Response, int]:
+    """Link or unlink owned items to/from an active Household (C190)."""
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": "Unauthorized"}), 401
+
+    hub_guard = reject_if_federation_head_item_write()
+    if hub_guard is not None:
+        return hub_guard
+
+    payload_json = request.get_json(silent=True)
+    if not isinstance(payload_json, dict):
+        return invalid_json_payload_response()
+
+    try:
+        payload = BulkItemHouseholdSchema(**payload_json)
+    except ValidationError as exc:
+        return jsonify({"success": False, "data": None, "error": "Invalid payload", "details": str(exc)}), 400
+
+    from app.core.household_service import is_household_member
+
+    if payload.household_id is not None and not is_household_member(payload.household_id, user_id):
+        return jsonify({"success": False, "data": None, "error": "Forbidden: not a member of target household"}), 403
+
+    unique_ids = list(dict.fromkeys(payload.item_ids))
+    all_found = db.session.execute(select(Item).where(Item.id.in_(unique_ids))).scalars().all()
+    if len(all_found) != len(unique_ids):
+        return jsonify({"success": False, "data": None, "error": "One or more items not found"}), 404
+
+    if any(str(item.owner_id) != str(user_id) for item in all_found):
+        return jsonify({"success": False, "data": None, "error": "Forbidden: you do not own all selected items"}), 403
+
+    for item in all_found:
+        item.household_id = payload.household_id
+
+    db.session.commit()
+    invalidate_facets_cache(user_id)
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "data": {
+                    "updated_count": len(all_found),
+                    "household_id": payload.household_id,
+                    "item_ids": unique_ids,
+                },
+                "error": None,
+            }
+        ),
+        200,
+    )
+
+
+def _authorize_personal_reading_access(
+    item_id: int, *, write: bool = False
+) -> tuple[Item | None, uuid.UUID | None, tuple[Response, int] | None]:
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return None, None, (jsonify({"error": "Unauthorized", "code": 401}), 401)
+    if item_id <= 0:
+        return None, None, (jsonify({"error": "Item not found", "code": 404}), 404)
+
+    item = db.session.get(Item, item_id)
+    if item is None:
+        return None, None, (jsonify({"error": "Item not found", "code": 404}), 404)
+
+    user = db.session.get(User, user_id)
+    if not can_read_item(user or user_id, item):
+        return None, None, (jsonify({"error": "Item not found", "code": 404}), 404)
+
+    if write:
+        from app.core.household_service import is_household_member
+
+        is_owner = str(item.owner_id) == str(user_id)
+        is_borrower = bool(item.lent_to_user_id and str(item.lent_to_user_id) == str(user_id))
+        is_hh = bool(item.household_id and is_household_member(item.household_id, user_id))
+        if not (is_owner or is_borrower or is_hh):
+            return (
+                None,
+                None,
+                (
+                    jsonify(
+                        {"error": "Forbidden: only owner, borrower, or household members may track personal reading here", "code": 403}
+                    ),
+                    403,
+                ),
+            )
+
+    uid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+    return item, uid, None
+
+
+@api_bp.route("/items/<int:item_id>/my-reading", methods=["GET"])
+@limiter.limit("120 per minute", override_defaults=True)
+@require_auth
+def get_my_item_reading(item_id: int) -> tuple[Response, int]:
+    """Return caller's isolated personal reading progress on an accessible physical Item."""
+    item, uid, err = _authorize_personal_reading_access(item_id, write=False)
+    if err or item is None or uid is None:
+        assert err is not None
+        return err
+
+    from app.core.household_service import get_or_build_my_reading_summary
+
+    owner_summary = _compute_reading_duration_summary(item)
+    summary = get_or_build_my_reading_summary(item, uid, owner_summary_fallback=owner_summary)
+    return jsonify({"success": True, "data": summary, "error": None}), 200
+
+
+@api_bp.route("/items/<int:item_id>/my-reading", methods=["PUT"])
+@limiter.limit("60 per minute", override_defaults=True)
+@require_auth
+def update_my_item_reading(item_id: int) -> tuple[Response, int]:
+    """Update caller's isolated personal reading status on an accessible/household Item."""
+    guard_err = reject_if_federation_head_item_write()
+    if guard_err:
+        return guard_err
+
+    item, uid, err = _authorize_personal_reading_access(item_id, write=True)
+    if err or item is None or uid is None:
+        assert err is not None
+        return err
+
+    raw = request.get_json(silent=True)
+    if not isinstance(raw, dict):
+        return invalid_json_payload_response()
+    try:
+        payload = MyReadingUpdateSchema(**raw)
+    except ValidationError as exc:
+        return jsonify({"error": f"Invalid payload: {exc}", "code": 400}), 400
+
+    from app.core.household_service import upsert_my_reading_status
+
+    summary = upsert_my_reading_status(item, uid, payload.status)
+    return jsonify({"success": True, "data": summary, "error": None}), 200
+
+
+@api_bp.route("/items/<int:item_id>/my-reading/sessions", methods=["POST"])
+@limiter.limit("60 per hour", override_defaults=True)
+@require_auth
+def log_my_item_reading_session(item_id: int) -> tuple[Response, int]:
+    """Log an isolated personal reading session on an accessible/household Item."""
+    guard_err = reject_if_federation_head_item_write()
+    if guard_err:
+        return guard_err
+
+    item, uid, err = _authorize_personal_reading_access(item_id, write=True)
+    if err or item is None or uid is None:
+        assert err is not None
+        return err
+
+    raw = request.get_json(silent=True)
+    if not isinstance(raw, dict):
+        return invalid_json_payload_response()
+    try:
+        payload = ReadingSessionCreateSchema(**raw)
+    except ValidationError as exc:
+        return jsonify({"error": f"Invalid payload: {exc}", "code": 400}), 400
+
+    from app.core.household_service import append_my_reading_session
+
+    summary = append_my_reading_session(
+        item,
+        uid,
+        duration_minutes=payload.duration_minutes,
+        pages_read=payload.pages_read,
+        note=payload.note,
+        max_sessions=_MAX_READING_SESSIONS_STORED,
+    )
+    return jsonify({"success": True, "data": {"reading_duration_summary": summary, "my_reading": summary}, "error": None}), 201

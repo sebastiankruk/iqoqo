@@ -726,6 +726,16 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         op_params.append(location_param)
                     if not any(isinstance(p, dict) and p.get("name") == "owner_username" for p in op_params):
                         op_params.append(owner_username_param)
+                    if not any(isinstance(p, dict) and p.get("name") == "household_id" for p in op_params):
+                        op_params.append(
+                            {
+                                "name": "household_id",
+                                "in": "query",
+                                "required": False,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Optional active Household ID filter when scope=household.",
+                            }
+                        )
                 elif openapi_path in ("/api/profile/friends/search", "/api/v1/profile/friends/search") and method == "get":
                     op_params = operation.setdefault("parameters", [])
                     for q_param in (
@@ -837,7 +847,19 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 "in": "query",
                                 "required": False,
                                 "schema": {"type": "string"},
-                                "description": "Comma-separated owner-scoped physical_location filter.",
+                                "description": "Comma-separated owner-scoped or household-scoped physical_location filter.",
+                            }
+                        )
+                    if openapi_path in ("/api/stats/facets", "/api/v1/stats/facets") and not any(
+                        isinstance(p, dict) and p.get("name") == "household_id" for p in op_params
+                    ):
+                        op_params.append(
+                            {
+                                "name": "household_id",
+                                "in": "query",
+                                "required": False,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Optional Household ID when scope=household.",
                             }
                         )
                 elif (
@@ -1142,6 +1164,158 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             "description": "Reading session logged successfully.",
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
                         }
+                elif openapi_path in ("/api/items/{item_id}/my-reading", "/api/v1/items/{item_id}/my-reading") and method == "put":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["status"],
+                                    "properties": {
+                                        "status": {"type": "string", "maxLength": 50},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/items/{item_id}/my-reading/sessions", "/api/v1/items/{item_id}/my-reading/sessions")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["duration_minutes"],
+                                    "properties": {
+                                        "duration_minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                                        "pages_read": {"type": ["integer", "null"], "minimum": 1, "maximum": 5000},
+                                        "note": {"type": ["string", "null"], "maxLength": 280},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Personal reading session logged successfully.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif openapi_path in ("/api/items/bulk/household", "/api/v1/items/bulk/household") and method == "patch":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["item_ids"],
+                                    "properties": {
+                                        "item_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                                        "household_id": {"type": ["integer", "null"], "minimum": 1},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path in ("/api/households", "/api/v1/households") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["name"],
+                                    "properties": {
+                                        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+                                        "description": {"type": ["string", "null"], "maxLength": 2000},
+                                        "auto_share_items": {"type": "boolean", "default": True},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Household created.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif openapi_path in ("/api/households/{household_id}", "/api/v1/households/{household_id}") and method == "patch":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 120},
+                                        "description": {"type": ["string", "null"], "maxLength": 2000},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/households/{household_id}/membership", "/api/v1/households/{household_id}/membership")
+                    and method == "patch"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "auto_share_items": {"type": ["boolean", "null"]},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                        "unshare_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/households/{household_id}/invites", "/api/v1/households/{household_id}/invites")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "role": {"type": "string", "enum": ["member", "owner"], "default": "member"},
+                                        "max_uses": {"type": "integer", "minimum": 1, "maximum": 100, "default": 5},
+                                        "expires_in_hours": {"type": ["integer", "null"], "minimum": 1, "maximum": 2160, "default": 168},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Household invite link generated.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif (
+                    openapi_path in ("/api/households/invites/{token}/accept", "/api/v1/households/invites/{token}/accept")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "auto_share_items": {"type": "boolean", "default": True},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
                 elif openapi_path in ("/api/sharing", "/api/sharing/") and method == "post":
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {

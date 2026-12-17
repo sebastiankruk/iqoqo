@@ -206,6 +206,7 @@ class ItemSearchFilters:
     include_hidden: bool = True
     scope: str = "personal"
     friend_ids: list[Any] | None = None
+    household_ids: list[int] | None = None
     visibility: list[str] | None = None
     locations: list[str] | None = None
     excluded_formats: tuple[str, ...] | list[str] | None = None
@@ -560,6 +561,12 @@ class SearchService:
                 extra_filters_sql = " AND i.owner_id IN :friend_ids AND i.visibility IN ('public', 'friends_only', 'shared')"
             else:
                 extra_filters_sql = " AND 1=0"
+        elif filters.scope == "household":
+            if filters.household_ids:
+                params["household_ids"] = tuple(int(hid) for hid in filters.household_ids)
+                extra_filters_sql = " AND i.household_id IN :household_ids"
+            else:
+                extra_filters_sql = " AND 1=0"
         elif borrowed_only:
             extra_filters_sql = " AND i.lent_to_user_id = :user_id"
         elif filters.owner_only:
@@ -647,7 +654,7 @@ class SearchService:
 
         if not filters.include_hidden:
             extra_filters_sql += " AND i.is_hidden = FALSE"
-        elif filters.scope != "friends":
+        elif filters.scope not in ("friends", "household"):
             extra_filters_sql += " AND (i.owner_id = :user_id OR i.lent_to_user_id = :user_id OR i.visibility != 'private')"
 
         if filters.visibility:
@@ -675,7 +682,10 @@ class SearchService:
             loc_tuple = tuple(str(loc).strip() for loc in filters.locations if str(loc).strip())
             if loc_tuple:
                 params["location_filter"] = loc_tuple
-                extra_filters_sql += " AND i.owner_id = :user_id AND i.physical_location IN :location_filter"
+                if filters.scope == "household":
+                    extra_filters_sql += " AND i.physical_location IN :location_filter"
+                else:
+                    extra_filters_sql += " AND i.owner_id = :user_id AND i.physical_location IN :location_filter"
 
         count_sql = f"""
         SELECT count(i.id) FROM {catalog_prefix}manifestations m
@@ -718,6 +728,10 @@ class SearchService:
             rows_stmt = rows_stmt.bindparams(bindparam("format_filter", expanding=True))
         if "excluded_formats" in params:
             count_stmt = count_stmt.bindparams(bindparam("excluded_formats", expanding=True))
+            rows_stmt = rows_stmt.bindparams(bindparam("excluded_formats", expanding=True))
+        if "household_ids" in params:
+            count_stmt = count_stmt.bindparams(bindparam("household_ids", expanding=True))
+            rows_stmt = rows_stmt.bindparams(bindparam("household_ids", expanding=True))
             rows_stmt = rows_stmt.bindparams(bindparam("excluded_formats", expanding=True))
         if "mixed_category_formats" in params:
             count_stmt = count_stmt.bindparams(bindparam("mixed_category_formats", expanding=True))
@@ -767,6 +781,7 @@ class SearchService:
             include_hidden,
             scope,
             friend_ids,
+            household_ids,
             visibility,
             locations,
             excluded_formats,
@@ -796,6 +811,11 @@ class SearchService:
                     Item.owner_id.in_(friend_ids),
                     Item.visibility.in_(["public", "friends_only", "shared"]),
                 )
+            else:
+                query = query.filter(db.false())
+        elif scope == "household":
+            if household_ids:
+                query = query.filter(Item.household_id.in_(household_ids))
             else:
                 query = query.filter(db.false())
         elif borrowed_only:
@@ -838,7 +858,7 @@ class SearchService:
 
         if not filters.include_hidden:
             query = query.filter(Item.is_hidden.is_(False))
-        elif scope != "friends":
+        elif scope not in ("friends", "household"):
             query = query.filter(db.or_(Item.owner_id == user_id, Item.lent_to_user_id == user_id, Item.visibility != "private"))
 
         if visibility:
@@ -865,7 +885,10 @@ class SearchService:
         if locations:
             loc_list = [str(loc).strip() for loc in locations if str(loc).strip()]
             if loc_list:
-                query = query.filter(Item.owner_id == user_id, Item.physical_location.in_(loc_list))
+                if scope == "household":
+                    query = query.filter(Item.physical_location.in_(loc_list))
+                else:
+                    query = query.filter(Item.owner_id == user_id, Item.physical_location.in_(loc_list))
 
         if excluded_formats:
             excl_lower = [str(f).strip().lower() for f in excluded_formats if str(f).strip()]

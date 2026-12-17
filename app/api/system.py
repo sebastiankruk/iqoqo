@@ -303,6 +303,7 @@ def get_faceted_stats():
     """
     scope_param = request.args.get("scope", "user").strip().lower()
     friend_ids_list = None
+    household_ids_list = None
     if scope_param in ("all", "global"):
         resolved_scope = "all"
         owner_id = None
@@ -316,6 +317,15 @@ def get_faceted_stats():
             friend_ids_list, friend_err, friend_status = resolve_scoped_friend_ids(owner_id, owner_username)
             if friend_err:
                 return jsonify({"error": friend_err, "code": friend_status}), friend_status
+    elif scope_param == "household":
+        resolved_scope = "household"
+        owner_id = getattr(g, "user_id", None)
+        household_id_param = request.args.get("household_id", type=int)
+        from app.core.household_service import resolve_scoped_household_ids
+
+        household_ids_list, hh_err, hh_status = resolve_scoped_household_ids(owner_id, household_id_param)
+        if hh_err:
+            return jsonify({"error": hh_err, "code": hh_status}), hh_status
     else:
         resolved_scope = "own"
         owner_id = getattr(g, "user_id", None)
@@ -372,6 +382,7 @@ def get_faceted_stats():
         locations=locations_list,
         scope=resolved_scope,
         friend_ids=friend_ids_list,
+        household_ids=household_ids_list,
     )
     return jsonify({"success": True, "data": stats, "error": None})
 

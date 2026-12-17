@@ -805,3 +805,108 @@ class WorkLinkCreateRequest(BaseModel):
     target_work_id: int = Field(ge=1)
     relation_type: str = Field(default="is_adaptation_of", max_length=64)
     notes: str | None = Field(default=None, max_length=2000)
+
+
+class HouseholdCreateSchema(BaseModel):
+    """Request body for creating a Household (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    auto_share_items: bool = Field(default=True)
+    backfill_existing_items: bool = Field(default=False)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        """Trim household name and ensure it is non-empty."""
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Household name cannot be blank")
+        return cleaned
+
+
+class HouseholdUpdateSchema(BaseModel):
+    """Request body for updating Household details (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def validate_optional_name(cls, v: str | None) -> str | None:
+        """Trim optional household name and reject blank strings."""
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Household name cannot be blank")
+        return cleaned
+
+
+class HouseholdMembershipUpdateSchema(BaseModel):
+    """Request body for updating caller's household sharing preferences (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    auto_share_items: bool | None = Field(default=None)
+    backfill_existing_items: bool = Field(default=False)
+    unshare_existing_items: bool = Field(default=False)
+
+
+class HouseholdInviteCreateSchema(BaseModel):
+    """Request body for creating a hashed household invite link (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["member", "owner"] = Field(default="member")
+    max_uses: int = Field(default=5, ge=1, le=100)
+    expires_in_hours: int | None = Field(default=168, ge=1, le=2160)
+
+
+class HouseholdInviteAcceptSchema(BaseModel):
+    """Request body for accepting a household invite token (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    auto_share_items: bool = Field(default=True)
+    backfill_existing_items: bool = Field(default=False)
+
+
+class BulkItemHouseholdSchema(BaseModel):
+    """Request body for linking or unlinking items to a Household (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[int] = Field(..., min_length=1, max_length=250)
+    household_id: int | None = Field(default=None, ge=1)
+
+    @field_validator("item_ids")
+    @classmethod
+    def validate_household_item_ids(cls, v: list[int]) -> list[int]:
+        """Validate all item IDs are positive integers."""
+        if any(item_id <= 0 for item_id in v):
+            raise ValueError("All item_ids must be positive integers")
+        return v
+
+
+class MyReadingUpdateSchema(BaseModel):
+    """Request body for updating caller's personal reading status on an accessible Item (C190)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str = Field(..., min_length=1, max_length=50)
+
+    @field_validator("status")
+    @classmethod
+    def validate_reading_status(cls, v: str) -> str:
+        """Validate reading status against allowed ITEM_STATUSES."""
+        from app.db.core import ITEM_STATUSES
+
+        cleaned = v.strip().lower()
+        if cleaned not in ITEM_STATUSES:
+            raise ValueError(f"Invalid reading status '{v}'")
+        return cleaned

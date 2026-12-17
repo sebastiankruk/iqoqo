@@ -799,7 +799,16 @@ def _scan_to_library(
                 existing_items = list(existing_work_items)
                 match_level = "work"
 
-        if existing_items:
+        from app.core.household_service import build_household_scan_matches
+
+        work_id_for_scan = (
+            manifestation.expression.work_id
+            if manifestation.expression and isinstance(getattr(manifestation.expression, "work_id", None), int)
+            else None
+        )
+        household_matches = build_household_scan_matches(user_id, manifestation.id, work_id=work_id_for_scan)
+
+        if existing_items or household_matches:
             existing_payload = [
                 {
                     "id": it.id,
@@ -812,17 +821,24 @@ def _scan_to_library(
                 }
                 for it in existing_items
             ]
+            dup_status = "duplicate_item_confirmation_required" if existing_items else "household_duplicate_confirmation_required"
+            dup_msg = "You already own a copy of this item" if existing_items else "A household member already owns a copy of this item"
             return (
                 jsonify(
                     {
                         "success": False,
-                        "error": "You already own a copy of this item",
+                        "error": dup_msg,
                         "code": 409,
                         "data": {
-                            "status": "duplicate_item_confirmation_required",
-                            "match_level": match_level,
+                            "status": dup_status,
+                            "match_level": (
+                                match_level
+                                if existing_items
+                                else ("manifestation" if any(m["exact_manifestation"] for m in household_matches) else "work")
+                            ),
                             "manifestation_id": manifestation.id,
                             "existing_items": existing_payload,
+                            "household_matches": household_matches,
                         },
                     }
                 ),
@@ -844,10 +860,15 @@ def _scan_to_library(
         visibility = user_default_visibility or "private"
         is_hidden = visibility != "public"
 
+    from app.core.household_service import resolve_default_household_id_for_user
+
+    auto_household_id = resolve_default_household_id_for_user(user_id) if (user_id and collection_status != "wish_list") else None
+
     # Assign dynamically passed collection_status (Library vs Wishlist)
     new_item = Item(
         manifestation_id=manifestation.id,
         owner_id=user_id,
+        household_id=auto_household_id,
         status=default_progress,
         collection_status=collection_status,
         lent_to_user_id=uuid.UUID(payload.lent_to_user_id) if payload.lent_to_user_id else None,

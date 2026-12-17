@@ -427,6 +427,13 @@ export function ItemCard({
                     Borrowed
                   </span>
                 )}
+                {!isCatalog && !itemObj?.is_owner && (itemObj?.owner_display_name || itemObj?.owner_name) && (
+                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+                    {itemObj.household_id ? "Home · " : ""}
+                    {itemObj.owner_display_name || itemObj.owner_name}
+                    {itemObj.physical_location ? ` · ${itemObj.physical_location}` : ""}
+                  </span>
+                )}
                 {isCatalog && userOwns && userItemId && (
                   <button
                     type="button"
@@ -589,6 +596,13 @@ export function ItemCard({
               <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-accent">
                 <span className="inline-block h-3 w-3 rounded-full bg-accent/20" />
                 Borrowed
+              </div>
+            )}
+            {!isCatalog && !itemObj?.is_owner && (itemObj?.owner_display_name || itemObj?.owner_name) && (
+              <div className="mt-1 truncate text-[10px] font-medium text-muted-foreground">
+                {itemObj.household_id ? "Home · " : ""}
+                {itemObj.owner_display_name || itemObj.owner_name}
+                {itemObj.physical_location ? ` · ${itemObj.physical_location}` : ""}
               </div>
             )}
             {!isCatalog && (item as Item).is_hidden && (

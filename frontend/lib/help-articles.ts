@@ -577,6 +577,12 @@ What do you do with items that never had a barcode in the first place—like a 1
 
 * **People & Collections Hub (\`/friends\`):** Open **Friends & Collections** from your user avatar menu to search discoverable \`public\` and \`friends_only\` local collectors without exposing private accounts or emails, resolve federated \`@user@domain\` handles via WebFinger, browse the Community Directory, and click straight into accepted friends' collections (\`/u/[username]\` or federated outboxes).
 * **One-Click Friend Requests & Filtering:** Visiting any public collector's \`/u/[username]\` page lets signed-in users send or accept friend requests inline and jump into \`/collection?scope=friends&owner_username=[friend]\`, where the friend selector filters shelves across all active facets!
+
+---
+
+## 7. Family / Home Shared Household Collections (\`/household\`)
+
+* **FRBR-Pure Home Library (\`/household\`):** Create a Household group from your user avatar menu (**Home / Household**) and invite family members via SHA-256 hashed single-use/multi-use invite links (\`/household/join/[token]\`, guarded by \`Referrer-Policy: no-referrer\` and explicit POST confirmation). Every copy keeps its individual owner provenance while gaining shared **Home / Family** browsing (\`/collection?scope=household\`), shared **Physical Location** shelf editing, household-aware duplicate warnings during \`/scan\`, and isolated **My Reading Status / Session** logs per household member.
 `,
       pl: `Na pierwszy rzut oka iqoqo wygląda jak spokojny, osobisty katalog Twoich zbiorów. Wystarczy jednak zajrzeć nieco głębiej, aby odkryć bogaty zestaw narzędzi ochrony prywatności, precyzyjne mechanizmy udostępniania oraz wielopoziomowe funkcje społecznościowe stworzone z myślą o rodzinach, klubach kolekcjonerskich i sieci znajomych w federacji.
 
@@ -677,6 +683,12 @@ Co zrobić z pozycjami, które nigdy nie miały fabrycznego kodu kreskowego — 
 
 * **Centrum znajomych i kolekcji (\`/friends\`):** Otwórz **Znajomi i kolekcje** z menu awatara, aby wyszukiwać kolekcjonerów o widoczności \`public\` i \`friends_only\` (bez ujawniania kont prywatnych ani adresów e-mail), odpytywać zdalne konta \`@user@domena\` przez WebFinger, przeglądać Katalog społeczności oraz przechodzić wprost do półek zaakceptowanych znajomych (\`/u/[username]\` lub kolekcji federacyjnych).
 * **Zaproszenia z poziomu profilu i filtrowanie w kolekcji:** Na stronie \`/u/[username]\` zalogowani użytkownicy mogą jednym kliknięciem wysłać lub zaakceptować zaproszenie oraz przejść do widoku \`/collection?scope=friends&owner_username=[znajomy]\`, gdzie selektor znajomego zawęża wyniki we wszystkich aktywnych fasetkach!
+
+---
+
+## 7. Wspólna kolekcja domowa / rodzinna (\`/household\`)
+
+* **Domowa biblioteka zgodna z FRBR (\`/household\`):** Utwórz Gospodarstwo domowe z menu awatara (**Dom i rodzina**) i zapraszaj bliskich bezpiecznymi linkami haszowanymi SHA-256 (\`/household/join/[token]\`, z nagłówkiem \`Referrer-Policy: no-referrer\` i jawnym potwierdzeniem POST). Każdy egzemplarz zachowuje indywidualnego właściciela, zyskując wspólny widok **Dom / Rodzina** (\`/collection?scope=household\`), wspólną edycję **Lokalizacji fizycznej** na półkach, ostrzeżenia przed duplikatami podczas skanowania (\`/scan\`) oraz niezależne śledzenie statusu i sesji czytania (**Mój status czytania**) dla każdego domownika.
 `,
     },
   },

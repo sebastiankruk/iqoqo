@@ -52,7 +52,9 @@ public class MainActivity extends BridgeActivity {
                             "/work/",
                             "/expression/",
                             "/u/",
-                            "/share/"
+                            "/share/",
+                            "/household/join/",
+                            "/household/"
                         };
 
                         for (String prefix : dynamicPrefixes) {

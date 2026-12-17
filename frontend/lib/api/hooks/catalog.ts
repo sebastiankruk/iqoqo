@@ -37,6 +37,7 @@ import type {
   ManifestationStats,
 } from "@/types/frbr";
 
+import { getMyItemReading, logMyItemReadingSession, updateMyItemReading } from "../households";
 import { createSemanticLink, deleteSemanticLinkById, getEntitySemanticLinks } from "../admin";
 import { queryKeys } from "./query-keys";
 
@@ -175,7 +176,7 @@ export function useInfiniteItems(
   includePublic = false,
   lodAuthority?: string,
   lodStatus?: string,
-  scope?: "personal" | "friends" | "global",
+  scope?: "personal" | "friends" | "household" | "global",
   hasMap?: boolean,
   visibility?: string[],
   expressionKind?: string,
@@ -800,6 +801,58 @@ export function useLogReadingSession(itemId: number) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      queryClient.invalidateQueries({ queryKey: ["manifestation"] });
+    },
+  });
+}
+
+/**
+ * Fetch caller's isolated personal reading progress on an item.
+ *
+ * @param itemId - Physical Item ID
+ * @param enabled - Whether the query should execute
+ * @returns Personal reading summary query result
+ */
+export function useMyItemReading(itemId: number, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.item(itemId), "my-reading"] as const,
+    queryFn: () => getMyItemReading(itemId),
+    enabled: enabled && itemId > 0,
+  });
+}
+
+/**
+ * Update caller's isolated personal reading status on an accessible/household item.
+ *
+ * @param itemId - Physical Item ID
+ * @returns Mutation for updating personal reading status
+ */
+export function useUpdateMyItemReading(itemId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (status: string) => updateMyItemReading(itemId, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.item(itemId), "my-reading"] });
+      queryClient.invalidateQueries({ queryKey: ["works", "shelf"] });
+      queryClient.invalidateQueries({ queryKey: ["manifestation"] });
+    },
+  });
+}
+
+/**
+ * Log an isolated reading session for the caller on an accessible/household item.
+ *
+ * @param itemId - Physical Item ID
+ * @returns Mutation for logging an isolated reading session
+ */
+export function useLogMyItemReadingSession(itemId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: LogReadingSessionPayload) => logMyItemReadingSession(itemId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.item(itemId), "my-reading"] });
       queryClient.invalidateQueries({ queryKey: ["manifestation"] });
     },
   });
