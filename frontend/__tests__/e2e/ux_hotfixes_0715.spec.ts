@@ -179,8 +179,10 @@ test.describe("v0.7.15 UX Hotfixes", () => {
     await expect(page.getByText("All Items")).toBeVisible();
     await expect(page.getByText("99").first()).toBeVisible();
 
-    // Click again (now labelled Global) to switch back to Personal scope
+    // Cycle through Home / Family scope back to Personal scope
     await page.getByRole("button", { name: /global/i }).click();
+    await expect(page.getByRole("button", { name: /home \/ family/i })).toBeVisible();
+    await page.getByRole("button", { name: /home \/ family/i }).click();
     await expect(page.getByText("My Items")).toBeVisible();
     await expect(page.getByText("2").first()).toBeVisible();
   });

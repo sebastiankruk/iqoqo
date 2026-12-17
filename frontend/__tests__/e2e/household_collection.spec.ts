@@ -306,7 +306,7 @@ test.describe("Family / Home Shared Household Collection Lifecycle (C190)", () =
     // 2. Browse Home / Family collection scope
     await page.goto("/collection?scope=household");
     await expect(page.getByTestId("scope-household-tab")).toBeVisible();
-    await expect(page.getByText("The Hobbit")).toBeVisible();
+    await expect(page.getByTestId("card-title").filter({ hasText: "The Hobbit" })).toBeVisible();
 
     // 3. Edit shelf location + log personal reading on partner's shared copy
     await page.goto("/item/42");
