@@ -849,8 +849,8 @@ EOF
   [ "$status" -eq 0 ]
   grep -q -- '-e PGUSER=iqoqo_admin' "${docker_log}"
   grep -q -- 'ON_ERROR_STOP=1' "${docker_log}"
-  [ "$(stat -c '%a' "${proj}/app/static/covers")" = "750" ]
-  [ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" = "640" ]
+  [ "$(stat -c '%a' "${proj}/app/static/covers")" = "755" ]
+  [ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" = "644" ]
   [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers")" = "750" ]
   [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers/r1.jpg")" = "640" ]
 

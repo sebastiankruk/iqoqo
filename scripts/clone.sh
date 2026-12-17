@@ -293,8 +293,10 @@ if [ "$(id -u)" -eq 0 ]; then
     chown -R 10001:10001 "${DST_DIR}/app/static" "${DST_DIR}/exports" 2>/dev/null || true
 fi
 chmod 0755 "${DST_DIR}/app/static" 2>/dev/null || true
-find "${DST_DIR}/app/static" "${DST_DIR}/exports" -type d -exec chmod 0750 {} + 2>/dev/null || true
-find "${DST_DIR}/app/static" "${DST_DIR}/exports" -type f -exec chmod 0640 {} + 2>/dev/null || true
+find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type d -exec chmod 0755 {} + 2>/dev/null || true
+find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type f -exec chmod 0644 {} + 2>/dev/null || true
+find "${DST_DIR}/app/static/uploads" "${DST_DIR}/exports" -type d -exec chmod 0750 {} + 2>/dev/null || true
+find "${DST_DIR}/app/static/uploads" "${DST_DIR}/exports" -type f -exec chmod 0640 {} + 2>/dev/null || true
 
 echo "🎉 Data clone complete from '$SRC_NAME' to '$DST_NAME'!"
 if [ "$DST_NAME" = "preview" ]; then

@@ -326,8 +326,10 @@ ensure-secrets: ## Ensure required secrets exist in environment file (ENV_FILE d
 ensure-mount-perms: ## Ensure host bind-mount paths exist with container-safe permissions
 	@mkdir -p app/static/covers app/static/gallery app/static/uploads/raw_covers exports data/keys
 	@chmod 0755 app/static app/static/uploads 2>/dev/null || true
-	@find app/static/covers app/static/gallery app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true
-	@find app/static/covers app/static/gallery app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true
+	@find app/static/covers app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true
+	@find app/static/covers app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true
+	@find app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true
+	@find app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true
 	@chmod 0750 exports data 2>/dev/null || true
 	@if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 app/static/covers app/static/gallery app/static/uploads/raw_covers exports data 2>/dev/null || true; fi
 	@if [ -d data/federation_keys ]; then chmod 0700 data/federation_keys 2>/dev/null || true; find data/federation_keys -type f -exec chmod 0600 {} + 2>/dev/null || true; fi
@@ -411,8 +413,10 @@ preview-up: ensure-mount-perms ## Start preview stack in DEPLOY_DIR (/opt/pre.iq
 	@if [ -d "$(DEPLOY_DIR)" ]; then \
 		mkdir -p $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data/keys; \
 		chmod 0755 $(DEPLOY_DIR)/app/static $(DEPLOY_DIR)/app/static/uploads 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true; \
 		chmod 0750 $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; \
 		if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; fi; \
 		if [ -d "$(DEPLOY_DIR)/data/federation_keys" ]; then chmod 0700 "$(DEPLOY_DIR)/data/federation_keys" 2>/dev/null || true; find "$(DEPLOY_DIR)/data/federation_keys" -type f -exec chmod 0600 {} + 2>/dev/null || true; fi; \

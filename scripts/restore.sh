@@ -191,7 +191,7 @@ while IFS= read -r -d '' asset_archive; do
     tar -xzf "${asset_archive}" --no-same-owner -C "${PROJECT_ROOT}"
 done < <(find "${UNPACKED_DIR}" -maxdepth 1 -type f -name "*_*.tar.gz" -print0 2>/dev/null || true)
 
-# 3. Enforce container UID 10001 readable media permissions (0750/0640)
+# 3. Enforce nginx-readable public media (0755/0644) and UID 10001 internal media permissions (0750/0640)
 if [ -d "${PROJECT_ROOT}/app/static" ]; then
     chmod 0755 "${PROJECT_ROOT}/app/static" 2>/dev/null || true
 fi
@@ -201,17 +201,26 @@ if [ -d "${PROJECT_ROOT}/app/static/uploads" ]; then
         chown 10001:10001 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
     fi
 fi
-for media_rel in "app/static/covers" "app/static/gallery" "app/static/uploads/raw_covers"; do
+for media_rel in "app/static/covers" "app/static/gallery"; do
     media_dir="${PROJECT_ROOT}/${media_rel}"
     if [ -d "${media_dir}" ]; then
-        log "🔓 Setting container-readable media permissions on ${media_rel} (0750/0640)..."
+        log "🔓 Setting nginx & container readable media permissions on ${media_rel} (0755/0644)..."
         if [ "$(id -u)" -eq 0 ]; then
             chown -R 10001:10001 "${media_dir}" 2>/dev/null || true
         fi
-        find "${media_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
-        find "${media_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+        find "${media_dir}" -type d -exec chmod 0755 {} + 2>/dev/null || true
+        find "${media_dir}" -type f -exec chmod 0644 {} + 2>/dev/null || true
     fi
 done
+raw_covers_dir="${PROJECT_ROOT}/app/static/uploads/raw_covers"
+if [ -d "${raw_covers_dir}" ]; then
+    log "🔓 Setting container-readable media permissions on app/static/uploads/raw_covers (0750/0640)..."
+    if [ "$(id -u)" -eq 0 ]; then
+        chown -R 10001:10001 "${raw_covers_dir}" 2>/dev/null || true
+    fi
+    find "${raw_covers_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+    find "${raw_covers_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+fi
 
 # 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
 if [ -d "${PROJECT_ROOT}/data" ]; then
