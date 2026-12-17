@@ -498,18 +498,32 @@ Retrieve all series memberships and sequence positions for a specific Work.
 
 ### `POST /api/works/<id>/series`
 
-Attach a Work to a container series Work with an optional sequence number.
+Attach or update a Work inside a container series Work with decimal sequence ordering (`sequence_order`), optional `volume_label`, and provenance `source` (`manual` default). Accepts either `series_work_id` or `series_title` (resolves or creates a `work_kind="series"` container).
 
-**Authentication:** Required (`write:metadata` permission)
+**Authentication:** Required (`write:metadata` permission, blocked when `FEDERATION_HEAD_MODE=true`)
 
 **Payload:**
 
 ```json
 {
   "series_work_id": 101,
-  "sequence": 1
+  "sequence": 1,
+  "sequence_order": 1.5,
+  "volume_label": "Novella 1.5"
 }
 ```
+
+### `GET /api/works/<series_id>/series-entries`
+
+Return a SQL-paginated (`limit` `1..100`, `offset >= 0`) ordered list of member Works in `series_id` sorted by `(sequence_order ASC, work_id ASC)` with `user_owns`, `work_reading_status`, `in_wishlist`, and aggregate owned/read/wishlist totals.
+
+### `PATCH /api/works/<series_id>/series-entries/reorder`
+
+Atomically update `sequence_order` and `volume_label` for series entries (`source="manual"` protected) with `EntityAuditLog` provenance. Requires `write:metadata` permission (`403` when `FEDERATION_HEAD_MODE=true`).
+
+### `POST /api/works/<id>/series/fetch`
+
+Query authoritative external sources (`Wikidata P179/P1545/P155/P156`, `TMDB belongs_to_collection`, `OpenLibrary`, and `Biblioteka Narodowa MARC 490/830`), stage snapshots in Metadata Lake, and attach discovered series links without overwriting existing `source="manual"` entries. Requires `write:metadata`.
 
 ### `DELETE /api/works/<id>/series/<series_work_id>`
 
@@ -752,6 +766,24 @@ Batch LOD reconciliation monitoring and stale-task recovery (`refetch:metadata` 
 ### `GET /api/v1/admin/frbr/tree/manifestation/<id>` (`C179`)
 
 Returns the full FRBR tree for custodian editing, including structural `Manifestation.format` and `Manifestation.format_type` fields on the manifestation node so frontend editors stay synchronized across reloads.
+
+---
+
+## Social Discovery & Household Endpoints (`v1.4.0`)
+
+### Friend Search & Collector Directory (`C188`)
+
+- **`GET /api/profile/friends/search?q=<query>&limit=20&offset=0`** (Authenticated): Returns SQL-paginated local public/`friends_only` collector candidates (never `private` users or emails) plus optional SSRF-safe federated `@user@domain` WebFinger previews.
+- **`GET /api/public/directory/collectors?limit=24&offset=0`**: SQL-paginated public collector directory with per-user visible item counts and contextual friendship state.
+
+### Family / Home Shared Households & Personal Reading (`C190`)
+
+- **`GET /api/households`, `POST /api/households`, `GET/PATCH/DELETE /api/households/<id>`**: Manage households and default auto-share preferences while preserving individual `Item.owner_id`.
+- **`PATCH /api/households/<id>/membership`**: Toggle auto-sharing or backfill/unshare an active member's own items.
+- **`POST /api/households/<id>/invites`, `GET /api/households/invites/<token>`, `POST /api/households/invites/<token>/accept`, `DELETE /api/households/invites/<invite_id>`**: Generate `256-bit` SHA-256 hashed invites; `GET` is strictly non-mutating and `/household/join/<token>` sets `Referrer-Policy: no-referrer`.
+- **`DELETE /api/households/<id>/members/<user_id>`**: Detaches a leaving or removed member's items (`Item.household_id = NULL`) while keeping `Item.owner_id` intact.
+- **`GET /api/items?scope=household[&household_id=<id>]` & `PATCH /api/items/bulk/household`**: SQL-paginated household shelf view and bulk household sharing updates (`1..100` owned items).
+- **`GET/PUT /api/items/<id>/my-reading` & `POST /api/items/<id>/my-reading/sessions`**: Track independent personal reading status and session durations on household-shared copies without altering the copy owner's `Item.status`.
 
 ---
 

@@ -5,13 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.0] - TBD
+## [1.4.0] - 2026-12-17
 
 ### Added
 
+- **Social Discovery & People Hub (`C188`)**:
+  - Added `GET /api/profile/friends/search` (SQL `LIMIT`/`OFFSET` paginated, excludes private profiles and emails, supports federated `@user@domain` SSRF-safe WebFinger discovery) and `GET /api/public/directory/collectors`.
+  - Added `/friends` People & Collections Hub with inline friendship actions (`Add Friend`, `Accept`, `Remove`, `Browse Collection`), contextual friendship buttons on `/u/<username>`, and `friend_username` / `friend_id` collection filtering.
+- **Family / Home Shared Household Collections & Per-Member Reading (`C190`)**:
+  - Added `auth.households`, `auth.household_members`, `auth.household_invites` (SHA-256 `256-bit` tokens, non-mutating `GET` invite preview, atomic `POST .../accept`), `Item.household_id`, and `inventory.user_item_reading_states` via Alembic migration `v1_4_0_households_and_reading`.
+  - Added `/household` & `/household/join/[token]` routes (with `Referrer-Policy: no-referrer` headers and Capacitor dynamic prefix routing), `scope=household` across `/api/items`, `/api/stats`, `/api/stats/facets`, `SearchService`, `PATCH /api/items/bulk/household`, non-owner collaborative shelf location updates (`EntityAuditLog` provenance, owner-only delete/visibility guard), household duplicate alerts during `/scan`, and isolated per-member `PersonalReadingCard` (`/api/items/<id>/my-reading*`) rolled up in single-query SQL (`compute_work_reading_rollup()`).
+- **Multi-Series Decimal Ordering, Series Shelf & External Retrieval (`C189`)**:
+  - Extended `catalog.work_series_memberships` with decimal `sequence_order` (`Numeric(10,3)`), `volume_label`, `source`, `external_series_id`, and composite index `(series_work_id, sequence_order, work_id)` via Alembic migration `v1_4_0_series_decimal_order`.
+  - Added `app/core/series_service.py` computing dynamic per-series SQL window `previous_work` / `next_work` neighbors (with `WorkRelation(sequel_to)` fallback), paginated `GET /api/works/<series_id>/series-entries`, curator `PATCH /api/works/<series_id>/series-entries/reorder`, and `POST /api/works/<id>/series/fetch`.
+  - Updated RDF/JSON-LD serialization to emit `schema:CreativeWorkSeries` and scoped `schema:ListItem` nodes (`<series_uri>#entry-<work_id>`) alongside OWL/SHACL sync (`docs/ontology/iqoqo.ttl`, `docs/ontology/iqoqo-shapes.ttl`), graph edge labels, `<SeriesNavigationBar />` across `/work/[id]`, `/manifestation/[id]`, `/item/[id]`, and `<SeriesShelfSection />` on series container pages.
+  - Added `app/core/series_enrichment_service.py` (`Wikidata P179/P1545/P155/P156`, `TMDB belongs_to_collection`, `OpenLibrary`/`Biblioteka Narodowa MARC 490/830` extractors) staging snapshots in C160 Metadata Lake, preserving `source="manual"` links, and registering the time-boxed `"series"` Nightly ETL plugin (`C176`).
+
 ### Changed
 
+- **Dependency & Supply Chain Security**: Upgraded `vite` (`8.3.5 -> 8.4.4`, fixing Dependabot `#380`) and `semver` (`6.3.1 -> 6.3.2`, `7.8.5 -> 7.8.6`) in `frontend/package.json` / `frontend/package-lock.json` (`0` npm audit vulnerabilities).
+- **Infrastructure & Ops Alignment**: Configured Valkey `volatile-lru` with 2s socket timeouts, Celery `forkserver` worker pool, stripped `.env` mounts from `sparql-runner` and `frontend` in `docker-compose.yml`, aligned `deploy/nginx.conf.example`, and made CI E2E & PostgreSQL-18 gates fail closed.
+
 ### Fixed
+
+- **v1.3.3 Review Remediation & Contract Hardening (`v133`)**:
+  - Centralized `can_read_item()` / `can_mutate_item()` in `app/core/item_access.py`, rejected `SPARQL SERVICE` clauses at AST validation time, added Flask-Limiter fail-open in-memory fallback + thread-safe `ContextTask.get_app()` + `KombuError -> 503`, fixed `v0_7_17_baseline.py` JSONB SQLite compatibility, deduplicated unique constraint pairs in `v1_3_4_review_hardening`, fixed UID `10001` restore permissions + removed `a+rwX` hazards on `restore.sh`, and enforced `FLASK_ENV=production` typed DB confirmation on destructive scripts.
+  - Aligned frontend/backend contracts in `getSystemStatus()`, `useAppConfig()`, `frontend/lib/api/federation.ts`, `buildCollectionUrl()`, `UserProfile`, `queryKeys.collections`, Next.js auth-exchange/deep-link flows, and Capacitor mobile routing.
 
 ## [1.3.3] - 2026-12-15
 

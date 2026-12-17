@@ -4,6 +4,8 @@
 
 | Version | Supported          |
 |---------|--------------------|
+| 1.4.x   | :white_check_mark: |
+| 1.3.x   | :white_check_mark: |
 | 1.2.x   | :white_check_mark: |
 | 1.1.x   | :white_check_mark: |
 | 1.0.x   | :white_check_mark: |
@@ -16,6 +18,14 @@
 If you discover a security vulnerability in this project, please email the maintainer or create a private security advisory on GitHub.
 
 ## Recent Security Updates
+
+### Access Control, SPARQL SSRF, Household Invites & Supply Chain Hardening (Release 1.4.0)
+
+- **Centralized Item Access & Role Scope (`app/core/item_access.py`):** Unified `can_read_item()` and `can_mutate_item()` enforcement across item endpoints while restricting `RoleName.USER` (`update:item`) to owner inventory (plus non-destructive `physical_location` edits by active `HouseholdMember` users without delete/visibility/ownership rights).
+- **SPARQL `SERVICE` SSRF Defense & Container Environment Isolation:** `sparql-runner` and `app/core/sparql_validator.py` reject federated `SERVICE` clauses at AST validation time, and `.env` mounts are stripped from both `sparql-runner` and `frontend` containers (`docker-compose.yml`).
+- **Non-Mutating Household Invite Previews (`C190`):** Stores SHA-256 hashes (`token_hash`) in `auth.household_invites`, performs zero DB writes on `GET` prefetch/scanner hits, and enforces `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and `Cache-Control: no-store` on `/household/join/[token]`.
+- **Privacy-Safe Friend Search (`C188`):** `GET /api/profile/friends/search` excludes `private` profiles and user email addresses and routes federated `@user@domain` lookups through SSRF-validated `safe_get()` + peer blocklist checks.
+- **Operational Restore & Celery Worker Hardening:** Fixed UID `10001` ownership and removed `chmod -R a+rwX` / `touch rclone.conf` hazards in `scripts/restore.sh`, enforced non-bypassable `FLASK_ENV=production` typed DB confirmation on destructive scripts, configured Celery `--pool=forkserver` with thread-safe `ContextTask.get_app()`, and upgraded `vite` (`8.4.4`, alert `#380`) + `semver` (`6.3.2` / `7.8.6`).
 
 ### Hardening Across Visual Graph, Bulk Visibility & Location, Serial Ingestion & Share Scopes (Releases 1.0.x – 1.2.0)
 

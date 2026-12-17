@@ -28,7 +28,7 @@ from app.core.etl_orchestrator import ETLRunContext, etl_registry
 from app.core.frbr_service import serialize_collection_to_rdf
 from app.core.ingest import IngestService
 from app.core.permissions import PermissionName, RoleName
-from app.core.series_enrichment_service import enrich_work_series_from_providers, run_series_enrichment
+from app.core.series_enrichment_service import apply_series_hints_for_work, enrich_work_series_from_providers, run_series_enrichment
 from app.core.series_service import format_sequence_display, parse_sequence_order
 from app.db import db
 from app.db.auth import Permission, Role, User
@@ -44,6 +44,7 @@ from app.db.core import (
     Work,
     WorkRelation,
 )
+from app.utils.http_client import SSRFError
 from app.utils.isbn import _lookup_biblioteka_narodowa_outcome, _lookup_open_library_outcome
 from app.utils.tmdb import fetch_tmdb_collection_series
 
@@ -524,3 +525,45 @@ def test_c176_series_etl_plugin_cooldown_and_budget_halt(app) -> None:
         expired_ctx = ETLRunContext(trigger="test", budget_seconds=0.0, cooldown_days=30)
         res_exp = run_series_enrichment(0.0, expired_ctx)
         assert res_exp.timed_out is True
+
+
+def test_series_media_bucket_isolation_and_error_guards(app, client) -> None:
+    """Verify homonymous series stay isolated by media bucket and error endpoints fail cleanly."""
+    with app.app_context():
+        book_w = Work(title="Foundation (Novel)")
+        movie_w = Work(title="Foundation (Film)")
+        db.session.add_all([book_w, movie_w])
+        db.session.flush()
+        db.session.add_all(
+            [
+                Expression(work_id=book_w.id, content_type="text", language="en"),
+                Expression(work_id=movie_w.id, content_type="movie", language="en"),
+            ]
+        )
+        db.session.commit()
+
+        apply_series_hints_for_work(
+            book_w,
+            [{"series_title": "Foundation", "sequence_order": 1.0, "source": "openlibrary"}],
+        )
+        apply_series_hints_for_work(
+            movie_w,
+            [{"series_title": "Foundation", "sequence_order": 1.0, "source": "tmdb"}],
+        )
+        db.session.commit()
+
+        containers = Work.query.filter_by(title="Foundation", work_kind="series").order_by(Work.id.asc()).all()
+        assert len(containers) == 2
+        buckets = {c.meta.get("content_bucket") for c in containers}
+        assert buckets == {"book", "video"}
+
+        # Graceful SSRF rejection handling on Wikidata lookup
+        book_w.meta = {"wikidata_qid": "Q123456"}
+        db.session.commit()
+        with patch("app.core.series_enrichment_service.safe_get", side_effect=SSRFError("Blocked host")):
+            out = enrich_work_series_from_providers(book_w.id)
+        assert out["attached"] == []
+
+    # Endpoint error guards
+    assert client.get("/api/works/1/series-entries?limit=abc").status_code == 400
+    assert client.get("/api/works/99999999/series-entries").status_code == 404
