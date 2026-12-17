@@ -17,227 +17,99 @@ import { expect, test } from "@playwright/test";
 
 test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
   test("navigates dual-series Prev/Next links and reorders decimal positions on Series Shelf", async ({ page }) => {
-    await page.context().addCookies([{ name: "iqoqo_session", value: "mock-session", domain: "localhost", path: "/" }]);
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
+    });
 
-    let w10Seq = 1.5;
-    let w10Label: string | null = "Interlude 1.5";
+    const flaskApiUrl = process.env.FLASK_API_URL || "http://127.0.0.1:5000/api";
+    const loginRes = await page.request.post(`${flaskApiUrl}/auth/login`, {
+      data: { email: "e2e-admin@iqoqo.local", password: "E2ETestPassword123!" },
+    });
+    expect(loginRes.ok()).toBeTruthy();
+    const { token } = (await loginRes.json()) as { token: string };
+    const authHeaders = { Authorization: `Bearer ${token}` };
 
-    await page.route("**/api/config**", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: { federation_enabled: false, federation_head_mode: false } }),
+    const exchangeRes = await page.request.post("/api/auth-exchange", { data: { token } });
+    expect(exchangeRes.ok()).toBeTruthy();
+
+    const suffix = Date.now();
+    const createWorkForTitle = async (title: string): Promise<number> => {
+      const createRes = await page.request.post(`${flaskApiUrl}/items/manual`, {
+        headers: authHeaders,
+        data: { Title: title, Authors: ["E2E Series Author"], Format: "text" },
       });
-    });
-
-    await page.route(
-      url => url.pathname === "/api/profile/" || url.pathname === "/api/profile",
-      async route => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            success: true,
-            data: {
-              id: "11111111-1111-1111-1111-111111111111",
-              email: "curator@example.com",
-              public_username: "curator",
-              roles: ["contributor"],
-              permissions: ["read:items", "write:metadata"],
-            },
-          }),
-        });
-      }
-    );
-
-    await page.route("**/api/notifications**", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: { items: [], unread_count: 0 } }),
+      expect(createRes.ok()).toBeTruthy();
+      const created = (await createRes.json()) as { data: { item_id: number } };
+      const itemRes = await page.request.get(`${flaskApiUrl}/items/${created.data.item_id}`, {
+        headers: authHeaders,
       });
-    });
+      expect(itemRes.ok()).toBeTruthy();
+      const itemJson = (await itemRes.json()) as { data: { work?: { id: number }; work_id?: number } };
+      const wid = itemJson.data.work?.id ?? itemJson.data.work_id;
+      expect(wid).toBeTruthy();
+      return wid!;
+    };
 
-    await page.route("**/api/wishlist**", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: [] }),
+    const wA1 = await createWorkForTitle(`E2E Series Alpha One ${suffix}`);
+    const wBridge = await createWorkForTitle(`E2E Bridge Novel ${suffix}`);
+    const wA3 = await createWorkForTitle(`E2E Series Alpha Three ${suffix}`);
+    const wB1 = await createWorkForTitle(`E2E Series Beta One ${suffix}`);
+
+    const attachSeries = async (
+      workId: number,
+      seriesTitle: string,
+      sequenceOrder: number,
+      volumeLabel?: string
+    ): Promise<number> => {
+      const res = await page.request.post(`${flaskApiUrl}/works/${workId}/series`, {
+        headers: authHeaders,
+        data: {
+          series_title: seriesTitle,
+          sequence_order: sequenceOrder,
+          volume_label: volumeLabel,
+        },
       });
-    });
+      expect(res.ok(), `attach series failed: ${res.status()} ${await res.text()}`).toBeTruthy();
+      const json = (await res.json()) as { data: { series_work_id: number } };
+      return json.data.series_work_id;
+    };
 
-    await page.route("**/api/semantic/links**", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: [] }),
-      });
-    });
+    const seriesATitle = `E2E Main Cycle ${suffix}`;
+    const seriesBTitle = `E2E Companion Cycle ${suffix}`;
 
-    await page.route("**/api/works/10", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: 10,
-            title: "The Well of Ascension",
-            authors: ["Brandon Sanderson"],
-            expressions: [],
-            series_memberships: [
-              {
-                id: 1,
-                series_work_id: 100,
-                title: "Mistborn Era 1",
-                sequence: 2,
-                sequence_order: 2,
-                previous_work: { id: 9, title: "The Final Empire" },
-                next_work: { id: 11, title: "The Hero of Ages" },
-              },
-              {
-                id: 2,
-                series_work_id: 200,
-                title: "The Cosmere",
-                sequence: 1,
-                sequence_order: w10Seq,
-                volume_label: w10Label,
-                previous_work: { id: 8, title: "Elantris" },
-                next_work: { id: 12, title: "Warbreaker" },
-              },
-            ],
-          },
-        }),
-      });
-    });
+    const seriesAId = await attachSeries(wA1, seriesATitle, 1.0, "Book 1");
+    await attachSeries(wBridge, seriesATitle, 2.0, "Book 2");
+    await attachSeries(wA3, seriesATitle, 3.0, "Book 3");
 
-    await page.route("**/api/works/11", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: 11,
-            title: "The Hero of Ages",
-            authors: ["Brandon Sanderson"],
-            expressions: [],
-            series_memberships: [
-              {
-                id: 3,
-                series_work_id: 100,
-                title: "Mistborn Era 1",
-                sequence: 3,
-                sequence_order: 3,
-                previous_work: { id: 10, title: "The Well of Ascension" },
-                next_work: null,
-              },
-            ],
-          },
-        }),
-      });
-    });
+    await attachSeries(wB1, seriesBTitle, 1.0, "Vol 1");
+    const seriesBId = await attachSeries(wBridge, seriesBTitle, 1.5, "Interlude 1.5");
 
-    await page.route("**/api/works/100", async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: 100,
-            title: "Mistborn Era 1",
-            authors: ["Brandon Sanderson"],
-            work_kind: "series",
-            expressions: [],
-            series_memberships: [],
-          },
-        }),
-      });
-    });
+    // 1. Open Bridge Work before SSR cache warms up and verify dual Prev/Next navigation bars
+    await page.goto(`/work/${wBridge}`);
+    await page.waitForLoadState("networkidle");
 
-    await page.route("**/api/works/100/series-entries**", async route => {
-      if (route.request().method() === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            success: true,
-            data: {
-              series: { id: 100, title: "Mistborn Era 1", work_kind: "series" },
-              summary: { total_entries: 2, owned_count: 1, read_count: 1, wishlist_count: 0 },
-              pagination: { total: 2, limit: 24, offset: 0, has_more: false },
-              entries: [
-                {
-                  id: 1,
-                  work_id: 10,
-                  series_work_id: 100,
-                  title: "The Well of Ascension",
-                  authors: ["Brandon Sanderson"],
-                  sequence: 1,
-                  sequence_order: w10Seq,
-                  volume_label: w10Label,
-                  source: "manual",
-                  user_owns: true,
-                  work_reading_status: "read",
-                  in_wishlist: false,
-                },
-                {
-                  id: 2,
-                  work_id: 11,
-                  series_work_id: 100,
-                  title: "The Hero of Ages",
-                  authors: ["Brandon Sanderson"],
-                  sequence: 3,
-                  sequence_order: 3,
-                  volume_label: null,
-                  source: "wikidata",
-                  user_owns: false,
-                  work_reading_status: null,
-                  in_wishlist: false,
-                },
-              ],
-            },
-          }),
-        });
-        return;
-      }
-      await route.continue();
-    });
+    await expect(page.getByTestId(`series-nav-row-${seriesAId}`)).toBeVisible();
+    await expect(page.getByTestId(`series-nav-row-${seriesBId}`)).toBeVisible();
+    await expect(page.getByTestId(`series-prev-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA1}`);
+    await expect(page.getByTestId(`series-next-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA3}`);
 
-    await page.route("**/api/works/100/series-entries/reorder", async route => {
-      const body = route.request().postDataJSON() as {
-        entries: Array<{ work_id: number; sequence_order: number; volume_label: string | null }>;
-      };
-      const first = body.entries.find(e => e.work_id === 10);
-      if (first) {
-        w10Seq = first.sequence_order;
-        w10Label = first.volume_label;
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ success: true, data: [] }),
-      });
-    });
+    // Click Next -> Work A3
+    await page.getByTestId(`series-next-link-${seriesAId}`).click();
+    await expect(page).toHaveURL(new RegExp(`/work/${wA3}`));
+    await expect(page.getByRole("heading", { name: `E2E Series Alpha Three ${suffix}` })).toBeVisible();
 
-    // 1. Open member Work 10 showing dual series nav bars and navigate Next -> Work 11
-    await page.goto("/work/10");
-    await expect(page.getByTestId("series-nav-row-100")).toBeVisible();
-    await expect(page.getByTestId("series-nav-row-200")).toBeVisible();
+    // 2. Navigate to Series A container Shelf and curate fractional ordering
+    await page.goto(`/work/${seriesAId}`);
+    await page.waitForLoadState("networkidle");
 
-    await page.getByTestId("series-next-link-100").click();
-    await expect(page).toHaveURL(/\/work\/11/);
-    await expect(page.getByRole("heading", { name: "The Hero of Ages" })).toBeVisible();
-
-    // 2. Visit series container /work/100 and reorder entry #10 to 2.5
-    await page.goto("/work/100");
     await expect(page.getByTestId("series-shelf-section")).toBeVisible();
+    await expect(page.getByTestId(`series-shelf-entry-${wBridge}`)).toBeVisible();
+
     await page.getByTestId("series-curate-order-btn").click();
-    await page.getByLabel("sequence-10").fill("2.5");
-    await page.getByLabel("volume-label-10").fill("Part 2.5");
+    await page.getByLabel(`sequence-${wBridge}`).fill("2.5");
+    await page.getByLabel(`volume-label-${wBridge}`).fill("Revised 2.5");
     await page.getByTestId("series-save-order-btn").click();
 
-    await expect(page.getByTestId("series-shelf-entry-10").getByText("Part 2.5")).toBeVisible();
+    await expect(page.getByTestId(`series-shelf-entry-${wBridge}`).getByText("Revised 2.5")).toBeVisible();
   });
 });
