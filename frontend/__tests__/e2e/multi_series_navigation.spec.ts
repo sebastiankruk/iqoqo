@@ -32,6 +32,7 @@ test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
     const exchangeRes = await page.request.post("/api/auth-exchange", { data: { token } });
     expect(exchangeRes.ok()).toBeTruthy();
 
+    const createdItemIds: number[] = [];
     const suffix = Date.now();
     const createWorkForTitle = async (title: string): Promise<number> => {
       const createRes = await page.request.post(`${flaskApiUrl}/items/manual`, {
@@ -40,6 +41,7 @@ test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
       });
       expect(createRes.ok()).toBeTruthy();
       const created = (await createRes.json()) as { data: { item_id: number } };
+      createdItemIds.push(created.data.item_id);
       const itemRes = await page.request.get(`${flaskApiUrl}/items/${created.data.item_id}`, {
         headers: authHeaders,
       });
@@ -50,66 +52,72 @@ test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
       return wid!;
     };
 
-    const wA1 = await createWorkForTitle(`E2E Series Alpha One ${suffix}`);
-    const wBridge = await createWorkForTitle(`E2E Bridge Novel ${suffix}`);
-    const wA3 = await createWorkForTitle(`E2E Series Alpha Three ${suffix}`);
-    const wB1 = await createWorkForTitle(`E2E Series Beta One ${suffix}`);
+    try {
+      const wA1 = await createWorkForTitle(`E2E Series Alpha One ${suffix}`);
+      const wBridge = await createWorkForTitle(`E2E Bridge Novel ${suffix}`);
+      const wA3 = await createWorkForTitle(`E2E Series Alpha Three ${suffix}`);
+      const wB1 = await createWorkForTitle(`E2E Series Beta One ${suffix}`);
 
-    const attachSeries = async (
-      workId: number,
-      seriesTitle: string,
-      sequenceOrder: number,
-      volumeLabel?: string
-    ): Promise<number> => {
-      const res = await page.request.post(`${flaskApiUrl}/works/${workId}/series`, {
-        headers: authHeaders,
-        data: {
-          series_title: seriesTitle,
-          sequence_order: sequenceOrder,
-          volume_label: volumeLabel,
-        },
-      });
-      expect(res.ok(), `attach series failed: ${res.status()} ${await res.text()}`).toBeTruthy();
-      const json = (await res.json()) as { data: { series_work_id: number } };
-      return json.data.series_work_id;
-    };
+      const attachSeries = async (
+        workId: number,
+        seriesTitle: string,
+        sequenceOrder: number,
+        volumeLabel?: string
+      ): Promise<number> => {
+        const res = await page.request.post(`${flaskApiUrl}/works/${workId}/series`, {
+          headers: authHeaders,
+          data: {
+            series_title: seriesTitle,
+            sequence_order: sequenceOrder,
+            volume_label: volumeLabel,
+          },
+        });
+        expect(res.ok(), `attach series failed: ${res.status()} ${await res.text()}`).toBeTruthy();
+        const json = (await res.json()) as { data: { series_work_id: number } };
+        return json.data.series_work_id;
+      };
 
-    const seriesATitle = `E2E Main Cycle ${suffix}`;
-    const seriesBTitle = `E2E Companion Cycle ${suffix}`;
+      const seriesATitle = `E2E Main Cycle ${suffix}`;
+      const seriesBTitle = `E2E Companion Cycle ${suffix}`;
 
-    const seriesAId = await attachSeries(wA1, seriesATitle, 1.0, "Book 1");
-    await attachSeries(wBridge, seriesATitle, 2.0, "Book 2");
-    await attachSeries(wA3, seriesATitle, 3.0, "Book 3");
+      const seriesAId = await attachSeries(wA1, seriesATitle, 1.0, "Book 1");
+      await attachSeries(wBridge, seriesATitle, 2.0, "Book 2");
+      await attachSeries(wA3, seriesATitle, 3.0, "Book 3");
 
-    await attachSeries(wB1, seriesBTitle, 1.0, "Vol 1");
-    const seriesBId = await attachSeries(wBridge, seriesBTitle, 1.5, "Interlude 1.5");
+      await attachSeries(wB1, seriesBTitle, 1.0, "Vol 1");
+      const seriesBId = await attachSeries(wBridge, seriesBTitle, 1.5, "Interlude 1.5");
 
-    // 1. Open Bridge Work before SSR cache warms up and verify dual Prev/Next navigation bars
-    await page.goto(`/work/${wBridge}`);
-    await page.waitForLoadState("networkidle");
+      // 1. Open Bridge Work before SSR cache warms up and verify dual Prev/Next navigation bars
+      await page.goto(`/work/${wBridge}`);
+      await page.waitForLoadState("networkidle");
 
-    await expect(page.getByTestId(`series-nav-row-${seriesAId}`)).toBeVisible();
-    await expect(page.getByTestId(`series-nav-row-${seriesBId}`)).toBeVisible();
-    await expect(page.getByTestId(`series-prev-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA1}`);
-    await expect(page.getByTestId(`series-next-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA3}`);
+      await expect(page.getByTestId(`series-nav-row-${seriesAId}`)).toBeVisible();
+      await expect(page.getByTestId(`series-nav-row-${seriesBId}`)).toBeVisible();
+      await expect(page.getByTestId(`series-prev-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA1}`);
+      await expect(page.getByTestId(`series-next-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA3}`);
 
-    // Click Next -> Work A3
-    await page.getByTestId(`series-next-link-${seriesAId}`).click();
-    await expect(page).toHaveURL(new RegExp(`/work/${wA3}`));
-    await expect(page.getByRole("heading", { name: `E2E Series Alpha Three ${suffix}` })).toBeVisible();
+      // Click Next -> Work A3
+      await page.getByTestId(`series-next-link-${seriesAId}`).click();
+      await expect(page).toHaveURL(new RegExp(`/work/${wA3}`));
+      await expect(page.getByRole("heading", { level: 1, name: `E2E Series Alpha Three ${suffix}` })).toBeVisible();
 
-    // 2. Navigate to Series A container Shelf and curate fractional ordering
-    await page.goto(`/work/${seriesAId}`);
-    await page.waitForLoadState("networkidle");
+      // 2. Navigate to Series A container Shelf and curate fractional ordering
+      await page.goto(`/work/${seriesAId}`);
+      await page.waitForLoadState("networkidle");
 
-    await expect(page.getByTestId("series-shelf-section")).toBeVisible();
-    await expect(page.getByTestId(`series-shelf-entry-${wBridge}`)).toBeVisible();
+      await expect(page.getByTestId("series-shelf-section")).toBeVisible();
+      await expect(page.getByTestId(`series-shelf-entry-${wBridge}`)).toBeVisible();
 
-    await page.getByTestId("series-curate-order-btn").click();
-    await page.getByLabel(`sequence-${wBridge}`).fill("2.5");
-    await page.getByLabel(`volume-label-${wBridge}`).fill("Revised 2.5");
-    await page.getByTestId("series-save-order-btn").click();
+      await page.getByTestId("series-curate-order-btn").click();
+      await page.getByLabel(`sequence-${wBridge}`).fill("2.5");
+      await page.getByLabel(`volume-label-${wBridge}`).fill("Revised 2.5");
+      await page.getByTestId("series-save-order-btn").click();
 
-    await expect(page.getByTestId(`series-shelf-entry-${wBridge}`).getByText("Revised 2.5")).toBeVisible();
+      await expect(page.getByTestId(`series-shelf-entry-${wBridge}`).getByText("Revised 2.5")).toBeVisible();
+    } finally {
+      for (const itemId of createdItemIds) {
+        await page.request.delete(`${flaskApiUrl}/items/${itemId}`, { headers: authHeaders });
+      }
+    }
   });
 });
