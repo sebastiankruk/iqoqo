@@ -456,10 +456,11 @@ def test_alembic_single_head_and_unbroken_lineage() -> None:
 
     heads = script.get_heads()
     assert len(heads) == 1, f"Expected exactly 1 Alembic migration head, found {len(heads)}: {heads}"
-    assert heads[0] == "v1_4_0_series_decimal_order"
+    assert heads[0] == "v1_4_0_friends_only_defaults"
 
     revisions = [rev.revision for rev in script.walk_revisions()]
     assert revisions == [
+        "v1_4_0_friends_only_defaults",
         "v1_4_0_series_decimal_order",
         "v1_4_0_households_and_reading",
         "v1_3_4_review_hardening",

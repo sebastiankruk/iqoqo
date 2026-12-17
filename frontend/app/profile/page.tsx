@@ -60,8 +60,8 @@ export default function ProfilePage() {
   const [publicUsername, setPublicUsername] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
-  const [visibility, setVisibility] = useState<ProfileVisibility>("private");
-  const [defaultItemVisibility, setDefaultItemVisibility] = useState<ProfileVisibility>("private");
+  const [visibility, setVisibility] = useState<ProfileVisibility>("friends_only");
+  const [defaultItemVisibility, setDefaultItemVisibility] = useState<ProfileVisibility>("friends_only");
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -75,8 +75,8 @@ export default function ProfilePage() {
     setPublicUsername(data.public_username || "");
     setBio(data.bio || "");
     setAvatarUrl(data.avatar_url || "");
-    setVisibility(data.visibility || "private");
-    setDefaultItemVisibility(data.default_item_visibility || "private");
+    setVisibility(data.visibility || "friends_only");
+    setDefaultItemVisibility(data.default_item_visibility || "friends_only");
   }, []);
 
   /**
@@ -250,8 +250,8 @@ export default function ProfilePage() {
     publicUsername !== (profile.public_username || "") ||
     bio !== (profile.bio || "") ||
     avatarUrl !== (profile.avatar_url || "") ||
-    visibility !== (profile.visibility || "private") ||
-    defaultItemVisibility !== (profile.default_item_visibility || "private");
+    visibility !== (profile.visibility || "friends_only") ||
+    defaultItemVisibility !== (profile.default_item_visibility || "friends_only");
 
   return (
     <div className="min-h-screen bg-background">
@@ -365,8 +365,11 @@ export default function ProfilePage() {
                     className="h-4 w-4 text-primary border-input bg-background focus:ring-primary"
                   />
                   <div>
-                    <p className="text-sm font-medium">Private</p>
-                    <p className="text-xs text-muted-foreground">Only you can see your collection.</p>
+                    <p className="text-sm font-medium">{t("private") || "Private"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("profilePrivateDesc") ||
+                        "Hidden from search and directory; others can only invite you by exact email or username."}
+                    </p>
                   </div>
                 </label>
                 <label className="flex items-center gap-3 cursor-pointer group">
@@ -379,9 +382,10 @@ export default function ProfilePage() {
                     className="h-4 w-4 text-primary border-input bg-background focus:ring-primary"
                   />
                   <div>
-                    <p className="text-sm font-medium">{t("friendsOnly") || "Friends Only"}</p>
+                    <p className="text-sm font-medium">{t("friendsOnlyRecommended") || "Friends Only (Recommended)"}</p>
                     <p className="text-xs text-muted-foreground">
-                      {t("friendsOnlyDesc") || "Only accepted friends can see your profile and collection."}
+                      {t("friendsOnlyDesc") ||
+                        "Searchable in Find Friends; only accepted friends can see your profile and collection."}
                     </p>
                   </div>
                 </label>
@@ -395,8 +399,10 @@ export default function ProfilePage() {
                     className="h-4 w-4 text-primary border-input bg-background focus:ring-primary"
                   />
                   <div>
-                    <p className="text-sm font-medium">Public</p>
-                    <p className="text-xs text-muted-foreground">Anyone with the link can view your collection.</p>
+                    <p className="text-sm font-medium">{t("public") || "Public"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("profilePublicDesc") || "Anyone with the link can view your profile and public items."}
+                    </p>
                   </div>
                 </label>
               </div>
@@ -416,7 +422,7 @@ export default function ProfilePage() {
                     className="h-4 w-4 text-primary border-input bg-background focus:ring-primary"
                   />
                   <div>
-                    <p className="text-sm font-medium">{t("privateRecommended")}</p>
+                    <p className="text-sm font-medium">{t("private") || "Private"}</p>
                     <p className="text-xs text-muted-foreground">{t("privateDesc")}</p>
                   </div>
                 </label>
@@ -430,7 +436,7 @@ export default function ProfilePage() {
                     className="h-4 w-4 text-primary border-input bg-background focus:ring-primary"
                   />
                   <div>
-                    <p className="text-sm font-medium">{t("friendsOnly") || "Friends Only"}</p>
+                    <p className="text-sm font-medium">{t("friendsOnlyRecommended") || "Friends Only (Recommended)"}</p>
                     <p className="text-xs text-muted-foreground">
                       {t("itemFriendsOnlyDesc") || "New scanned or ingested items default to friends only."}
                     </p>

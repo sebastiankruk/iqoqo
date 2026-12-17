@@ -369,8 +369,8 @@ class User(db.Model):  # type: ignore[name-defined]
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC))
     last_login = db.Column(db.DateTime, nullable=True)
-    visibility = db.Column(db.String(20), default="private")
-    default_item_visibility = db.Column(db.String(20), default="private", nullable=False, server_default="private")
+    visibility = db.Column(db.String(20), default="friends_only", server_default="friends_only")
+    default_item_visibility = db.Column(db.String(20), default="friends_only", nullable=False, server_default="friends_only")
 
     # -- Email verification -------------------------------------------------
     # The address on the row is *not* evidence of mailbox control: it may have
@@ -404,8 +404,8 @@ class User(db.Model):  # type: ignore[name-defined]
     consents = db.relationship("ConsentRecord", backref="user", lazy="dynamic", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
-        kwargs.setdefault("default_item_visibility", "private")
-        kwargs.setdefault("visibility", "private")
+        kwargs.setdefault("default_item_visibility", "friends_only")
+        kwargs.setdefault("visibility", "friends_only")
         super().__init__(**kwargs)
 
     @property
@@ -469,8 +469,8 @@ class User(db.Model):  # type: ignore[name-defined]
             "public_username": self.public_username,
             "bio": self.bio,
             "avatar_url": self.avatar_url,
-            "visibility": self.visibility,
-            "default_item_visibility": self.default_item_visibility or "private",
+            "visibility": self.visibility or "friends_only",
+            "default_item_visibility": self.default_item_visibility or "friends_only",
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 

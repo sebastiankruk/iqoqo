@@ -1404,7 +1404,7 @@ def _resolve_item_visibility_and_hidden(
     1. Explicit `visibility` in payload JSON or schema.
     2. Explicit `is_public` boolean in the payload JSON.
     3. Explicit `is_hidden` boolean in the payload JSON or schema.
-    4. User's configured `default_item_visibility` (defaults to 'private').
+    4. User's configured `default_item_visibility` (defaults to 'friends_only').
     """
     raw_vis = None
     if payload_json and "visibility" in payload_json and payload_json["visibility"]:
@@ -1436,7 +1436,7 @@ def _resolve_item_visibility_and_hidden(
             vis = user.default_item_visibility
             return vis, (vis != "public")
 
-    return "private", True
+    return "friends_only", True
 
 
 def _resolve_item_hidden_state(

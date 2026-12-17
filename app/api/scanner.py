@@ -846,7 +846,7 @@ def _scan_to_library(
             )
 
     user = db.session.get(User, user_id) if user_id else None
-    user_default_visibility = getattr(user, "default_item_visibility", "private") if user else "private"
+    user_default_visibility = getattr(user, "default_item_visibility", "friends_only") if user else "friends_only"
     if payload.visibility is not None:
         visibility = payload.visibility
         is_hidden = visibility != "public"
@@ -857,7 +857,7 @@ def _scan_to_library(
         is_hidden = payload.is_hidden
         visibility = "private" if payload.is_hidden else "public"
     else:
-        visibility = user_default_visibility or "private"
+        visibility = user_default_visibility or "friends_only"
         is_hidden = visibility != "public"
 
     from app.core.household_service import resolve_default_household_id_for_user

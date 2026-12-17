@@ -7,7 +7,13 @@ User-level default item visibility settings and profile Federation Consent UI.
 
 ### Requirement: Default Item Visibility Scoping
 
-The system SHALL apply the user's default item visibility setting when new items are ingested or scanned.
+The system SHALL default newly registered accounts to `visibility='friends_only'` and `default_item_visibility='friends_only'`, and SHALL apply the user's `default_item_visibility` setting when new items are ingested or scanned.
+
+#### Scenario: New user defaults to friends_only profile and item visibility
+
+- **WHEN** A new `User` account is created without explicit `visibility` or `default_item_visibility`
+- **THEN** Both `visibility` and `default_item_visibility` default to `'friends_only'`
+- **AND** New scanned or manual items inherit `'friends_only'` (`is_hidden=True`, `is_public=False`) unless overridden
 
 #### Scenario: New item inherits user default visibility
 

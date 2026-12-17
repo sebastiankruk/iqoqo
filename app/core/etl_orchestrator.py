@@ -322,7 +322,7 @@ def _create_stub_ownership(stub: OfflineScanStub, manifestation: Manifestation) 
         return None
 
     user = db.session.get(User, stub.user_id)
-    default_vis = getattr(user, "default_item_visibility", None) or "private"
+    default_vis = getattr(user, "default_item_visibility", None) or "friends_only"
     content_type = manifestation.expression.content_type if manifestation.expression else "text"
     statuses = CATEGORY_PROGRESS_STATUSES.get(content_type, ("want_to_read",))
 
