@@ -219,4 +219,30 @@ describe("C128 Collection Visibility Filter & Bulk Visibility Toolbar", () => {
       expect(bulkSpy).toHaveBeenLastCalledWith([11, 22], null);
     });
   });
+
+  it("wraps toolbar actions cleanly on mobile viewports instead of overflowing horizontally", async () => {
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([
+      {
+        id: 7,
+        name: "Szafranowa",
+        member_count: 2,
+        shared_item_count: 4,
+        my_role: "owner",
+        auto_share_items: true,
+        members: [],
+        invites: [],
+      },
+    ]);
+
+    renderWithQueryClient(<BulkItemVisibilityToolbar selectedItemIds={[11, 22]} onClearSelection={vi.fn()} />);
+
+    const toolbar = screen.getByTestId("bulk-item-visibility-toolbar");
+    expect(toolbar.className).toContain("flex-wrap");
+    expect(toolbar.className).toContain("w-[calc(100vw-1rem)]");
+
+    await screen.findByTestId("bulk-household-trigger");
+    expect(screen.getByTestId("bulk-visibility-trigger")).toBeVisible();
+    expect(screen.getByTestId("bulk-location-trigger")).toBeVisible();
+    expect(screen.getByRole("button", { name: "bulkVisibilityClear" })).toBeVisible();
+  });
 });
