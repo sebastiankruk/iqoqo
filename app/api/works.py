@@ -27,7 +27,7 @@ from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import apply_genre_filter, apply_statuses_filter, parse_csv_param
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
-from app.db.models import Expression, Item, Manifestation, UserWorkIntent, Work, WorkPart, WorkSeriesMembership, db
+from app.db.models import Expression, Item, Manifestation, UserWorkIntent, Work, WorkPart, db
 
 
 @api_bp.route("/works/shelf", methods=["GET"])
@@ -659,27 +659,21 @@ def remove_work_part(work_id: int, part_id: int) -> Response | tuple[Response, i
 @api_bp.route("/works/<int:work_id>/series", methods=["GET"])
 @optional_auth
 def get_work_series(work_id: int) -> Response | tuple[Response, int]:
-    """Get all series memberships for a given work."""
+    """Get all ordered series memberships with per-series Prev/Next neighbors for a given work."""
     work = db.session.get(Work, work_id)
     if not work:
         return jsonify({"error": "Work not found", "code": 404}), 404
 
-    memberships = (
-        WorkSeriesMembership.query.filter_by(work_id=work_id)
-        .join(Work, WorkSeriesMembership.series_work_id == Work.id)
-        .order_by(WorkSeriesMembership.sequence.asc())
-        .all()
-    )
-    data = [
+    from app.core.series_service import get_work_series_navigation
+
+    nav = get_work_series_navigation(work_id)
+    return jsonify(
         {
-            "id": m.id,
-            "series_work_id": m.series_work_id,
-            "title": m.series.title,
-            "sequence": m.sequence,
+            "success": True,
+            "data": nav["series_memberships"],
+            "related_sequence_links": nav["related_sequence_links"],
         }
-        for m in memberships
-    ]
-    return jsonify({"success": True, "data": data})
+    )
 
 
 @api_bp.route("/works/<int:work_id>/series", methods=["POST"])
@@ -687,47 +681,48 @@ def get_work_series(work_id: int) -> Response | tuple[Response, int]:
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def add_work_series(work_id: int) -> Response | tuple[Response, int]:
-    """Attach a work to a series container."""
+    """Attach a work to a series container (with optional decimal order and volume label)."""
     head_guard = reject_if_federation_head_item_write()
     if head_guard is not None:
         return head_guard
 
     data = request.get_json(silent=True)
-    if not isinstance(data, dict) or "series_work_id" not in data:
+    if not isinstance(data, dict) or ("series_work_id" not in data and "series_title" not in data):
         return invalid_json_payload_response()
 
-    series_work_id = data["series_work_id"]
-    if isinstance(series_work_id, bool) or not isinstance(series_work_id, int) or series_work_id <= 0:
+    series_work_id = data.get("series_work_id")
+    if series_work_id is not None and (isinstance(series_work_id, bool) or not isinstance(series_work_id, int) or series_work_id <= 0):
         return jsonify({"error": "series_work_id must be a positive integer", "code": 400}), 400
-    sequence = data.get("sequence", 0)
-    if isinstance(sequence, bool) or not isinstance(sequence, int):
-        return jsonify({"error": "sequence must be an integer", "code": 400}), 400
 
-    if work_id == series_work_id:
-        return jsonify({"error": "A work cannot be its own series container", "code": 400}), 400
+    series_title = data.get("series_title")
+    if series_work_id is None and (not isinstance(series_title, str) or not series_title.strip()):
+        return jsonify({"error": "series_title must be a non-empty string", "code": 400}), 400
 
-    work = db.session.get(Work, work_id)
-    series_work = db.session.get(Work, series_work_id)
-    if not work or not series_work:
-        return jsonify({"error": "Work not found", "code": 404}), 404
+    raw_seq_order = data.get("sequence_order")
+    raw_seq = data.get("sequence")
+    if raw_seq_order is None and raw_seq is not None and (isinstance(raw_seq, bool) or not isinstance(raw_seq, (int, float, str))):
+        return jsonify({"error": "sequence must be numeric", "code": 400}), 400
 
-    membership = WorkSeriesMembership.query.filter_by(work_id=work_id, series_work_id=series_work_id).first()
-    if not membership:
-        membership = WorkSeriesMembership(work_id=work_id, series_work_id=series_work_id, sequence=sequence)
-        db.session.add(membership)
-    else:
-        membership.sequence = sequence
+    from app.core.series_service import upsert_work_series_membership
 
-    # Also keep legacy WorkPart in sync for backwards compatibility
-    wp = WorkPart.query.filter_by(container_work_id=series_work_id, part_work_id=work_id).first()
-    if not wp:
-        wp = WorkPart(container_work_id=series_work_id, part_work_id=work_id, sequence=sequence)
-        db.session.add(wp)
-    else:
-        wp.sequence = sequence
+    try:
+        result = upsert_work_series_membership(
+            work_id,
+            series_work_id=series_work_id,
+            series_title=series_title if isinstance(series_title, str) else None,
+            sequence_order=raw_seq_order,
+            sequence=raw_seq if raw_seq is not None else 0,
+            volume_label=data.get("volume_label") if isinstance(data.get("volume_label"), str) else None,
+            source=data.get("source") if isinstance(data.get("source"), str) else "manual",
+            external_series_id=data.get("external_series_id") if isinstance(data.get("external_series_id"), str) else None,
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": 400}), 400
 
-    db.session.commit()
-    return jsonify({"success": True, "data": {"id": membership.id, "series_work_id": series_work_id, "sequence": membership.sequence}})
+    return jsonify({"success": True, "data": result})
 
 
 @api_bp.route("/works/<int:work_id>/series/<int:series_work_id>", methods=["DELETE"])
@@ -740,17 +735,88 @@ def remove_work_series(work_id: int, series_work_id: int) -> Response | tuple[Re
     if head_guard is not None:
         return head_guard
 
-    membership = WorkSeriesMembership.query.filter_by(work_id=work_id, series_work_id=series_work_id).first()
-    if membership:
-        db.session.delete(membership)
+    from app.core.series_service import remove_work_series_membership
 
-    # Also delete legacy WorkPart link if present
-    wp = WorkPart.query.filter_by(container_work_id=series_work_id, part_work_id=work_id).first()
-    if wp:
-        db.session.delete(wp)
-
-    db.session.commit()
+    remove_work_series_membership(work_id, series_work_id, actor_id=getattr(g, "user_id", None))
     return jsonify({"success": True})
+
+
+@api_bp.route("/works/<int:series_id>/series-entries", methods=["GET"])
+@optional_auth
+def get_series_entries_route(series_id: int) -> Response | tuple[Response, int]:
+    """List paginated works belonging to a series container with collector progress badges."""
+    raw_limit = request.args.get("limit", default="24")
+    raw_offset = request.args.get("offset", default="0")
+    try:
+        limit = int(raw_limit)
+        offset = int(raw_offset)
+    except ValueError:
+        return jsonify({"error": "limit and offset must be integers", "code": 400}), 400
+
+    from app.core.series_service import get_series_entries
+
+    payload = get_series_entries(
+        series_id,
+        user_id=getattr(g, "user_id", None),
+        limit=limit,
+        offset=offset,
+    )
+    if payload is None:
+        return jsonify({"error": "Series work not found", "code": 404}), 404
+    return jsonify({"success": True, "data": payload}), 200
+
+
+@api_bp.route("/works/<int:series_id>/series-entries/reorder", methods=["PATCH"])
+@limiter.limit("60 per minute")
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def reorder_series_entries_route(series_id: int) -> Response | tuple[Response, int]:
+    """Atomically reorder decimal positions and volume labels within a series shelf."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        return invalid_json_payload_response()
+
+    from app.core.series_service import reorder_series_entries
+
+    try:
+        updated = reorder_series_entries(
+            series_id,
+            data["entries"],
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": 400}), 400
+
+    return jsonify({"success": True, "data": updated}), 200
+
+
+@api_bp.route("/works/<int:work_id>/series/fetch", methods=["POST"])
+@limiter.limit("20 per minute")
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def fetch_work_series_route(work_id: int) -> Response | tuple[Response, int]:
+    """Fetch external series memberships for a Work across Wikidata, TMDB, and ISBN/MARC."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    from app.core.series_enrichment_service import enrich_work_series_from_providers
+
+    try:
+        summary = enrich_work_series_from_providers(
+            work_id,
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+
+    return jsonify({"success": True, "data": summary}), 200
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["GET"])
@@ -900,16 +966,10 @@ def get_work_detail(work_id: int) -> tuple[Response, int]:
 
     raw_authors = work.meta.get("authors", []) if work.meta else []
     authors = [a for a in raw_authors if isinstance(a, str) and a.strip().lower() not in {"unknown", "n/a", "none", ""}]
+    from app.core.series_service import get_work_series_navigation
+
     contributions = serialize_contributions(work=work)
-    series_memberships = [
-        {
-            "id": sm.id,
-            "series_work_id": sm.series_work_id,
-            "title": sm.series.title if sm.series else "",
-            "sequence": sm.sequence,
-        }
-        for sm in getattr(work, "series_memberships", [])
-    ]
+    series_nav = get_work_series_navigation(work.id)
 
     data = {
         "id": work.id,
@@ -921,7 +981,8 @@ def get_work_detail(work_id: int) -> tuple[Response, int]:
         "meta": work.meta,
         "contributions": contributions,
         "expressions": expressions_data,
-        "series_memberships": series_memberships,
+        "series_memberships": series_nav["series_memberships"],
+        "related_sequence_links": series_nav["related_sequence_links"],
         "work_reading_status": rollup_entry["work_reading_status"] if rollup_entry else None,
         "completed_manifestation_ids": rollup_entry["completed_manifestation_ids"] if rollup_entry else [],
     }

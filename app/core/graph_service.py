@@ -307,6 +307,19 @@ def _lod_node_dict(link: SemanticLink, *, hop: int) -> dict[str, Any]:
     }
 
 
+def _series_edge_label(sm: WorkSeriesMembership) -> str:
+    """Format a readable series membership edge label preserving decimals and volume labels."""
+    lbl = getattr(sm, "volume_label", None)
+    if lbl:
+        return f"in series ({lbl})"
+    raw_order = getattr(sm, "sequence_order", None)
+    if raw_order is not None and float(raw_order) != 0.0:
+        order_str = f"{float(raw_order):g}"
+        return f"in series (#{order_str})"
+    seq = getattr(sm, "sequence", None)
+    return f"in series (#{seq})" if seq else "in series"
+
+
 class GraphService:
     """Service layer for constructing bounded FRBR and semantic relation neighborhoods."""
 
@@ -823,13 +836,15 @@ class GraphService:
         if "series" in allowed_categories and present_work_ids and len(edges) < effective_max_edges:
             for sm in (
                 db.session.execute(
-                    select(WorkSeriesMembership).where(WorkSeriesMembership.work_id.in_(present_work_ids)).limit(effective_max_edges)
+                    select(WorkSeriesMembership)
+                    .where(WorkSeriesMembership.work_id.in_(present_work_ids))
+                    .order_by(WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc())
+                    .limit(effective_max_edges)
                 )
                 .scalars()
                 .all()
             ):
-                seq_lbl = f"in series (#{sm.sequence})" if sm.sequence else "in series"
-                add_edge(_node_key("work", sm.work_id), _node_key("work", sm.series_work_id), "in_series", "series", seq_lbl)
+                add_edge(_node_key("work", sm.work_id), _node_key("work", sm.series_work_id), "in_series", "series", _series_edge_label(sm))
 
         if "parts_expansions" in allowed_categories and len(edges) < effective_max_edges:
             if present_work_ids:
@@ -1110,7 +1125,7 @@ class GraphService:
                     select(WorkSeriesMembership)
                     .options(selectinload(WorkSeriesMembership.series))
                     .where(WorkSeriesMembership.work_id == work.id)
-                    .order_by(WorkSeriesMembership.sequence.asc(), WorkSeriesMembership.id.asc())
+                    .order_by(WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc())
                     .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
@@ -1120,15 +1135,14 @@ class GraphService:
                 if membership.series:
                     s_key = enqueue_neighbor("work", membership.series, next_hop)
                     if s_key:
-                        seq_lbl = f"in series (#{membership.sequence})" if membership.sequence else "in series"
-                        add_edge(work_key, s_key, "in_series", "series", seq_lbl)
+                        add_edge(work_key, s_key, "in_series", "series", _series_edge_label(membership))
 
             series_children = (
                 db.session.execute(
                     select(WorkSeriesMembership)
                     .options(selectinload(WorkSeriesMembership.work))
                     .where(WorkSeriesMembership.series_work_id == work.id)
-                    .order_by(WorkSeriesMembership.sequence.asc(), WorkSeriesMembership.id.asc())
+                    .order_by(WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc())
                     .limit(MAX_GRAPH_NODES_DEEP)
                 )
                 .scalars()
@@ -1138,8 +1152,7 @@ class GraphService:
                 if item_membership.work:
                     child_key = enqueue_neighbor("work", item_membership.work, next_hop)
                     if child_key:
-                        seq_lbl = f"in series (#{item_membership.sequence})" if item_membership.sequence else "in series"
-                        add_edge(child_key, work_key, "in_series", "series", seq_lbl)
+                        add_edge(child_key, work_key, "in_series", "series", _series_edge_label(item_membership))
 
         # 3. WorkPart / WorkExpansionLink / ContainerAggregation
         if "parts_expansions" in allowed_categories:

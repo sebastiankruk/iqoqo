@@ -10,8 +10,6 @@ import re
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import quote, urlsplit, urlunsplit
 
 # Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
 #
@@ -28,6 +26,10 @@ from urllib.parse import quote, urlsplit, urlunsplit
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>
 #
+from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import quote, urlsplit, urlunsplit
+
 import bleach
 import sqlalchemy
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
@@ -1285,8 +1287,8 @@ def update_work(
             wp.container_work_id: wp for wp in db.session.execute(select(WorkPart).where(WorkPart.part_work_id == work.id)).scalars().all()
         }
 
-        # Validate desired series works and build desired map (series_id -> sequence)
-        desired_series_map: dict[int, int] = {}
+        # Validate desired series works and build desired map (series_id -> sequence_order)
+        desired_series_map: dict[int, tuple[int, Decimal]] = {}
         for sm_dict in series_memberships:
             raw_s_id = sm_dict.get("series_work_id") or sm_dict.get("series_id")
             if raw_s_id is None:
@@ -1297,15 +1299,31 @@ def update_work(
             series_work = db.session.get(Work, series_id)
             if not series_work:
                 raise ValueError(f"Series Work with id {series_id} does not exist")
-            desired_series_map[series_id] = int(sm_dict.get("sequence", 0))
+            raw_order = sm_dict.get("sequence_order") if sm_dict.get("sequence_order") is not None else sm_dict.get("sequence", 0)
+            try:
+                dec_order = Decimal(str(raw_order))
+            except (InvalidOperation, ValueError, TypeError):
+                dec_order = Decimal("0")
+            desired_series_map[series_id] = (int(dec_order), dec_order)
 
         # Add new or update existing memberships
-        for s_id, seq in desired_series_map.items():
+        for s_id, (seq, dec_order) in desired_series_map.items():
             if s_id in existing_memberships:
                 existing_memberships[s_id].sequence = seq
+                existing_memberships[s_id].sequence_order = dec_order
             else:
-                db.session.add(WorkSeriesMembership(work_id=work.id, series_work_id=s_id, sequence=seq))
+                db.session.add(
+                    WorkSeriesMembership(
+                        work_id=work.id,
+                        series_work_id=s_id,
+                        sequence=seq,
+                        sequence_order=dec_order,
+                    )
+                )
 
+        for s_id, (seq, _) in desired_series_map.items():
+            if s_id in existing_memberships:
+                existing_memberships[s_id].sequence = seq
             if s_id in existing_legacy_parts:
                 existing_legacy_parts[s_id].sequence = seq
             else:
@@ -2705,6 +2723,41 @@ def _emit_semantic_link_triple(g: Graph, subj_uri: URIRef, link: Any) -> None:
         g.add((subj_uri, SCHEMA.sameAs, ext_ref))
 
 
+def _emit_series_membership_rdf(
+    g: Graph,
+    w_uri: URIRef,
+    s_uri: URIRef,
+    *,
+    work_id: Any = None,
+    sequence: int | None = None,
+    sequence_order: Any = None,
+    prev_work_id: Any = None,
+    next_work_id: Any = None,
+) -> None:
+    """Emit CreativeWorkSeries, legacy series triples, and scoped ListItem ordering triples."""
+    g.add((s_uri, RDF.type, SCHEMA.CreativeWorkSeries))
+    g.add((w_uri, SCHEMA.partOfSeries, s_uri))
+    g.add((w_uri, SCHEMA.isPartOf, s_uri))
+    if sequence is not None:
+        g.add((w_uri, SCHEMA.position, Literal(sequence, datatype=XSD.integer)))
+
+    entry_suffix = f"#entry-{work_id}" if work_id is not None else f"#entry-{str(w_uri).rstrip('/').rsplit('/', 1)[-1]}"
+    list_item_uri = URIRef(f"{s_uri}{entry_suffix}")
+    g.add((list_item_uri, RDF.type, SCHEMA.ListItem))
+    g.add((list_item_uri, SCHEMA.item, w_uri))
+    g.add((list_item_uri, SCHEMA.isPartOf, s_uri))
+    effective_order = sequence_order if sequence_order is not None else sequence
+    if effective_order is not None:
+        try:
+            g.add((list_item_uri, SCHEMA.position, Literal(Decimal(str(effective_order)).normalize(), datatype=XSD.decimal)))
+        except (InvalidOperation, ValueError, TypeError):
+            pass
+    if prev_work_id is not None:
+        g.add((list_item_uri, SCHEMA.previousItem, URIRef(f"{s_uri}#entry-{prev_work_id}")))
+    if next_work_id is not None:
+        g.add((list_item_uri, SCHEMA.nextItem, URIRef(f"{s_uri}#entry-{next_work_id}")))
+
+
 def _enrich_dict_item(g: Graph, item: dict[str, Any], base_url: str) -> None:
     """Enrich graph with relational and provenance metadata from a plain dictionary item."""
     m_id = item.get("manifestation_id")
@@ -2784,14 +2837,27 @@ def _enrich_dict_item(g: Graph, item: dict[str, Any], base_url: str) -> None:
                 _emit_semantic_link_triple(g, target_uri, link)
 
     if w_uri is not None:
+        work_id_val = item.get("work_id")
         for sm in item.get("series_memberships", []):
             series_id = sm.get("series_work_id") if isinstance(sm, dict) else getattr(sm, "series_work_id", None)
             seq = sm.get("sequence") if isinstance(sm, dict) else getattr(sm, "sequence", None)
+            seq_order = sm.get("sequence_order") if isinstance(sm, dict) else getattr(sm, "sequence_order", None)
+            prev_w = sm.get("previous_work") if isinstance(sm, dict) else None
+            next_w = sm.get("next_work") if isinstance(sm, dict) else None
+            prev_id = prev_w.get("id") if isinstance(prev_w, dict) else None
+            next_id = next_w.get("id") if isinstance(next_w, dict) else None
             if series_id:
                 s_uri = URIRef(str(series_id)) if str(series_id).startswith("http") else _frbr_uri("work", series_id, base_url)
-                g.add((w_uri, SCHEMA.partOfSeries, s_uri))
-                if seq is not None:
-                    g.add((w_uri, SCHEMA.position, Literal(seq, datatype=XSD.integer)))
+                _emit_series_membership_rdf(
+                    g,
+                    w_uri,
+                    s_uri,
+                    work_id=work_id_val,
+                    sequence=seq,
+                    sequence_order=seq_order,
+                    prev_work_id=prev_id,
+                    next_work_id=next_id,
+                )
 
     for rel in item.get("work_relations", []):
         rel_src = rel.get("source_work_id") if isinstance(rel, dict) else getattr(rel, "source_work_id", None)
@@ -3140,17 +3206,67 @@ def _enrich_graph_from_db(
                     g.add((w_uri, SCHEMA.sameAs, oc_ref))
                     g.add((w_uri, RDFS.seeAlso, oc_ref))
 
-        # WorkSeriesMembership (schema:partOfSeries and schema:position on Work)
+        # WorkSeriesMembership (CreativeWorkSeries + scoped ListItem + partOfSeries/position)
         if seen_works:
             series_members = (
-                db.session.execute(select(WorkSeriesMembership).where(WorkSeriesMembership.work_id.in_(seen_works))).scalars().all()
+                db.session.execute(
+                    select(WorkSeriesMembership)
+                    .where(WorkSeriesMembership.work_id.in_(seen_works))
+                    .order_by(WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc())
+                )
+                .scalars()
+                .all()
             )
+            series_ids_for_neighbors = list({sm.series_work_id for sm in series_members})
+            neighbor_lookup: dict[tuple[int, int], tuple[int | None, int | None]] = {}
+            if series_ids_for_neighbors:
+                ordered_subq = (
+                    select(
+                        WorkSeriesMembership.series_work_id.label("series_work_id"),
+                        WorkSeriesMembership.work_id.label("work_id"),
+                        func.lag(WorkSeriesMembership.work_id)
+                        .over(
+                            partition_by=WorkSeriesMembership.series_work_id,
+                            order_by=[WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc()],
+                        )
+                        .label("prev_work_id"),
+                        func.lead(WorkSeriesMembership.work_id)
+                        .over(
+                            partition_by=WorkSeriesMembership.series_work_id,
+                            order_by=[WorkSeriesMembership.sequence_order.asc(), WorkSeriesMembership.work_id.asc()],
+                        )
+                        .label("next_work_id"),
+                    )
+                    .where(WorkSeriesMembership.series_work_id.in_(series_ids_for_neighbors))
+                    .subquery()
+                )
+                for n_row in db.session.execute(
+                    select(
+                        ordered_subq.c.series_work_id,
+                        ordered_subq.c.work_id,
+                        ordered_subq.c.prev_work_id,
+                        ordered_subq.c.next_work_id,
+                    ).where(ordered_subq.c.work_id.in_(seen_works))
+                ).all():
+                    neighbor_lookup[(int(n_row.series_work_id), int(n_row.work_id))] = (
+                        int(n_row.prev_work_id) if n_row.prev_work_id else None,
+                        int(n_row.next_work_id) if n_row.next_work_id else None,
+                    )
+
             for sm in series_members:
                 w_uri = _frbr_uri("work", sm.work_id, base_url)
                 s_uri = _frbr_uri("work", sm.series_work_id, base_url)
-                g.add((w_uri, SCHEMA.partOfSeries, s_uri))
-                if sm.sequence is not None:
-                    g.add((w_uri, SCHEMA.position, Literal(sm.sequence, datatype=XSD.integer)))
+                prev_wid, next_wid = neighbor_lookup.get((sm.series_work_id, sm.work_id), (None, None))
+                _emit_series_membership_rdf(
+                    g,
+                    w_uri,
+                    s_uri,
+                    work_id=sm.work_id,
+                    sequence=sm.sequence,
+                    sequence_order=sm.sequence_order,
+                    prev_work_id=prev_wid,
+                    next_work_id=next_wid,
+                )
 
             # WorkExpansionLink (expansion_work -> base_work)
             exp_links = (
@@ -4076,9 +4192,14 @@ def build_collection_rdf_graph(
         if w_uri is not None and w_obj and hasattr(w_obj, "series_memberships"):
             for sm in getattr(w_obj, "series_memberships", []) or []:
                 s_uri = _frbr_uri("work", sm.series_work_id, base_url)
-                g.add((w_uri, SCHEMA.partOfSeries, s_uri))
-                if getattr(sm, "sequence", None) is not None:
-                    g.add((w_uri, SCHEMA.position, Literal(sm.sequence, datatype=XSD.integer)))
+                _emit_series_membership_rdf(
+                    g,
+                    w_uri,
+                    s_uri,
+                    work_id=getattr(w_obj, "id", None),
+                    sequence=getattr(sm, "sequence", None),
+                    sequence_order=getattr(sm, "sequence_order", None),
+                )
 
         # Specialized Expression-tier emission: inLanguage, sioc:topic, and Concerts (MusicEvent)
         is_concert = content_type == "concert" or expression_kind == EXPRESSION_KIND_LIVE_PERFORMANCE

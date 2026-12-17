@@ -33,6 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.cache import cache
 from app.core.cover_recheck_service import CoverRecheckETLPlugin
 from app.core.duplicate_service import DuplicatesAutoMergeETLPlugin
+from app.core.series_enrichment_service import SeriesEnrichmentETLPlugin
 from app.db import db
 from app.db.auth import User
 from app.db.core import (
@@ -654,6 +655,7 @@ etl_registry.register(MetadataETLPlugin())
 etl_registry.register(LodETLPlugin())
 etl_registry.register(CoverRecheckETLPlugin())
 etl_registry.register(DuplicatesAutoMergeETLPlugin())
+etl_registry.register(SeriesEnrichmentETLPlugin())
 
 
 def run_plugin(

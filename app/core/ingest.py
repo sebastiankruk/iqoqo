@@ -185,6 +185,41 @@ def _extract_genres(meta: dict) -> list[str]:
     return genres
 
 
+def _attach_ingest_series_hints(work: Work, meta: dict[str, Any]) -> None:
+    """Attach lightweight provider series hints already resolved during ingestion (non-blocking)."""
+    try:
+        from app.core.series_enrichment_service import apply_series_hints_for_work
+        from app.utils.tmdb import fetch_tmdb_collection_series
+
+        hints: list[dict[str, Any]] = []
+        raw_hints = meta.get("series_hints")
+        if isinstance(raw_hints, list):
+            hints.extend(h for h in raw_hints if isinstance(h, dict))
+
+        raw_payload = meta.get("raw_payload") if isinstance(meta.get("raw_payload"), dict) else {}
+        if meta.get("tmdb_media_type") == "movie" and meta.get("tmdb_id") and not hints:
+            col_data = raw_payload.get("belongs_to_collection") if isinstance(raw_payload, dict) else None
+            if isinstance(col_data, dict) and col_data.get("name"):
+                col_id = col_data.get("id")
+                hints.append(
+                    {
+                        "series_title": str(col_data["name"]).strip(),
+                        "sequence_order": 0.0,
+                        "source": "tmdb",
+                        "external_series_id": f"tmdb:collection:{col_id}" if col_id else None,
+                    }
+                )
+            elif meta.get("tmdb_id"):
+                col_hint = fetch_tmdb_collection_series(meta["tmdb_id"], media_type="movie")
+                if col_hint:
+                    hints.append(col_hint)
+
+        if hints:
+            apply_series_hints_for_work(work, hints)
+    except (ValueError, TypeError, KeyError, LookupError, OSError):
+        pass
+
+
 #: Case-insensitive title substrings that strongly indicate a live recording.
 _LIVE_TITLE_MARKERS: tuple[str, ...] = (
     "(live",
@@ -446,6 +481,7 @@ class IngestService:
             identifier=str(meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title),
             media_category=content_type,
         )
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         identifier = meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title
@@ -515,6 +551,7 @@ class IngestService:
             **promoted,
         )
         db.session.add(manifestation)
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         start_cover_processing(manifestation_id=manifestation.id, identifier=barcode, title=title, author=author_name or "")
@@ -585,6 +622,7 @@ class IngestService:
         db.session.add(manifestation)
         db.session.flush()
         _capture_lake_snapshot(manifestation, meta, identifier=isbn, media_category="book")
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         # Trigger background processing to secure the cover natively
@@ -670,6 +708,7 @@ class IngestService:
             **promoted,
         )
         db.session.add(manifestation)
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         # Trigger background processing so covers.py intercepts the URL and saves locally
@@ -762,6 +801,7 @@ class IngestService:
             **promoted,
         )
         db.session.add(manifestation)
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         start_cover_processing(manifestation_id=manifestation.id, identifier=query, title=title, author=author_name or "")
@@ -851,6 +891,7 @@ class IngestService:
             **promoted,
         )
         db.session.add(manifestation)
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         start_cover_processing(manifestation_id=manifestation.id, identifier=query, title=title, author=author_name or "")
@@ -962,6 +1003,7 @@ class IngestService:
             raw_payload=meta.get("raw_payload") or meta,
         )
         db.session.add(manifestation)
+        _attach_ingest_series_hints(work, meta)
         db.session.commit()
 
         start_cover_processing(manifestation_id=manifestation.id, identifier=query, title=title, author=author_name or "")

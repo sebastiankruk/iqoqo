@@ -688,6 +688,90 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                     op_params = operation.setdefault("parameters", [])
                     if not any(isinstance(p, dict) and p.get("name") == "work_read_status" for p in op_params):
                         op_params.append(shelf_vis_param)
+                elif openapi_path in ("/api/works/{work_id}/series", "/api/v1/works/{work_id}/series") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "series_work_id": {"type": ["integer", "null"], "minimum": 1},
+                                        "series_title": {"type": ["string", "null"], "minLength": 1, "maxLength": 500},
+                                        "sequence": {"type": "integer", "default": 0},
+                                        "sequence_order": {"type": "number", "description": "Fractional series order (e.g. 1.5)."},
+                                        "volume_label": {"type": ["string", "null"], "maxLength": 64},
+                                        "source": {"type": "string", "default": "manual"},
+                                        "external_series_id": {"type": ["string", "null"], "maxLength": 255},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/works/{series_id}/series-entries", "/api/v1/works/{series_id}/series-entries")
+                    and method == "get"
+                ):
+                    op_params = operation.setdefault("parameters", [])
+                    op_names = {p.get("name") for p in op_params if isinstance(p, dict)}
+                    for s_param in (
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 24, "minimum": 1, "maximum": 100},
+                            "description": "Page size for SQL-paginated series shelf entries.",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Zero-based pagination offset for series shelf entries.",
+                        },
+                    ):
+                        if s_param["name"] not in op_names:
+                            op_params.append(s_param)
+                            op_names.add(s_param["name"])
+                elif (
+                    openapi_path
+                    in (
+                        "/api/works/{series_id}/series-entries/reorder",
+                        "/api/v1/works/{series_id}/series-entries/reorder",
+                    )
+                    and method == "patch"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["entries"],
+                                    "properties": {
+                                        "entries": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["work_id"],
+                                                "properties": {
+                                                    "work_id": {"type": "integer", "minimum": 1},
+                                                    "sequence": {"type": "integer"},
+                                                    "sequence_order": {"type": "number"},
+                                                    "volume_label": {"type": ["string", "null"], "maxLength": 64},
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path in ("/api/works/{work_id}/series/fetch", "/api/v1/works/{work_id}/series/fetch") and method == "post":
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    }
                 elif openapi_path in ("/api/items", "/api/v1/items") and method == "get":
                     vis_param = {
                         "name": "visibility",

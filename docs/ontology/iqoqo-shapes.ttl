@@ -678,6 +678,30 @@ iqoqo:WorkSeriesMembershipShape a sh:NodeShape ;
         sh:datatype xsd:integer ;
         sh:message "seriesSequence must be an integer." ;
     ] ;
+    sh:property [
+        sh:path iqoqo:seriesSequenceOrder ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:message "seriesSequenceOrder must be a decimal number." ;
+    ] ;
+    sh:property [
+        sh:path iqoqo:seriesVolumeLabel ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "seriesVolumeLabel must be a string." ;
+    ] ;
+    sh:property [
+        sh:path iqoqo:seriesSource ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "seriesSource must be a string." ;
+    ] ;
+    sh:property [
+        sh:path iqoqo:externalSeriesId ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "externalSeriesId must be a string." ;
+    ] ;
     sh:sparql [
         a sh:SPARQLConstraint ;
         sh:message "seriesWork and seriesContainer must be different Works; a Work cannot be a member of itself." ;
@@ -689,6 +713,25 @@ iqoqo:WorkSeriesMembershipShape a sh:NodeShape ;
                 FILTER(?work = ?series)
             }
         """ ;
+    ] .
+
+iqoqo:SeriesListItemShape a sh:NodeShape ;
+    sh:targetClass schema:ListItem ;
+    sh:name "Scoped Series ListItem shape" ;
+    sh:description "A scoped schema:ListItem linking a Work to a CreativeWorkSeries with per-series previousItem/nextItem pointers." ;
+    sh:property [
+        sh:path schema:item ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "Series ListItem must reference the member Work IRI via schema:item." ;
+    ] ;
+    sh:property [
+        sh:path schema:isPartOf ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:message "Series ListItem must reference the CreativeWorkSeries IRI via schema:isPartOf." ;
     ] .
 
 iqoqo:DuplicateCandidateShape a sh:NodeShape ;

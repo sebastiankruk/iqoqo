@@ -22,6 +22,7 @@ import { HeroBanner } from "@/components/item/hero-banner";
 import { ItemSidebar } from "@/components/item/item-sidebar";
 import { ItemHeader } from "@/components/item/item-header";
 import { ItemTabs } from "@/components/item/item-tabs";
+import { SeriesNavigationBar } from "@/components/work/series-navigation-bar";
 import { useItem, useManifestationWithPolling } from "@/lib/api/hooks";
 import { useResolvedRouteParam } from "@/lib/capacitor/route-params";
 import { getCoverUrl, getCoverTimestamp } from "@/lib/utils";
@@ -73,6 +74,8 @@ function ItemDetail(props: ItemDetailProps) {
             {/* Main content – 70% (above the fold on mobile, right on desktop) */}
             <div className="order-1 lg:order-2 flex w-full flex-col gap-6 p-6 lg:w-[70%] lg:p-8">
               <ItemHeader item={item} />
+
+              <SeriesNavigationBar workId={item.work?.id ?? item.work_id ?? 0} />
 
               <ItemTabs item={item} />
             </div>

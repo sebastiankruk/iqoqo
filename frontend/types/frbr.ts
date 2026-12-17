@@ -27,11 +27,88 @@ export interface WorkMeta {
   [key: string]: unknown;
 }
 
+export interface SeriesNeighborWork {
+  id: number;
+  title: string;
+  cover_url?: string | null;
+  manifestation_id?: number | null;
+  sequence?: number;
+  sequence_order?: number;
+  volume_label?: string | null;
+}
+
+export interface RelatedSequenceLink {
+  id: number;
+  title: string;
+  cover_url?: string | null;
+}
+
+export interface RelatedSequenceLinks {
+  predecessors: RelatedSequenceLink[];
+  successors: RelatedSequenceLink[];
+}
+
 export interface WorkSeriesMembership {
   id?: number;
   series_work_id: number;
   title?: string;
   sequence: number;
+  sequence_order?: number;
+  volume_label?: string | null;
+  source?: string;
+  external_series_id?: string | null;
+  total_entries?: number;
+  previous_work?: SeriesNeighborWork | null;
+  next_work?: SeriesNeighborWork | null;
+}
+
+export interface SeriesShelfEntry {
+  id: number;
+  work_id: number;
+  series_work_id: number;
+  title: string;
+  authors: string[];
+  cover_url?: string | null;
+  manifestation_id?: number | null;
+  content_type?: string | null;
+  sequence: number;
+  sequence_order: number;
+  volume_label?: string | null;
+  source: string;
+  external_series_id?: string | null;
+  user_owns: boolean;
+  owned_item_id?: number | null;
+  work_reading_status?: string | null;
+  in_wishlist: boolean;
+}
+
+export interface SeriesShelfPayload {
+  series: {
+    id: number;
+    title: string;
+    work_kind?: string | null;
+    meta?: Record<string, unknown>;
+  };
+  entries: SeriesShelfEntry[];
+  summary: {
+    total_entries: number;
+    owned_count: number;
+    read_count: number;
+    wishlist_count: number;
+  };
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+    has_more: boolean;
+  };
+}
+
+export interface SeriesFetchResult {
+  work_id: number;
+  attached: WorkSeriesMembership[];
+  skipped_manual: number;
+  providers_checked: string[];
 }
 
 /**
@@ -119,6 +196,7 @@ export interface WorkDetail {
   contributions?: Record<string, unknown>;
   expressions: WorkDetailExpression[];
   series_memberships?: WorkSeriesMembership[];
+  related_sequence_links?: RelatedSequenceLinks;
   work_reading_status?: string | null;
   completed_manifestation_ids?: number[];
 }

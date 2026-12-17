@@ -208,4 +208,6 @@ export const queryKeys = {
     ["catalog-library-graph", entityTypes || "all", edgeTypes || "all"] as const,
   catalogGraphSearch: (q: string, types?: string, limit = 10) =>
     ["catalog-graph-search", q, types || "default", limit] as const,
+  workSeries: (workId: number) => ["work-series", workId] as const,
+  seriesEntries: (seriesId: number, limit = 24, offset = 0) => ["series-entries", seriesId, limit, offset] as const,
 };
