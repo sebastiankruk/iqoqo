@@ -18,6 +18,12 @@ import { test, expect } from "@playwright/test";
 import packageJson from "../../package.json" assert { type: "json" };
 
 test.describe("Federated Friend Request Direction and Cancellation (C87f)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
+    });
+  });
+
   test("outbound federated follow appears in Outgoing tab with Cancel and not in Incoming tab", async ({ page }) => {
     // 0. Ensure user has authenticated session cookie so Next.js proxy doesn't redirect to /login
     await page.context().addCookies([{ name: "iqoqo_session", value: "mock-session", domain: "localhost", path: "/" }]);
@@ -207,10 +213,14 @@ test.describe("Federated Friend Request Direction and Cancellation (C87f)", () =
 
     // 4. Send direct friend request to remote federated handle (works even for Private accounts)
     const handleInput = page.locator("#direct-invite-input");
-    await expect(handleInput).toBeVisible();
-    await handleInput.fill("@alice@peer.iqoqo.cc");
-
     const sendButton = page.getByRole("button", { name: /Send Invite/i });
+    await expect(handleInput).toBeVisible();
+    // Guard against filling SSR markup before React hydration attaches controlled input handlers
+    await expect(async () => {
+      await handleInput.fill("@alice@peer.iqoqo.cc");
+      await expect(sendButton).toBeEnabled({ timeout: 2000 });
+    }).toPass({ timeout: 10000 });
+
     await sendButton.click();
 
     // 5. Switch to Requests tab -> Incoming must be empty, Outgoing must show Alice Remote + Cancel
@@ -336,13 +346,25 @@ test.describe("Federated Friend Request Direction and Cancellation (C87f)", () =
       });
     });
 
+    await page.route("**/api/profile/friends/search**", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [] }),
+      });
+    });
+
     await page.goto("/friends?tab=find");
 
     // Submit friend request with double-@ handle
     const handleInput = page.locator("#direct-invite-input");
-    await expect(handleInput).toBeVisible();
-    await handleInput.fill("peer-admin@iqoqo.cc@peer.iqoqo.cc");
     const sendButton = page.getByRole("button", { name: /Send Invite/i });
+    await expect(handleInput).toBeVisible();
+    // Guard against filling SSR markup before React hydration attaches controlled input handlers
+    await expect(async () => {
+      await handleInput.fill("peer-admin@iqoqo.cc@peer.iqoqo.cc");
+      await expect(sendButton).toBeEnabled({ timeout: 2000 });
+    }).toPass({ timeout: 10000 });
     await sendButton.click();
 
     await expect.poll(() => requestedIdentifier).toBe("peer-admin@iqoqo.cc@peer.iqoqo.cc");

@@ -203,8 +203,8 @@ def serialize_household(
     if shared_item_count is None:
         shared_count = (
             db.session.execute(
-                select(func.count(Item.id)).where(Item.household_id == household.id)
-            ).scalar()  # pylint: disable=not-callable
+                select(func.count(Item.id)).where(Item.household_id == household.id)  # pylint: disable=not-callable
+            ).scalar()
             or 0
         )
         data["shared_item_count"] = int(shared_count)
