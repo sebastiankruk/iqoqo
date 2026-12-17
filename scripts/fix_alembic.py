@@ -26,7 +26,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from app.db.env import confirm_production_execution, to_libpq_database_url  # noqa: E402
+from app.db.env import to_libpq_database_url  # noqa: E402
 
 
 def fix_alembic_version():
@@ -51,8 +51,8 @@ def fix_alembic_version():
         print("❌ Error: DATABASE_URL not found in environment or .env files.")
         sys.exit(1)
 
-    confirm_production_execution(db_url)
-
+    # Executed unattended by Compose `migration` service on boot before `flask db upgrade`;
+    # only performs idempotent alembic_version widening and legacy revision ID normalization.
     print("🚀 Ensuring alembic_version table can handle long version IDs...")
 
     try:

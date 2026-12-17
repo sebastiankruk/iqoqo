@@ -17,6 +17,8 @@
 
 import base64
 import os
+import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -221,6 +223,28 @@ def test_sparql_runner_and_frontend_compose_isolation():
     assert '--workers", "1"' in dockerfile_sparql
     assert "pip wheel --no-cache-dir --wheel-dir /wheels -c requirements.txt" in dockerfile_sparql
     assert "opentelemetry-api" in dockerfile_sparql
+
+
+def test_dockerfile_sparql_constraints_strip_extras(tmp_path: Path) -> None:
+    """Constraints passed via -c requirements.txt in Dockerfile.sparql must strip [extras] for pip 26.3+."""
+    dockerfile_sparql = (REPO_ROOT / "deploy" / "Dockerfile.sparql").read_text(encoding="utf-8")
+    sed_invocations = re.findall(r"\bsed\s+([^\n]+?\brequirements\.txt)\b", dockerfile_sparql)
+    assert len(sed_invocations) == 2, "Expected sed transforms on requirements.txt in both stages of deploy/Dockerfile.sparql"
+
+    src_requirements = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    for sed_args in sed_invocations:
+        req_copy = tmp_path / "requirements.txt"
+        req_copy.write_text(src_requirements, encoding="utf-8")
+        tokens = ["sed"] + shlex.split(sed_args)
+        res = subprocess.run(tokens, cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert res.returncode == 0, res.stderr
+
+        lines = [
+            line.strip() for line in req_copy.read_text(encoding="utf-8").splitlines() if line.strip() and not line.strip().startswith("#")
+        ]
+        extras_lines = [line for line in lines if "[" in line or "]" in line]
+        assert not extras_lines, f"pip -c rejects constraints with extras: {extras_lines}"
+        assert any(line.startswith("rdflib==") for line in lines)
 
 
 def test_valkey_uses_volatile_lru_eviction():

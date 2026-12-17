@@ -214,8 +214,8 @@ def test_etl_frbr_strict_defaults_to_dry_run_and_guards_production(app, monkeypa
 
 
 def test_destructive_scripts_enforce_production_db_confirmation(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """fix_physical_kinds, repair_frbr_authors, and fix_alembic abort on wrong DB name in production."""
-    from scripts import fix_alembic, fix_physical_kinds, repair_frbr_authors
+    """fix_physical_kinds and repair_frbr_authors abort on wrong DB name in production."""
+    from scripts import fix_physical_kinds, repair_frbr_authors
 
     monkeypatch.setenv("FLASK_ENV", "production")
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost:5432/iqoqo_prod")
@@ -227,13 +227,32 @@ def test_destructive_scripts_enforce_production_db_confirmation(monkeypatch: pyt
     with pytest.raises(RuntimeError, match="Confirmation mismatch"):
         repair_frbr_authors.repair_work_authors(apply_changes=True)
 
-    with pytest.raises(RuntimeError, match="Confirmation mismatch"):
-        fix_alembic.fix_alembic_version()
-
     # Dry-run modes remain non-destructive and do not prompt
     monkeypatch.setattr("builtins.input", lambda _prompt: (_ for _ in ()).throw(AssertionError("should not prompt")))
     with patch("scripts.fix_physical_kinds.MAPPINGS_FILE", tmp_path / "missing.yaml"):
         assert fix_physical_kinds.apply_mode(dry_run=True) == 1
+
+
+def test_fix_alembic_runs_unattended_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fix_alembic runs inside Compose migration containers with FLASK_ENV=production and closed stdin."""
+    from unittest.mock import MagicMock
+
+    from scripts import fix_alembic
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost:5432/iqoqo")
+    monkeypatch.setattr("builtins.input", lambda _prompt: (_ for _ in ()).throw(EOFError("EOF when reading a line")))
+
+    mock_cur = MagicMock()
+    mock_cur.fetchone.return_value = (True,)
+    mock_cur.rowcount = 0
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value = mock_cur
+
+    with patch("scripts.fix_alembic.psycopg.connect", return_value=mock_conn) as mock_connect:
+        fix_alembic.fix_alembic_version()
+
+    mock_connect.assert_called_once()
 
 
 def test_atomic_0600_env_writes_create_with_strict_mode(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
