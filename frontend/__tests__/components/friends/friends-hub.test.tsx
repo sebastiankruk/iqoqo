@@ -233,4 +233,54 @@ describe("FriendsHubClient", () => {
       expect(screen.getByRole("heading", { name: "title" })).toBeInTheDocument();
     });
   });
+
+  it("falls back to user_id when adding a discoverable collector without public_username", async () => {
+    vi.spyOn(friendsApi, "searchDiscoverableFriends").mockResolvedValue({
+      items: [],
+      local: [
+        {
+          user_id: "user-uuid-no-handle",
+          username: null,
+          display_name: "Ewelina Kruk",
+          visible_item_count: 3,
+          relationship_status: "none",
+          friendship_id: null,
+          collection_url: null,
+          is_federated: false,
+          visibility: "friends_only",
+        },
+      ],
+      remote: [],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    });
+    const sendSpy = vi.spyOn(friendsApi, "sendFriendRequest").mockResolvedValue({ id: 101, status: "pending" });
+
+    renderWithQuery(<FriendsHubClient />);
+    fireEvent.change(screen.getByPlaceholderText("searchPlaceholder"), { target: { value: "kruk" } });
+
+    await waitFor(() => {
+      expect(screen.getByText("Ewelina Kruk")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /addFriend/i }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith("user-uuid-no-handle");
+    });
+  });
+
+  it("supports sending a direct friend request by exact email or handle from Find Friends tab", async () => {
+    const sendSpy = vi.spyOn(friendsApi, "sendFriendRequest").mockResolvedValue({ id: 102, status: "pending" });
+
+    renderWithQuery(<FriendsHubClient />);
+
+    const directInput = screen.getByPlaceholderText("directInvitePlaceholder");
+    fireEvent.change(directInput, { target: { value: "ewelina.kruk@gmail.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /directInviteSubmit/i }));
+
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith("ewelina.kruk@gmail.com");
+    });
+  });
 });

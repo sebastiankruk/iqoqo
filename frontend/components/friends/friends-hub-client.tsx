@@ -104,6 +104,8 @@ export function FriendsHubClient() {
   // Find Friends search state
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedQuery = useDebounce(searchQuery.trim(), 250);
+  const [directIdentifier, setDirectIdentifier] = useState("");
+  const [directSubmitting, setDirectSubmitting] = useState(false);
 
   // Public Collectors Directory state
   const [directoryQuery, setDirectoryQuery] = useState("");
@@ -197,7 +199,7 @@ export function FriendsHubClient() {
   const handleSendRequest = async (collector: DiscoverableCollector) => {
     const identifier = collector.is_federated
       ? collector.handle || collector.actor_uri || ""
-      : collector.username || "";
+      : collector.username || collector.user_id || "";
     if (!identifier) return;
 
     const key = collector.user_id || identifier;
@@ -211,6 +213,23 @@ export function FriendsHubClient() {
       toast.error(err instanceof Error ? err.message : t("actionFailed"));
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const handleDirectInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = directIdentifier.trim();
+    if (!cleaned || directSubmitting) return;
+    setDirectSubmitting(true);
+    try {
+      await sendFriendRequest(cleaned);
+      toast.success(tProfile("requestSent") || "Friend request sent!");
+      setDirectIdentifier("");
+      await refreshFriendsQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("actionFailed"));
+    } finally {
+      setDirectSubmitting(false);
     }
   };
 
@@ -649,6 +668,38 @@ export function FriendsHubClient() {
                 ) : (
                   <div className="text-center py-8 text-sm text-muted-foreground">{t("typeTwoCharsHint")}</div>
                 )}
+
+                <form
+                  onSubmit={e => void handleDirectInvite(e)}
+                  className="rounded-xl border border-border bg-card p-5 shadow-sm"
+                >
+                  <label htmlFor="direct-invite-input" className="block text-sm font-medium mb-2">
+                    {t("directInviteLabel")}
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      id="direct-invite-input"
+                      type="text"
+                      value={directIdentifier}
+                      onChange={e => setDirectIdentifier(e.target.value)}
+                      placeholder={t("directInvitePlaceholder")}
+                      className="h-10 flex-1 rounded-lg border border-input bg-background px-3.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={directSubmitting || !directIdentifier.trim()}
+                      className="h-10 gap-1.5"
+                    >
+                      {directSubmitting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <UserPlus className="h-4 w-4" />
+                      )}
+                      {t("directInviteSubmit")}
+                    </Button>
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">{t("directInviteNote")}</p>
+                </form>
               </>
             )}
           </section>

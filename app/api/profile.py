@@ -442,7 +442,7 @@ def send_user_friend_request():
         return jsonify({"error": "Unauthorized"}), 401
 
     payload = request.get_json(silent=True) or {}
-    identifier = payload.get("identifier") or payload.get("username") or payload.get("email")
+    identifier = payload.get("identifier") or payload.get("username") or payload.get("email") or payload.get("user_id")
     if not identifier:
         return jsonify({"error": "Target user identifier is required", "code": 400}), 400
 

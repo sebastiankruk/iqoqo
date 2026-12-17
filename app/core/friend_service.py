@@ -435,19 +435,16 @@ def send_friend_request(
     if not requester:
         return None, "Requester not found", 404
 
-    # Check if target is a local user by public_username or email
-    target_user = (
-        db.session.execute(
-            select(User).where(
-                or_(
-                    User.public_username == clean_id,
-                    User.email == clean_id,
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
+    # Check if target is a local user by public_username, email, or UUID (when username is unset)
+    parsed_target_uuid = _coerce_uuid(clean_id)
+    local_match_clauses = [
+        User.public_username == clean_id,
+        User.email == clean_id,
+    ]
+    if parsed_target_uuid is not None:
+        local_match_clauses.append(User.id == parsed_target_uuid)
+
+    target_user = db.session.execute(select(User).where(or_(*local_match_clauses))).scalars().first()
 
     if target_user:
         if target_user.id == req_uuid:

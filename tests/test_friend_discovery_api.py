@@ -405,3 +405,40 @@ def test_items_scope_friends_owner_username_filtering_and_guard(client, app, dis
         headers=discovery_env["headers"],
     )
     assert forbidden_facets.status_code == 403
+
+
+def test_send_friend_request_accepts_user_id_when_public_username_is_unset(client, app, discovery_env):
+    """Discoverable users without public_username can still receive friend requests via user_id."""
+    with app.app_context():
+        no_handle_user = User(
+            id=uuid.uuid4(),
+            email="ewelina@example.com",
+            public_username=None,
+            display_name="Ewelina Kruk",
+            password_hash="fake",
+            visibility="friends_only",
+        )
+        db.session.add(no_handle_user)
+        db.session.commit()
+        target_id = str(no_handle_user.id)
+
+    search_res = client.get("/api/profile/friends/search?q=kruk", headers=discovery_env["headers"])
+    assert search_res.status_code == 200
+    local_rows = search_res.get_json()["data"]["local"]
+    assert len(local_rows) == 1
+    assert local_rows[0]["user_id"] == target_id
+    assert local_rows[0]["username"] is None
+
+    req_res = client.post(
+        "/api/profile/friends/request",
+        json={"identifier": target_id},
+        headers=discovery_env["headers"],
+    )
+    assert req_res.status_code == 201
+
+    missing_res = client.post(
+        "/api/profile/friends/request",
+        json={"identifier": str(uuid.uuid4())},
+        headers=discovery_env["headers"],
+    )
+    assert missing_res.status_code == 404
