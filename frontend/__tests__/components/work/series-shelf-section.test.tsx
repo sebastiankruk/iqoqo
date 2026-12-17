@@ -122,4 +122,73 @@ describe("SeriesShelfSection", () => {
       ])
     );
   });
+
+  it("moves an entry multiple steps cleanly via Move Up/Down without toggling back and forth", async () => {
+    vi.spyOn(seriesApi, "getSeriesEntries").mockResolvedValue({
+      series: { id: 100, title: "Triad Series", work_kind: "series", meta: {} },
+      summary: { total_entries: 3, owned_count: 0, read_count: 0, wishlist_count: 0 },
+      pagination: { total: 3, limit: 24, offset: 0, has_more: false },
+      entries: [
+        {
+          id: 1,
+          work_id: 11,
+          series_work_id: 100,
+          title: "Book One",
+          authors: [],
+          sequence: 1,
+          sequence_order: 1.0,
+          volume_label: null,
+          source: "manual",
+          user_owns: false,
+          work_reading_status: null,
+          in_wishlist: false,
+        },
+        {
+          id: 2,
+          work_id: 12,
+          series_work_id: 100,
+          title: "Book Two",
+          authors: [],
+          sequence: 2,
+          sequence_order: 2.0,
+          volume_label: null,
+          source: "manual",
+          user_owns: false,
+          work_reading_status: null,
+          in_wishlist: false,
+        },
+        {
+          id: 3,
+          work_id: 13,
+          series_work_id: 100,
+          title: "Book Three",
+          authors: [],
+          sequence: 3,
+          sequence_order: 3.0,
+          volume_label: null,
+          source: "manual",
+          user_owns: false,
+          work_reading_status: null,
+          in_wishlist: false,
+        },
+      ],
+    });
+    const reorderSpy = vi.spyOn(seriesApi, "reorderSeriesEntries").mockResolvedValue([]);
+
+    renderShelf(<SeriesShelfSection seriesWorkId={100} workKind="series" canCurate />);
+    await screen.findByTestId("series-shelf-entry-13");
+
+    fireEvent.click(screen.getByTestId("series-curate-order-btn"));
+    fireEvent.click(screen.getByLabelText("move-up-13"));
+    fireEvent.click(screen.getByLabelText("move-up-13"));
+    fireEvent.click(screen.getByTestId("series-save-order-btn"));
+
+    await waitFor(() =>
+      expect(reorderSpy).toHaveBeenCalledWith(100, [
+        { work_id: 13, sequence_order: 1, volume_label: null },
+        { work_id: 11, sequence_order: 2, volume_label: null },
+        { work_id: 12, sequence_order: 3, volume_label: null },
+      ])
+    );
+  });
 });

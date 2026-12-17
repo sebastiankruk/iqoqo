@@ -164,7 +164,7 @@ test.describe("Dual-Origin Federation Combinatorial Matrix E2E Suite (OpenSpec C
 
     // 2. Check dedicated /friends hub and confirmed friends list
     await pageA.goto(`${primaryUrl}/friends?tab=friends`);
-    const acceptedTab = pageA.getByRole("tab", { name: /Friends|Znajomi/i });
+    const acceptedTab = pageA.getByRole("tab", { name: /Friends & Collections|Znajomi i kolekcje/i });
     await expect(acceptedTab).toBeVisible();
     await acceptedTab.click();
   });

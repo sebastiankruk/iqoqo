@@ -759,7 +759,10 @@ class HouseholdMember(db.Model):  # type: ignore[name-defined]
 
     household = relationship("Household", back_populates="members")
     user = relationship(
-        "User", foreign_keys=[user_id], backref=db.backref("household_memberships", cascade="all, delete-orphan", lazy="dynamic")
+        "User",
+        foreign_keys=[user_id],
+        lazy="selectin",
+        backref=db.backref("household_memberships", cascade="all, delete-orphan", lazy="dynamic"),
     )
 
     def to_dict(self) -> dict[str, Any]:

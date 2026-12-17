@@ -1701,7 +1701,17 @@
     "signInToAcceptHint": "Sign in to accept this invitation and access the shared Home Library.",
     "federationHeadReadOnly": "This Federation Hub instance is read-only; household joins are disabled.",
     "joinHouseholdButton": "Join Household",
-    "joinedToast": "Joined \"{name}\""
+    "joinedToast": "Joined \"{name}\"",
+    "confirmDeleteTitle": "Delete household?",
+    "confirmDeleteDesc": "Dissolve \"{name}\" and detach shared shelves? Every member's physical item ownership stays untouched.",
+    "confirmUnshareTitle": "Unshare all your items?",
+    "confirmUnshareDesc": "Detach all your copies from \"{name}\" without deleting them from your personal library?",
+    "confirmRemoveMemberTitle": "Remove household member?",
+    "confirmRemoveMemberDesc": "Remove {name} from this household and detach their shared copies?",
+    "confirmLeaveTitle": "Leave household?",
+    "confirmLeaveDesc": "Leave this household library and detach your shared copies from its shelf?",
+    "confirmCancel": "Cancel",
+    "confirmProceed": "Confirm"
   },
   "Series": {
     "sectionTitle": "Series & Continuity",

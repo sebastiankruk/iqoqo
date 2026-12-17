@@ -36,6 +36,8 @@ from app.core.household_service import (
     create_household,
     create_household_invite,
     delete_household,
+    get_household_member_ids,
+    invalidate_household_facets_cache,
     is_household_member,
     list_user_households,
     preview_household_invite,
@@ -158,10 +160,11 @@ def delete_household_route(household_id: int) -> tuple[Response, int]:
     if not user_id:
         return jsonify({"error": "Unauthorized", "code": 401}), 401
 
+    pre_member_ids = get_household_member_ids(household_id)
     ok, err, status = delete_household(household_id, user_id)
     if not ok:
         return jsonify({"error": err, "code": status}), status
-    invalidate_facets_cache(user_id)
+    invalidate_household_facets_cache(None, extra_user_ids=[user_id, *pre_member_ids])
     return jsonify({"success": True, "data": {"deleted": True, "household_id": household_id}, "error": None}), 200
 
 
@@ -195,7 +198,7 @@ def update_household_membership_route(household_id: int) -> tuple[Response, int]
     )
     if err:
         return jsonify({"error": err, "code": status}), status
-    invalidate_facets_cache(user_id)
+    invalidate_household_facets_cache(household_id, extra_user_ids=[user_id])
     return jsonify({"success": True, "data": data, "error": None}), status
 
 
@@ -212,10 +215,11 @@ def remove_household_member_route(household_id: int, member_user_id: str) -> tup
     if not user_id:
         return jsonify({"error": "Unauthorized", "code": 401}), 401
 
+    pre_member_ids = get_household_member_ids(household_id)
     data, err, status = remove_household_member(household_id, member_user_id, user_id)
     if err:
         return jsonify({"error": err, "code": status}), status
-    invalidate_facets_cache(user_id)
+    invalidate_household_facets_cache(household_id, extra_user_ids=[user_id, member_user_id, *pre_member_ids])
     return jsonify({"success": True, "data": data, "error": None}), status
 
 
@@ -312,5 +316,6 @@ def accept_household_invite_route(token: str) -> tuple[Response, int]:
     )
     if err:
         return jsonify({"error": err, "code": status}), status
-    invalidate_facets_cache(user_id)
+    accepted_hid = (data or {}).get("household", {}).get("id") if isinstance(data, dict) else None
+    invalidate_household_facets_cache(accepted_hid, extra_user_ids=[user_id])
     return jsonify({"success": True, "data": data, "error": None}), status

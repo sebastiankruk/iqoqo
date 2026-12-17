@@ -160,15 +160,15 @@ For managing one or multiple iqoqo deployments (`--dir` / `-C`, `--project`) wit
 2. **Direct `.pyz` Zipapp (Python 3.11+ only, zero dependencies):**
 
    ```bash
-   curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.3.1.pyz
-   chmod +x iqoqo-1.3.1.pyz
-   ./iqoqo-1.3.1.pyz --help
+   curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.0.pyz
+   chmod +x iqoqo-1.4.0.pyz
+   ./iqoqo-1.4.0.pyz --help
    ```
 
 3. **Via `pipx` from the Release Wheel:**
 
    ```bash
-   pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.3.1-py3-none-any.whl
+   pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.0-py3-none-any.whl
    ```
 
 ### Multi-Instance Operations

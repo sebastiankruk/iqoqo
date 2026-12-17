@@ -1701,7 +1701,17 @@
     "signInToAcceptHint": "Zaloguj się, aby zaakceptować zaproszenie i uzyskać dostęp do wspólnych półek.",
     "federationHeadReadOnly": "Ta instancja węzła federacji działa tylko do odczytu; dołączanie jest wyłączone.",
     "joinHouseholdButton": "Dołącz do gospodarstwa",
-    "joinedToast": "Dołączono do „{name}”"
+    "joinedToast": "Dołączono do „{name}”",
+    "confirmDeleteTitle": "Usunąć gospodarstwo?",
+    "confirmDeleteDesc": "Rozwiązać gospodarstwo „{name}” i odpiąć wspólne półki? Własność egzemplarzy każdego członka pozostanie nienaruszona.",
+    "confirmUnshareTitle": "Wycofać wszystkie swoje pozycje?",
+    "confirmUnshareDesc": "Odpiąć wszystkie Twoje egzemplarze z gospodarstwa „{name}” bez usuwania ich z Twojej biblioteki?",
+    "confirmRemoveMemberTitle": "Usunąć domownika?",
+    "confirmRemoveMemberDesc": "Usunąć {name} z tego gospodarstwa i odpiąć jej/jego współdzielone egzemplarze?",
+    "confirmLeaveTitle": "Opuścić gospodarstwo?",
+    "confirmLeaveDesc": "Opuścić tę bibliotekę domową i odpiąć swoje współdzielone egzemplarze z jej półek?",
+    "confirmCancel": "Anuluj",
+    "confirmProceed": "Potwierdź"
   },
   "Series": {
     "sectionTitle": "Serie i kontynuacje",

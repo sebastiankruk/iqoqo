@@ -283,4 +283,86 @@ describe("FriendsHubClient", () => {
       expect(sendSpy).toHaveBeenCalledWith("ewelina.kruk@gmail.com");
     });
   });
+
+  it("blocks non-http remote outbox URLs and clears statusOverrides when removing/cancelling a request", async () => {
+    mockSearchParams = new URLSearchParams("remote=42");
+    vi.spyOn(friendsApi, "getRemoteFriendItems").mockResolvedValue({
+      actor: {
+        actor_id: 42,
+        actor_uri: "https://peer.example/users/zoe",
+        username: "zoe",
+        display_name: "Zoe Peer",
+        domain: "peer.example",
+        handle: "@zoe@peer.example",
+      },
+      items: [
+        { id: "1", name: "Evil Book", content_type: "book", url: "javascript:alert(1)" },
+        { id: "2", name: "Good Book", content_type: "book", url: "https://peer.example/items/2" },
+      ],
+      total: 2,
+      limit: 20,
+      offset: 0,
+    });
+
+    const { unmount } = renderWithQuery(<FriendsHubClient />);
+    await waitFor(() => {
+      expect(screen.getByText("Evil Book")).toBeInTheDocument();
+      expect(screen.getByText("Good Book")).toBeInTheDocument();
+    });
+    const links = screen.getAllByRole("link", { name: /openSource/i });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://peer.example/items/2");
+    unmount();
+
+    mockSearchParams = new URLSearchParams("tab=find");
+    vi.spyOn(friendsApi, "searchDiscoverableFriends").mockResolvedValue({
+      items: [],
+      local: [
+        {
+          user_id: "user-alice",
+          username: "alice_reader",
+          display_name: "Alice Reader",
+          visible_item_count: 2,
+          relationship_status: "none",
+          friendship_id: null,
+          collection_url: "/u/alice_reader",
+          is_federated: false,
+          visibility: "friends_only",
+        },
+      ],
+      remote: [],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    });
+    vi.spyOn(friendsApi, "sendFriendRequest").mockResolvedValue({ id: 99, status: "pending" });
+    vi.spyOn(friendsApi, "getFriendsList").mockResolvedValue({
+      accepted: [],
+      incoming: [],
+      outgoing: [
+        {
+          friendship_id: 99,
+          user_id: "user-alice",
+          username: "alice_reader",
+          display_name: "Alice Reader",
+          status: "pending",
+          is_federated: false,
+        },
+      ],
+    });
+    vi.spyOn(friendsApi, "removeFriend").mockResolvedValue();
+
+    renderWithQuery(<FriendsHubClient />);
+    fireEvent.change(screen.getByPlaceholderText("searchPlaceholder"), { target: { value: "alice" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /addFriend/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /addFriend/i }));
+    await waitFor(() => expect(screen.getByText("requestSentBadge")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("tab", { name: /tabRequests/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+
+    fireEvent.click(screen.getByRole("tab", { name: /tabFind/i }));
+    await waitFor(() => expect(screen.queryByText("requestSentBadge")).not.toBeInTheDocument());
+  });
 });

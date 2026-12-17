@@ -779,6 +779,8 @@ def reorder_series_entries_route(series_id: int) -> Response | tuple[Response, i
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
         return invalid_json_payload_response()
+    if len(data["entries"]) > 200:
+        return jsonify({"error": "entries list exceeds maximum batch size of 200", "code": 400}), 400
 
     from app.core.series_service import reorder_series_entries
 

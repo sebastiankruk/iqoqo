@@ -1311,6 +1311,7 @@ def update_work(
             if s_id in existing_memberships:
                 existing_memberships[s_id].sequence = seq
                 existing_memberships[s_id].sequence_order = dec_order
+                existing_memberships[s_id].source = "manual"
             else:
                 db.session.add(
                     WorkSeriesMembership(
@@ -1318,12 +1319,10 @@ def update_work(
                         series_work_id=s_id,
                         sequence=seq,
                         sequence_order=dec_order,
+                        source="manual",
                     )
                 )
 
-        for s_id, (seq, _) in desired_series_map.items():
-            if s_id in existing_memberships:
-                existing_memberships[s_id].sequence = seq
             if s_id in existing_legacy_parts:
                 existing_legacy_parts[s_id].sequence = seq
             else:

@@ -221,6 +221,15 @@ if [ -d "${raw_covers_dir}" ]; then
     find "${raw_covers_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
     find "${raw_covers_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
 fi
+feedback_dir="${PROJECT_ROOT}/app/static/feedback_screenshots"
+if [ -d "${feedback_dir}" ]; then
+    log "🔒 Setting container-only permissions on app/static/feedback_screenshots (0750/0640)..."
+    if [ "$(id -u)" -eq 0 ]; then
+        chown -R 10001:10001 "${feedback_dir}" 2>/dev/null || true
+    fi
+    find "${feedback_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+    find "${feedback_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+fi
 
 # 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
 if [ -d "${PROJECT_ROOT}/data" ]; then

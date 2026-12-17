@@ -440,13 +440,15 @@ export function WorkDetailClient({ workId, initialWork }: WorkDetailClientProps)
         )}
 
         {/* Ordered Series Shelf Section */}
-        <div className="pt-8">
-          <SeriesShelfSection
-            seriesWorkId={work.id}
-            workKind={work.work_kind}
-            canCurate={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
-          />
-        </div>
+        {work.work_kind === "series" && (
+          <div className="pt-8">
+            <SeriesShelfSection
+              seriesWorkId={work.id}
+              workKind={work.work_kind}
+              canCurate={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+            />
+          </div>
+        )}
 
         {/* Expressions & Manifestations Section */}
         <div className="mx-auto max-w-6xl px-4 pt-10 sm:px-6">

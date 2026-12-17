@@ -61,6 +61,24 @@ import {
 type HubTab = "find" | "friends" | "requests" | "directory";
 
 /**
+ * Validate an external outbox URL strictly to HTTP(S) schemes.
+ *
+ * @param rawUrl - Candidate external URL string from a remote ActivityPub peer.
+ * @returns Normalized HTTP(S) URL string or null if unsafe/invalid.
+ */
+function isSafeHttpUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Parse a valid HubTab identifier from URL search params.
  *
  * @param raw - Raw tab query string value.
@@ -254,10 +272,17 @@ export function FriendsHubClient() {
     }
   };
 
-  const handleRemove = async (friendshipId: number | string) => {
+  const handleRemove = async (friendshipId: number | string, targetUserId?: string) => {
     setBusyKey(String(friendshipId));
     try {
       await removeFriend(friendshipId);
+      if (targetUserId) {
+        setStatusOverrides(prev => {
+          const next = { ...prev };
+          delete next[targetUserId];
+          return next;
+        });
+      }
       toast.success(tProfile("friendRemoved") || "Friendship removed");
       await refreshFriendsQueries();
     } catch (err) {
@@ -477,16 +502,20 @@ export function FriendsHubClient() {
                         <p className="mt-2 line-clamp-3 text-xs text-muted-foreground">{item.summary}</p>
                       )}
                     </div>
-                    {item.url && (
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline pt-2"
-                      >
-                        {t("openSource")} <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
+                    {(() => {
+                      const safeUrl = isSafeHttpUrl(item.url);
+                      if (!safeUrl) return null;
+                      return (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline pt-2"
+                        >
+                          {t("openSource")} <ExternalLink className="h-3 w-3" />
+                        </a>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -781,7 +810,7 @@ export function FriendsHubClient() {
                           variant="ghost"
                           size="sm"
                           disabled={busyKey === String(friend.friendship_id)}
-                          onClick={() => void handleRemove(friend.friendship_id)}
+                          onClick={() => void handleRemove(friend.friendship_id, friend.user_id)}
                           className="h-8 text-xs text-muted-foreground hover:text-destructive gap-1"
                         >
                           <UserX className="h-3.5 w-3.5" />
@@ -886,7 +915,7 @@ export function FriendsHubClient() {
                         size="sm"
                         variant="ghost"
                         disabled={busyKey === String(req.friendship_id)}
-                        onClick={() => void handleRemove(req.friendship_id)}
+                        onClick={() => void handleRemove(req.friendship_id, req.user_id)}
                         className="h-8 text-xs text-muted-foreground hover:text-destructive gap-1 shrink-0"
                       >
                         <X className="h-3.5 w-3.5" />

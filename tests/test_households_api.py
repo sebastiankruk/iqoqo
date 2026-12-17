@@ -514,3 +514,71 @@ def test_single_item_update_household_assignment_and_guards(client, app, househo
         item = db.session.get(Item, item_id)
         assert item is not None
         assert item.household_id is None
+
+
+def test_owner_reading_status_update_preserves_legacy_sessions(client, app, household_env):
+    """Updating status on an owner's item MUST preserve legacy item.meta reading_sessions."""
+    alice_h = household_env["alice_headers"]
+    item_id = household_env["item_alice_hobbit_id"]
+
+    with app.app_context():
+        alice_item = db.session.get(Item, item_id)
+        assert alice_item is not None
+        alice_item.meta = {
+            "reading_sessions": [{"duration_minutes": 40, "pages_read": 25, "note": "Legacy session"}],
+            "total_reading_minutes": 40,
+            "reading_sessions_count": 1,
+        }
+        db.session.commit()
+
+    put_res = client.put(f"/api/items/{item_id}/my-reading", headers=alice_h, json={"status": "reading"})
+    assert put_res.status_code == 200
+    put_data = put_res.get_json()["data"]
+    assert put_data["total_minutes"] == 40
+    assert put_data["sessions_count"] == 1
+
+    sess_res = client.post(
+        f"/api/items/{item_id}/my-reading/sessions",
+        headers=alice_h,
+        json={"duration_minutes": 20, "pages_read": 15, "note": "Follow-up"},
+    )
+    assert sess_res.status_code == 201
+    sess_data = sess_res.get_json()["data"]["my_reading"]
+    assert sess_data["total_minutes"] == 60
+    assert sess_data["sessions_count"] == 2
+
+
+def test_household_facets_exclude_personal_wishlist_and_reject_invalid_id(client, app, household_env):
+    """Household/friends facets MUST NOT inject personal UserWorkIntent wishlist rows, and invalid household_id returns 400."""
+    from app.db.core import UserWorkIntent
+
+    alice_h = household_env["alice_headers"]
+    hh_res = client.post(
+        "/api/households",
+        headers=alice_h,
+        json={"name": "Facet Home", "backfill_existing_items": False},
+    )
+    assert hh_res.status_code == 201
+
+    with app.app_context():
+        db.session.add(
+            UserWorkIntent(
+                user_id=household_env["alice_id"],
+                work_id=household_env["work_dune_id"],
+                status="want_to_read",
+            )
+        )
+        db.session.commit()
+
+    hh_facets = client.get("/api/stats/facets?scope=household&view=items", headers=alice_h)
+    assert hh_facets.status_code == 200
+    assert hh_facets.get_json()["data"]["status_counts"].get("want_to_read", 0) == 0
+    assert all(v == 0 for v in hh_facets.get_json()["data"]["status_counts"].values())
+
+    fr_facets = client.get("/api/stats/facets?scope=friends&view=items", headers=alice_h)
+    assert fr_facets.status_code == 200
+    assert fr_facets.get_json()["data"]["status_counts"].get("want_to_read", 0) == 0
+    assert all(v == 0 for v in fr_facets.get_json()["data"]["status_counts"].values())
+
+    assert client.get("/api/items?scope=household&household_id=abc", headers=alice_h).status_code == 400
+    assert client.get("/api/stats/facets?scope=household&household_id=abc", headers=alice_h).status_code == 400

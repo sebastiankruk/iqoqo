@@ -16,7 +16,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import {
@@ -40,6 +40,16 @@ import { Footer } from "@/components/dashboard/footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useAppConfig, useProfile } from "@/lib/api/hooks";
 import {
   createHousehold,
@@ -70,6 +80,21 @@ export function HouseholdHubClient() {
   const [backfillExisting, setBackfillExisting] = useState(true);
   const [latestInviteUrls, setLatestInviteUrls] = useState<Record<number, string>>({});
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<
+    | { type: "delete"; householdId: number; name: string }
+    | { type: "unshare"; householdId: number; name: string }
+    | { type: "remove"; householdId: number; memberUserId: string; isSelf: boolean; memberLabel: string }
+    | null
+  >(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const {
     data: households = [],
@@ -181,7 +206,10 @@ export function HouseholdHubClient() {
       }
       setCopiedId(householdId);
       toast.success(t("inviteCopiedToast"));
-      setTimeout(() => setCopiedId(null), 2000);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => setCopiedId(null), 2000);
     } catch {
       toast.error(t("actionFailed"));
     }
@@ -223,7 +251,7 @@ export function HouseholdHubClient() {
                 size="sm"
                 className="text-destructive hover:text-destructive gap-1.5"
                 disabled={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(hh.id)}
+                onClick={() => setPendingConfirm({ type: "delete", householdId: hh.id, name: hh.name })}
               >
                 <Trash2 className="h-4 w-4" />
                 {t("deleteHousehold")}
@@ -277,12 +305,7 @@ export function HouseholdHubClient() {
                 variant="ghost"
                 size="sm"
                 disabled={membershipMutation.isPending}
-                onClick={() =>
-                  membershipMutation.mutate({
-                    householdId: hh.id,
-                    payload: { unshare_existing_items: true },
-                  })
-                }
+                onClick={() => setPendingConfirm({ type: "unshare", householdId: hh.id, name: hh.name })}
               >
                 {t("unshareExistingButton")}
               </Button>
@@ -320,9 +343,12 @@ export function HouseholdHubClient() {
                       size="sm"
                       disabled={removeMemberMutation.isPending}
                       onClick={() =>
-                        removeMemberMutation.mutate({
+                        setPendingConfirm({
+                          type: "remove",
                           householdId: hh.id,
                           memberUserId: member.user_id,
+                          isSelf,
+                          memberLabel: displayLabel,
                         })
                       }
                       className="text-xs text-muted-foreground hover:text-destructive"
@@ -530,6 +556,55 @@ export function HouseholdHubClient() {
         )}
       </main>
       <Footer />
+      <AlertDialog open={Boolean(pendingConfirm)} onOpenChange={open => !open && setPendingConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingConfirm?.type === "delete"
+                ? t("confirmDeleteTitle")
+                : pendingConfirm?.type === "unshare"
+                  ? t("confirmUnshareTitle")
+                  : pendingConfirm?.isSelf
+                    ? t("confirmLeaveTitle")
+                    : t("confirmRemoveMemberTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingConfirm?.type === "delete"
+                ? t("confirmDeleteDesc", { name: pendingConfirm.name })
+                : pendingConfirm?.type === "unshare"
+                  ? t("confirmUnshareDesc", { name: pendingConfirm.name })
+                  : pendingConfirm?.isSelf
+                    ? t("confirmLeaveDesc")
+                    : t("confirmRemoveMemberDesc", { name: pendingConfirm?.memberLabel ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("confirmCancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="household-confirm-action-btn"
+              onClick={() => {
+                if (!pendingConfirm) return;
+                if (pendingConfirm.type === "delete") {
+                  deleteMutation.mutate(pendingConfirm.householdId);
+                } else if (pendingConfirm.type === "unshare") {
+                  membershipMutation.mutate({
+                    householdId: pendingConfirm.householdId,
+                    payload: { unshare_existing_items: true },
+                  });
+                } else {
+                  removeMemberMutation.mutate({
+                    householdId: pendingConfirm.householdId,
+                    memberUserId: pendingConfirm.memberUserId,
+                  });
+                }
+                setPendingConfirm(null);
+              }}
+            >
+              {t("confirmProceed")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

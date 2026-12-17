@@ -532,7 +532,7 @@ def handle_offer(activity: dict[str, Any]) -> bool:
         logger.warning("Offer rejected: item %s is private/hidden", item.id)
         return False
 
-    if item_visibility == "friends_only" and not is_friend_of(
+    if item_visibility in ("friends_only", "shared") and not is_friend_of(
         viewer_user_id=None,
         owner_user_id=item.owner_id,
         remote_actor_id=remote_actor.id,

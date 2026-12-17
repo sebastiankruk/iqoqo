@@ -32,7 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.api.core import api_bp, invalid_json_payload_response
+from app.api.core import api_bp, invalid_json_payload_response, parse_optional_positive_int
 from app.api.decorators import optional_auth, require_auth, require_permission, require_physical_item
 from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import CatalogFilterBuilder, normalize_visibility_filter, parse_csv_param
@@ -330,7 +330,9 @@ def get_items():
     elif scope == "household":
         from app.core.household_service import resolve_scoped_household_ids
 
-        household_id_param = request.args.get("household_id", type=int)
+        household_id_param, valid_hh = parse_optional_positive_int(request.args.get("household_id"))
+        if not valid_hh:
+            return jsonify({"success": False, "data": [], "error": "Invalid household_id parameter", "code": 400}), 400
         household_ids_list, hh_err, hh_status = resolve_scoped_household_ids(user_id, household_id_param)
         if hh_err:
             return jsonify({"success": False, "data": [], "error": hh_err, "code": hh_status}), hh_status
@@ -1014,6 +1016,7 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
     elif payload.is_hidden is not None:
         item.is_hidden = payload.is_hidden
         item.visibility = "private" if payload.is_hidden else "public"
+    prev_household_id = item.household_id
     if "household_id" in payload.model_fields_set:
         if not user_id or str(item.owner_id) != str(user_id):
             return (
@@ -1098,7 +1101,15 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
     try:
         db.session.commit()
         # Tag/status changes alter this user's facet counts.
-        invalidate_facets_cache(user_id)
+        if prev_household_id != item.household_id:
+            from app.core.household_service import invalidate_household_facets_cache
+
+            for hid in {prev_household_id, item.household_id}:
+                if hid is not None:
+                    invalidate_household_facets_cache(hid, extra_user_ids=[user_id])
+            invalidate_facets_cache(user_id)
+        else:
+            invalidate_facets_cache(user_id)
         enqueue_fts_reindex("item", item.id)
         publish_transition_event(
             "item_updated",
@@ -2578,10 +2589,18 @@ def bulk_update_item_household() -> Response | tuple[Response, int]:
     if any(str(item.owner_id) != str(user_id) for item in all_found):
         return jsonify({"success": False, "data": None, "error": "Forbidden: you do not own all selected items"}), 403
 
+    affected_hids = {it.household_id for it in all_found if it.household_id is not None}
+    if payload.household_id is not None:
+        affected_hids.add(payload.household_id)
     for item in all_found:
         item.household_id = payload.household_id
 
     db.session.commit()
+    if affected_hids:
+        from app.core.household_service import invalidate_household_facets_cache
+
+        for hid in affected_hids:
+            invalidate_household_facets_cache(hid, extra_user_ids=[user_id])
     invalidate_facets_cache(user_id)
 
     return (

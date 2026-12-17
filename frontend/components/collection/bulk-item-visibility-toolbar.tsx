@@ -57,13 +57,14 @@ export function BulkItemVisibilityToolbar({
   const { data: userHouseholds = [] } = useQuery({
     queryKey: ["households", "scope-selector"],
     queryFn: getHouseholds,
+    enabled: selectedItemIds.length > 0,
     staleTime: 30_000,
   });
 
   useEffect(() => {
     if (!dropdownOpen && !locationOpen && !householdOpen) return;
 
-    const handleOutsideMouseDown = (event: MouseEvent) => {
+    const handleOutsideMouseDown = (event: Event) => {
       if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
         setLocationOpen(false);
@@ -79,9 +80,11 @@ export function BulkItemVisibilityToolbar({
       }
     };
 
+    document.addEventListener("pointerdown", handleOutsideMouseDown);
     document.addEventListener("mousedown", handleOutsideMouseDown);
     document.addEventListener("keydown", handleEscapeKey);
     return () => {
+      document.removeEventListener("pointerdown", handleOutsideMouseDown);
       document.removeEventListener("mousedown", handleOutsideMouseDown);
       document.removeEventListener("keydown", handleEscapeKey);
     };

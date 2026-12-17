@@ -1970,8 +1970,8 @@ class DataManager:
             auth_lod_q = _join_for_lod(auth_lod_q)
             lod_counts[auth] = db.session.execute(auth_lod_q).scalar() or 0
 
-        # ── Append Virtual Intents to counts (when view == 'items' and owner_id) ──
-        if owner_id and view == "items":
+        # ── Append Virtual Intents to counts (when view == 'items' and own personal library) ──
+        if owner_id and view == "items" and scope == "own":
             intents = (
                 db.session.execute(
                     select(UserWorkIntent)

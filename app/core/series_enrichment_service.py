@@ -151,21 +151,8 @@ def _parse_wikidata_ordinal(raw_val: str | None) -> tuple[float, str | None]:
         return 0.0, cleaned[:64]
 
 
-def _extract_claim_qids(claims: dict[str, Any], prop: str) -> list[str]:
-    out: list[str] = []
-    for stmt in claims.get(prop) or []:
-        if not isinstance(stmt, dict):
-            continue
-        snak = stmt.get("mainsnak") or {}
-        datavalue = snak.get("datavalue") or {}
-        value = datavalue.get("value")
-        if isinstance(value, dict) and isinstance(value.get("id"), str):
-            out.append(value["id"])
-    return out
-
-
 def fetch_wikidata_series_hints(work: Work, *, stage_lake: bool = True) -> list[dict[str, Any]]:
-    """Query Wikidata ``wbgetentities`` for ``P179``/``P1545``/``P155``/``P156`` series statements."""
+    """Query Wikidata ``wbgetentities`` for ``P179``/``P1545`` series statements."""
     qid = _extract_wikidata_qid_for_work(work)
     if not qid:
         return []
@@ -208,9 +195,6 @@ def fetch_wikidata_series_hints(work: Work, *, stage_lake: bool = True) -> list[
     p179_claims = claims.get("P179") or []
     if not isinstance(p179_claims, list) or not p179_claims:
         return []
-
-    follows_qids = _extract_claim_qids(claims, "P155")
-    followed_by_qids = _extract_claim_qids(claims, "P156")
 
     parsed_entries: list[tuple[str, float, str | None]] = []
     series_qids_to_resolve: list[str] = []
@@ -288,8 +272,6 @@ def fetch_wikidata_series_hints(work: Work, *, stage_lake: bool = True) -> list[
                 "volume_label": vol_lbl,
                 "source": "wikidata",
                 "external_series_id": f"wikidata:{series_qid}",
-                "follows_qids": follows_qids,
-                "followed_by_qids": followed_by_qids,
             }
         )
     return hints
@@ -622,6 +604,14 @@ def enrich_work_series_from_providers(
     )
     if work is None:
         raise LookupError("Work not found")
+
+    if work.work_kind == "series":
+        return {
+            "work_id": work.id,
+            "attached": [],
+            "skipped_manual": 0,
+            "providers_checked": [],
+        }
 
     all_hints: list[dict[str, Any]] = []
     providers_checked: list[str] = []

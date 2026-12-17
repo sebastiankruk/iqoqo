@@ -567,3 +567,82 @@ def test_series_media_bucket_isolation_and_error_guards(app, client) -> None:
     # Endpoint error guards
     assert client.get("/api/works/1/series-entries?limit=abc").status_code == 400
     assert client.get("/api/works/99999999/series-entries").status_code == 404
+
+
+def test_series_shelf_includes_friends_only_and_private_owned_items(app, client) -> None:
+    """Series Shelf MUST show user_owns=True and accurate owned_count for owner's friends_only and private copies."""
+    import uuid
+
+    from app.api.auth import generate_internal_jwt
+    from app.core.permissions import PermissionName, RoleName
+    from app.db.auth import Permission, Role, User
+    from app.db.core import Item, Manifestation
+
+    with app.app_context():
+        user = User(
+            id=uuid.uuid4(),
+            email="series_owner@example.com",
+            public_username="series_owner",
+            password_hash="fake",
+            visibility="friends_only",
+            default_item_visibility="friends_only",
+        )
+        role = Role.query.filter_by(name=RoleName.USER.value).first() or Role(name=RoleName.USER.value)
+        perm = Permission.query.filter_by(name=PermissionName.WRITE_METADATA.value).first() or Permission(
+            name=PermissionName.WRITE_METADATA.value
+        )
+        db.session.add_all([role, perm])
+        db.session.flush()
+        if perm not in role.permissions:
+            role.permissions.append(perm)
+        user.roles.append(role)
+        db.session.add(user)
+
+        series_w = Work(title="Private Series", work_kind="series", meta={"content_bucket": "book"})
+        w1 = Work(title="Hidden Book 1")
+        w2 = Work(title="Hidden Book 2")
+        db.session.add_all([series_w, w1, w2])
+        db.session.flush()
+
+        e1 = Expression(work_id=w1.id, content_type="text", language="en")
+        e2 = Expression(work_id=w2.id, content_type="text", language="en")
+        db.session.add_all([e1, e2])
+        db.session.flush()
+
+        m1 = Manifestation(expression_id=e1.id, format="paperback", format_type="paperback")
+        m2 = Manifestation(expression_id=e2.id, format="paperback", format_type="paperback")
+        db.session.add_all([m1, m2])
+        db.session.flush()
+
+        it1 = Item(manifestation_id=m1.id, owner_id=user.id, visibility="friends_only")
+        it2 = Item(manifestation_id=m2.id, owner_id=user.id, visibility="private")
+        db.session.add_all([it1, it2])
+        db.session.flush()
+
+        db.session.add_all(
+            [
+                WorkSeriesMembership(work_id=w1.id, series_work_id=series_w.id, sequence=1, sequence_order=Decimal("1.0"), source="manual"),
+                WorkSeriesMembership(work_id=w2.id, series_work_id=series_w.id, sequence=2, sequence_order=Decimal("2.0"), source="manual"),
+            ]
+        )
+        db.session.commit()
+
+        token = generate_internal_jwt(user)
+        headers = {"Authorization": f"Bearer {token}"}
+        series_id = series_w.id
+        it1_id, it2_id = it1.id, it2.id
+
+    res = client.get(f"/api/works/{series_id}/series-entries", headers=headers)
+    assert res.status_code == 200
+    payload = res.get_json()["data"]
+    assert payload["summary"]["owned_count"] == 2
+    assert {e["owned_item_id"] for e in payload["entries"]} == {it1_id, it2_id}
+    assert all(e["user_owns"] is True for e in payload["entries"])
+
+    oversized = [{"work_id": i, "sequence_order": str(i)} for i in range(1, 205)]
+    cap_res = client.patch(
+        f"/api/works/{series_id}/series-entries/reorder",
+        json={"entries": oversized},
+        headers=headers,
+    )
+    assert cap_res.status_code == 400

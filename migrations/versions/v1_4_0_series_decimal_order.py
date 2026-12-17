@@ -30,11 +30,6 @@ branch_labels = None
 depends_on = None
 
 
-def _schema() -> str | None:
-    bind = op.get_bind()
-    return "catalog" if bind.dialect.name == "postgresql" else None
-
-
 def upgrade() -> None:
     """Add decimal ordering, volume_label, source, external_series_id, and composite index."""
     bind = op.get_bind()

@@ -36,7 +36,7 @@ import type { SeriesShelfEntry } from "@/types/frbr";
  */
 function formatOrderLabel(entry: SeriesShelfEntry): string {
   if (entry.volume_label) return entry.volume_label;
-  return Number.isInteger(entry.sequence_order) ? `#${entry.sequence_order}` : `#${entry.sequence_order}`;
+  return `#${entry.sequence_order}`;
 }
 
 /** Props for {@link SeriesShelfSection}. */
@@ -68,13 +68,24 @@ function SeriesShelfSectionConnected({
 }: SeriesShelfSectionProps) {
   const t = useTranslations("Series");
   const [limit, setLimit] = useState(24);
-  const { data: shelf, isLoading } = useSeriesEntries(seriesWorkId, limit, 0, seriesWorkId > 0);
+  const { data: shelf, isLoading } = useSeriesEntries(
+    seriesWorkId,
+    limit,
+    0,
+    seriesWorkId > 0 && (workKind === undefined || workKind === "series")
+  );
   const reorderMutation = useReorderSeriesEntries(seriesWorkId);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<number[]>([]);
   const [drafts, setDrafts] = useState<Record<number, { sequence_order: string; volume_label: string }>>({});
 
   const entries = shelf?.entries ?? [];
+  const entriesByWorkId = new Map(entries.map(entry => [entry.work_id, entry]));
+  const displayedEntries =
+    isEditing && draftOrder.length === entries.length
+      ? draftOrder.map(wid => entriesByWorkId.get(wid)).filter((e): e is SeriesShelfEntry => Boolean(e))
+      : entries;
   const summary = shelf?.summary ?? { total_entries: 0, owned_count: 0, read_count: 0, wishlist_count: 0 };
   const isSeriesContainer = workKind === "series" || entries.length > 0;
 
@@ -90,15 +101,23 @@ function SeriesShelfSectionConnected({
         volume_label: entry.volume_label || "",
       };
     }
+    setDraftOrder(entries.map(entry => entry.work_id));
     setDrafts(nextDrafts);
     setIsEditing(true);
   };
 
   const handleMove = (index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= entries.length) return;
-    const current = entries[index];
-    const neighbor = entries[targetIndex];
+    if (targetIndex < 0 || targetIndex >= displayedEntries.length) return;
+    const current = displayedEntries[index];
+    const neighbor = displayedEntries[targetIndex];
+    setDraftOrder(prev => {
+      const next = prev.length === entries.length ? [...prev] : entries.map(e => e.work_id);
+      const tmp = next[index];
+      next[index] = next[targetIndex];
+      next[targetIndex] = tmp;
+      return next;
+    });
     setDrafts(prev => ({
       ...prev,
       [current.work_id]: {
@@ -113,7 +132,7 @@ function SeriesShelfSectionConnected({
   };
 
   const handleSaveOrder = async () => {
-    const updates = entries.map(entry => {
+    const updates = displayedEntries.map(entry => {
       const draft = drafts[entry.work_id];
       const parsed = draft ? Number.parseFloat(draft.sequence_order) : entry.sequence_order;
       return {
@@ -225,7 +244,7 @@ function SeriesShelfSectionConnected({
           <p className="py-6 text-center text-sm text-muted-foreground">{t("emptyShelf")}</p>
         ) : (
           <div className="space-y-2.5">
-            {entries.map((entry, idx) => {
+            {displayedEntries.map((entry, idx) => {
               const cover = getCoverUrl(entry.cover_url || undefined);
               const draft = drafts[entry.work_id];
               return (
@@ -339,7 +358,7 @@ function SeriesShelfSectionConnected({
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7"
-                        disabled={idx === entries.length - 1}
+                        disabled={idx === displayedEntries.length - 1}
                         onClick={() => handleMove(idx, 1)}
                         aria-label={`move-down-${entry.work_id}`}
                       >

@@ -58,6 +58,7 @@ WATERMARK_ASSET_PATH = os.getenv("IQOQO_WATERMARK_PATH", _DEFAULT_WATERMARK)
 os.makedirs(COVERS_DIR, exist_ok=True)
 os.makedirs(RAW_DIR, exist_ok=True)
 os.makedirs(GALLERY_DIR, exist_ok=True)
+os.makedirs(FEEDBACK_DIR, exist_ok=True)
 
 # Size limits for externally fetched covers
 MAX_COVER_FILE_SIZE = 5 * 1024 * 1024  # 5 MB

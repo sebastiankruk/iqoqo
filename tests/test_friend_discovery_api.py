@@ -442,3 +442,54 @@ def test_send_friend_request_accepts_user_id_when_public_username_is_unset(clien
         headers=discovery_env["headers"],
     )
     assert missing_res.status_code == 404
+
+
+def test_friend_discovery_never_leaks_email_or_inactive_accounts(client, app, discovery_env):
+    """Pending list_friends MUST never expose private emails, and inactive/shadow users are hidden."""
+    with app.app_context():
+        no_handle = User(
+            id=uuid.uuid4(),
+            email="secret_private@example.com",
+            public_username=None,
+            display_name="Hidden Email User",
+            password_hash="fake",
+            visibility="friends_only",
+            is_active=True,
+        )
+        inactive = User(
+            id=uuid.uuid4(),
+            email="shadow_fed@federated.local",
+            public_username="fed_shadow_person",
+            display_name="Shadow Person",
+            password_hash="fake",
+            visibility="public",
+            is_active=False,
+        )
+        db.session.add_all([no_handle, inactive])
+        db.session.commit()
+        no_handle_id = str(no_handle.id)
+        inactive_id = str(inactive.id)
+
+    # Inactive/shadow user must not appear in search or directory, nor accept friend requests
+    assert client.get("/api/profile/friends/search?q=Shadow", headers=discovery_env["headers"]).get_json()["data"]["local"] == []
+    dir_rows = client.get("/api/public/directory/collectors?q=Shadow", headers=discovery_env["headers"]).get_json()["data"]["items"]
+    assert dir_rows == []
+    inactive_req = client.post(
+        "/api/profile/friends/request",
+        json={"identifier": inactive_id},
+        headers=discovery_env["headers"],
+    )
+    assert inactive_req.status_code == 404
+
+    # Requesting active user without public_username must never leak their email via list_friends()
+    req_res = client.post(
+        "/api/profile/friends/request",
+        json={"identifier": no_handle_id},
+        headers=discovery_env["headers"],
+    )
+    assert req_res.status_code == 201
+
+    friends_res = client.get("/api/profile/friends", headers=discovery_env["headers"])
+    assert friends_res.status_code == 200
+    raw_text = friends_res.get_data(as_text=True)
+    assert "secret_private@example.com" not in raw_text

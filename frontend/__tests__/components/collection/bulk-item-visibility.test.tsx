@@ -77,11 +77,12 @@ describe("C128 Collection Visibility Filter & Bulk Visibility Toolbar", () => {
     expect(qs).toContain("visibility=friends_only%2Cprivate");
   });
 
-  it("renders nothing when no items are selected", () => {
+  it("renders nothing when no items are selected and does not fetch households eagerly", () => {
     const { container } = renderWithQueryClient(
       <BulkItemVisibilityToolbar selectedItemIds={[]} onClearSelection={vi.fn()} />
     );
     expect(container.firstChild).toBeNull();
+    expect(householdsApi.getHouseholds).not.toHaveBeenCalled();
   });
 
   it("submits PATCH /items/bulk-visibility for selected items and clears on success", async () => {

@@ -89,9 +89,8 @@ test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
 
       // 1. Open Bridge Work before SSR cache warms up and verify dual Prev/Next navigation bars
       await page.goto(`/work/${wBridge}`);
-      await page.waitForLoadState("networkidle");
 
-      await expect(page.getByTestId(`series-nav-row-${seriesAId}`)).toBeVisible();
+      await expect(page.getByTestId(`series-nav-row-${seriesAId}`)).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId(`series-nav-row-${seriesBId}`)).toBeVisible();
       await expect(page.getByTestId(`series-prev-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA1}`);
       await expect(page.getByTestId(`series-next-link-${seriesAId}`)).toHaveAttribute("href", `/work/${wA3}`);
@@ -103,9 +102,8 @@ test.describe("Multi-Series Navigation & Curator Reordering (C189)", () => {
 
       // 2. Navigate to Series A container Shelf and curate fractional ordering
       await page.goto(`/work/${seriesAId}`);
-      await page.waitForLoadState("networkidle");
 
-      await expect(page.getByTestId("series-shelf-section")).toBeVisible();
+      await expect(page.getByTestId("series-shelf-section")).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId(`series-shelf-entry-${wBridge}`)).toBeVisible();
 
       await page.getByTestId("series-curate-order-btn").click();

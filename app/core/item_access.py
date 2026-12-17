@@ -174,11 +174,8 @@ def is_item_publicly_visible(
                 if consent and not consent.federated_collection:
                     consent_allowed = False
 
-        if user is not None:
-            if getattr(user, "default_item_visibility", "public") == "private" and visibility != "public":
-                return False
-            if not consent_allowed:
-                return False
+        if user is not None and not consent_allowed:
+            return False
 
     return True
 

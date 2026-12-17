@@ -643,7 +643,7 @@ function CollectionContent() {
     setSelectedItemIds(new Set());
   }, []);
 
-  const selectionContextKey = `${currentScope}|${viewMode}|${appliedQuery}|${JSON.stringify(activeFilters)}`;
+  const selectionContextKey = `${currentScope}|${selectedHouseholdId ?? ""}|${viewMode}|${appliedQuery}|${JSON.stringify(activeFilters)}`;
   const [lastSelectionContextKey, setLastSelectionContextKey] = useState(selectionContextKey);
   if (selectionContextKey !== lastSelectionContextKey) {
     setLastSelectionContextKey(selectionContextKey);

@@ -198,7 +198,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("status", sa.String(length=50), nullable=False, server_default="want_to_read"),
-        sa.Column("reading_sessions", sa.JSON(), nullable=False),
+        sa.Column("reading_sessions", sa.JSON(), nullable=False, server_default="[]"),
         sa.Column("total_reading_minutes", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("reading_sessions_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),

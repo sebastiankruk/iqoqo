@@ -328,11 +328,15 @@ server {
 
     # ── Next.js API exception routes (session cookie exchange / logout) ────
     location = /api/auth-exchange {
+        limit_req zone=api_general burst=10 nodelay;
+        limit_req_status 429;
         proxy_pass http://iqoqo_frontend;
         proxy_http_version 1.1;
     }
 
     location = /api/auth/logout {
+        limit_req zone=api_general burst=10 nodelay;
+        limit_req_status 429;
         proxy_pass http://iqoqo_frontend;
         proxy_http_version 1.1;
     }
@@ -366,6 +370,11 @@ server {
         expires 30d;
         add_header Cache-Control "public, no-transform" always;
         add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Block legacy feedback screenshots migrated out of public gallery storage
+    location ~ ^/(api/)?static/gallery/feedback- {
+        return 404;
     }
 
     location /api/static/gallery/ {

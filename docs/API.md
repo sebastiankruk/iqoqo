@@ -773,7 +773,8 @@ Returns the full FRBR tree for custodian editing, including structural `Manifest
 
 ### Friend Search & Collector Directory (`C188`)
 
-- **`GET /api/profile/friends/search?q=<query>&limit=20&offset=0`** (Authenticated): Returns SQL-paginated local public/`friends_only` collector candidates (never `private` users or emails) plus optional SSRF-safe federated `@user@domain` WebFinger previews.
+- **`GET /api/profile/friends/search?q=<query>&limit=20&offset=0`** (Authenticated): Returns SQL-paginated local public/`friends_only` collector candidates (never `private` users, inactive/shadow accounts, or emails) plus optional SSRF-safe federated `@user@domain` WebFinger previews.
+- **`POST /api/profile/friends/request`** (Authenticated): Accepts `identifier` as username, exact email (for direct invites to `private` users), federated `@user@domain`, or active discoverable user UUID (`user_id` fallback when `public_username` is unset).
 - **`GET /api/public/directory/collectors?limit=24&offset=0`**: SQL-paginated public collector directory with per-user visible item counts and contextual friendship state.
 
 ### Family / Home Shared Households & Personal Reading (`C190`)
@@ -782,7 +783,7 @@ Returns the full FRBR tree for custodian editing, including structural `Manifest
 - **`PATCH /api/households/<id>/membership`**: Toggle auto-sharing or backfill/unshare an active member's own items.
 - **`POST /api/households/<id>/invites`, `GET /api/households/invites/<token>`, `POST /api/households/invites/<token>/accept`, `DELETE /api/households/invites/<invite_id>`**: Generate `256-bit` SHA-256 hashed invites; `GET` is strictly non-mutating and `/household/join/<token>` sets `Referrer-Policy: no-referrer`.
 - **`DELETE /api/households/<id>/members/<user_id>`**: Detaches a leaving or removed member's items (`Item.household_id = NULL`) while keeping `Item.owner_id` intact.
-- **`GET /api/items?scope=household[&household_id=<id>]` & `PATCH /api/items/bulk/household`**: SQL-paginated household shelf view and bulk household sharing updates (`1..100` owned items).
+- **`GET /api/items?scope=household[&household_id=<id>]`, `PUT/PATCH /api/items/<id>`, & `PATCH /api/items/bulk/household`**: SQL-paginated household shelf view (rejecting non-integer/non-positive `household_id` with `400`), owner-only per-item `household_id` assignment/removal, and bulk household sharing updates (`1..100` owned items).
 - **`GET/PUT /api/items/<id>/my-reading` & `POST /api/items/<id>/my-reading/sessions`**: Track independent personal reading status and session durations on household-shared copies without altering the copy owner's `Item.status`.
 
 ---

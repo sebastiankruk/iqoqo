@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import selectinload
 
 from app.api.filters import escape_ilike_term
 from app.core.iri import canonical_actor_iri, get_federation_base_url
@@ -254,7 +255,11 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
     except ValueError:
         return {"accepted": [], "incoming": [], "outgoing": []}
 
-    stmt = select(UserFriendship).where(or_(UserFriendship.requester_id == u_uuid, UserFriendship.addressee_id == u_uuid))
+    stmt = (
+        select(UserFriendship)
+        .options(selectinload(UserFriendship.requester), selectinload(UserFriendship.addressee))
+        .where(or_(UserFriendship.requester_id == u_uuid, UserFriendship.addressee_id == u_uuid))
+    )
     friendships = db.session.execute(stmt).scalars().all()
 
     local_owner_uuids: list[uuid.UUID] = []
@@ -283,8 +288,8 @@ def list_friends(user_id: uuid.UUID | str) -> dict[str, list[dict[str, Any]]]:
         item_data = {
             "friendship_id": f.id,
             "user_id": str(other_user.id),
-            "username": other_user.public_username or other_user.email,
-            "display_name": other_user.display_name or other_user.public_username,
+            "username": other_user.public_username,
+            "display_name": other_user.display_name or other_user.public_username or "Collector",
             "avatar_url": other_user.avatar_url,
             "status": f.status,
             "created_at": f.created_at.isoformat() if f.created_at else None,
@@ -444,11 +449,13 @@ def send_friend_request(
     if parsed_target_uuid is not None:
         local_match_clauses.append(User.id == parsed_target_uuid)
 
-    target_user = db.session.execute(select(User).where(or_(*local_match_clauses))).scalars().first()
+    target_user = db.session.execute(select(User).where(User.is_active.is_(True), or_(*local_match_clauses))).scalars().first()
 
     if target_user:
         if target_user.id == req_uuid:
             return None, "Cannot friend yourself", 400
+
+        requester_label = requester.public_username or requester.display_name or "A collector"
 
         # Check existing friendship
         existing = (
@@ -477,8 +484,8 @@ def send_friend_request(
                     notification_type="friend_accepted",
                     payload={
                         "friend_id": str(requester.id),
-                        "username": requester.public_username or requester.email,
-                        "message": f"{requester.public_username or requester.email} accepted your friend request",
+                        "username": requester.public_username,
+                        "message": f"{requester_label} accepted your friend request",
                         "target_iri": "/friends?tab=friends",
                     },
                     target_iri="/friends?tab=friends",
@@ -500,8 +507,8 @@ def send_friend_request(
             payload={
                 "friendship_id": str(new_friendship.id),
                 "requester_id": str(requester.id),
-                "username": requester.public_username or requester.email,
-                "message": f"New friend request from {requester.public_username or requester.email}",
+                "username": requester.public_username,
+                "message": f"New friend request from {requester_label}",
                 "target_iri": "/friends?tab=requests",
             },
             target_iri="/friends?tab=requests",
@@ -527,14 +534,16 @@ def send_friend_request(
 
         actor = None
         if target_domain:
+            esc_username = escape_ilike_term(target_username)
+            esc_domain = escape_ilike_term(target_domain)
             actor = (
                 db.session.execute(
                     select(FederationActor).where(
                         or_(
                             FederationActor.username == target_username,
-                            FederationActor.actor_uri.ilike(f"%/{target_username}"),
+                            FederationActor.actor_uri.ilike(f"%/{esc_username}", escape="\\"),
                         ),
-                        FederationActor.actor_uri.ilike(f"%{target_domain}%"),
+                        FederationActor.actor_uri.ilike(f"%{esc_domain}%", escape="\\"),
                     )
                 )
                 .scalars()
@@ -977,14 +986,16 @@ def _lookup_remote_handle_preview(
     if inst and inst.trust_level == TrustLevel.BLOCKED:
         raise BlockedInstanceError(normalized_domain)
 
+    esc_username = escape_ilike_term(target_username)
+    esc_domain = escape_ilike_term(normalized_domain)
     actor = (
         db.session.execute(
             select(FederationActor).where(
                 or_(
                     FederationActor.username == target_username,
-                    FederationActor.actor_uri.ilike(f"%/{target_username}"),
+                    FederationActor.actor_uri.ilike(f"%/{esc_username}", escape="\\"),
                 ),
-                FederationActor.actor_uri.ilike(f"%{normalized_domain}%"),
+                FederationActor.actor_uri.ilike(f"%{esc_domain}%", escape="\\"),
             )
         )
         .scalars()
@@ -1045,11 +1056,13 @@ def _lookup_remote_handle_preview(
             if fol.status == FollowStatus.ACCEPTED:
                 rel_status = "accepted"
             elif fol.status == FollowStatus.PENDING:
+                caller_actor_iri = canonical_actor_iri(caller_uuid, get_federation_base_url())
                 outbound_match = (
                     db.session.execute(
                         select(FederationActivity.id).where(
                             FederationActivity.direction == "outbound",
                             FederationActivity.activity_type == "Follow",
+                            FederationActivity.actor_uri == caller_actor_iri,
                             or_(
                                 FederationActivity.target_uri == actor.actor_uri,
                                 FederationActivity.target_uri == actor.inbox_url,
@@ -1136,6 +1149,7 @@ def search_discoverable_users(
 
     base_stmt = select(User).where(
         User.id != viewer_uuid,
+        User.is_active.is_(True),
         User.visibility.in_(["public", "friends_only"]),
         or_(
             User.public_username.ilike(pattern, escape="\\"),
@@ -1201,6 +1215,7 @@ def list_public_collectors(
         vis_clause = User.visibility == "public"
 
     clauses = [
+        User.is_active.is_(True),
         User.public_username.isnot(None),
         User.public_username != "",
         vis_clause,

@@ -166,8 +166,58 @@ describe("HouseholdHubClient & /household page (C190)", () => {
     expect(await screen.findByTestId("generated-invite-box")).toHaveTextContent("/household/join/secret_tok_99");
 
     fireEvent.click(screen.getByRole("button", { name: /removeMember/i }));
+    expect(removeSpy).not.toHaveBeenCalled();
+
+    const confirmBtn = await screen.findByTestId("household-confirm-action-btn");
+    fireEvent.click(confirmBtn);
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith(7, "user-bob");
     });
+  });
+
+  it("requires confirmation dialog before deleting household or unsharing all items", async () => {
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([
+      {
+        id: 7,
+        name: "Family Books",
+        member_count: 1,
+        shared_item_count: 3,
+        my_role: "owner",
+        auto_share_items: true,
+        members: [
+          {
+            id: 1,
+            household_id: 7,
+            user_id: "user-alice",
+            display_name: "Alice Home",
+            role: "owner",
+            auto_share_items: true,
+          },
+        ],
+        invites: [],
+      },
+    ]);
+    const deleteSpy = vi.spyOn(householdsApi, "deleteHousehold").mockResolvedValue({ deleted: true, household_id: 7 });
+    const membershipSpy = vi.spyOn(householdsApi, "updateHouseholdMembership").mockResolvedValue({
+      id: 1,
+      household_id: 7,
+      user_id: "user-alice",
+      role: "owner",
+      auto_share_items: true,
+      affected_items: 3,
+    });
+
+    renderWithQuery(<HouseholdHubClient />);
+    await screen.findByTestId("household-card-7");
+
+    fireEvent.click(screen.getByRole("button", { name: /deleteHousehold/i }));
+    expect(deleteSpy).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("household-confirm-action-btn"));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(7));
+
+    fireEvent.click(screen.getByRole("button", { name: /unshareExistingButton/i }));
+    expect(membershipSpy).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("household-confirm-action-btn"));
+    await waitFor(() => expect(membershipSpy).toHaveBeenCalledWith(7, { unshare_existing_items: true }));
   });
 });

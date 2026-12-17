@@ -22,7 +22,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
 from app.db import db
 from app.db.auth import Household, HouseholdInvite, HouseholdMember, User, generate_household_invite_token
@@ -147,10 +149,44 @@ def detach_user_items_from_household(user_id: uuid.UUID, household_id: int) -> i
     return int(getattr(res, "rowcount", 0) or 0)
 
 
+def get_household_member_ids(household_id: int) -> list[uuid.UUID]:
+    """Return user UUIDs of all members in *household_id*."""
+    return list(db.session.execute(select(HouseholdMember.user_id).where(HouseholdMember.household_id == household_id)).scalars().all())
+
+
+def invalidate_household_facets_cache(
+    household_id: int | None,
+    *,
+    extra_user_ids: list[uuid.UUID | str | None] | None = None,
+) -> None:
+    """Invalidate facets cache for every member of *household_id* plus optional *extra_user_ids*."""
+    from app.core.data_manager import invalidate_facets_cache
+
+    seen: set[str] = set()
+    targets: list[uuid.UUID | str] = []
+    if household_id:
+        for uid in get_household_member_ids(int(household_id)):
+            key = str(uid)
+            if key not in seen:
+                seen.add(key)
+                targets.append(uid)
+    for extra in extra_user_ids or []:
+        if extra is not None and str(extra) not in seen:
+            seen.add(str(extra))
+            targets.append(extra)
+    if not targets:
+        invalidate_facets_cache(None)
+        return
+    for target in targets:
+        invalidate_facets_cache(target)
+
+
 def serialize_household(
     household: Household,
     *,
     viewer_id: uuid.UUID | str | None = None,
+    shared_item_count: int | None = None,
+    invites_list: list[HouseholdInvite] | None = None,
 ) -> dict[str, Any]:
     """Serialize household including roster and (for owners) active/recent invites."""
     uid = _coerce_uuid(viewer_id)
@@ -164,23 +200,31 @@ def serialize_household(
     data["my_role"] = my_membership.role if my_membership else None
     data["auto_share_items"] = bool(my_membership.auto_share_items) if my_membership else False
 
-    shared_count = (
-        db.session.execute(select(func.count(Item.id)).where(Item.household_id == household.id)).scalar()  # pylint: disable=not-callable
-        or 0
-    )
-    data["shared_item_count"] = int(shared_count)
+    if shared_item_count is None:
+        shared_count = (
+            db.session.execute(
+                select(func.count(Item.id)).where(Item.household_id == household.id)
+            ).scalar()  # pylint: disable=not-callable
+            or 0
+        )
+        data["shared_item_count"] = int(shared_count)
+    else:
+        data["shared_item_count"] = int(shared_item_count)
 
     if my_membership and my_membership.role == "owner":
-        invites = (
-            db.session.execute(
-                select(HouseholdInvite)
-                .where(HouseholdInvite.household_id == household.id)
-                .order_by(HouseholdInvite.created_at.desc(), HouseholdInvite.id.desc())
-                .limit(20)
+        if invites_list is None:
+            invites = (
+                db.session.execute(
+                    select(HouseholdInvite)
+                    .where(HouseholdInvite.household_id == household.id)
+                    .order_by(HouseholdInvite.created_at.desc(), HouseholdInvite.id.desc())
+                    .limit(20)
+                )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
-        )
+        else:
+            invites = invites_list[:20]
         data["invites"] = [inv.to_dict() for inv in invites]
     else:
         data["invites"] = []
@@ -188,7 +232,7 @@ def serialize_household(
 
 
 def list_user_households(user_id: uuid.UUID | str) -> list[dict[str, Any]]:
-    """Return all households *user_id* belongs to, formatted for the `/household` UI."""
+    """Return all households *user_id* belongs to, batched without N+1 queries."""
     uid = _coerce_uuid(user_id)
     if uid is None:
         return []
@@ -196,11 +240,52 @@ def list_user_households(user_id: uuid.UUID | str) -> list[dict[str, Any]]:
     if not hids:
         return []
     households = (
-        db.session.execute(select(Household).where(Household.id.in_(hids)).order_by(Household.created_at.asc(), Household.id.asc()))
+        db.session.execute(
+            select(Household)
+            .options(selectinload(Household.members).selectinload(HouseholdMember.user))
+            .where(Household.id.in_(hids))
+            .order_by(Household.created_at.asc(), Household.id.asc())
+        )
         .scalars()
         .all()
     )
-    return [serialize_household(h, viewer_id=uid) for h in households]
+    if not households:
+        return []
+
+    counts_by_hid: dict[int, int] = dict(
+        db.session.execute(
+            select(Item.household_id, func.count(Item.id))  # pylint: disable=not-callable
+            .where(Item.household_id.in_(hids))
+            .group_by(Item.household_id)
+        ).all()
+    )
+
+    owned_hids = [h.id for h in households if any(m.user_id == uid and m.role == "owner" for m in (h.members or []))]
+    invites_by_hid: dict[int, list[HouseholdInvite]] = {}
+    if owned_hids:
+        all_invites = (
+            db.session.execute(
+                select(HouseholdInvite)
+                .where(HouseholdInvite.household_id.in_(owned_hids))
+                .order_by(HouseholdInvite.created_at.desc(), HouseholdInvite.id.desc())
+            )
+            .scalars()
+            .all()
+        )
+        for inv in all_invites:
+            bucket = invites_by_hid.setdefault(inv.household_id, [])
+            if len(bucket) < 20:
+                bucket.append(inv)
+
+    return [
+        serialize_household(
+            h,
+            viewer_id=uid,
+            shared_item_count=counts_by_hid.get(h.id, 0),
+            invites_list=invites_by_hid.get(h.id, []),
+        )
+        for h in households
+    ]
 
 
 def create_household(
@@ -375,6 +460,13 @@ def create_household_invite(
     if not member or member.role != "owner":
         return None, "Forbidden: only household owners may create invite links", 403
 
+    if role not in ("owner", "member"):
+        return None, "Invalid role: must be 'owner' or 'member'", 400
+    if int(max_uses) < 1 or int(max_uses) > 100:
+        return None, "max_uses must be between 1 and 100", 400
+    if expires_in_hours is not None and (int(expires_in_hours) < 1 or int(expires_in_hours) > 8760):
+        return None, "expires_in_hours must be between 1 and 8760", 400
+
     raw_token, token_hash = generate_household_invite_token()
     expires_at = datetime.now(UTC) + timedelta(hours=expires_in_hours) if expires_in_hours else None
     invite = HouseholdInvite(
@@ -502,15 +594,20 @@ def accept_household_invite(
             200,
         )
 
-    # Atomic conditional increment guaranteesconcurrent requests cannot exceed max_uses.
+    # Atomic conditional increment guarantees concurrent requests cannot exceed max_uses or expiry.
+    bind = db.session.get_bind()
+    is_sqlite = bind is not None and bind.dialect.name == "sqlite"
+    now = datetime.now(UTC).replace(tzinfo=None) if is_sqlite else datetime.now(UTC)
     res = db.session.execute(
         update(HouseholdInvite)
         .where(
             HouseholdInvite.id == invite.id,
             HouseholdInvite.revoked_at.is_(None),
             HouseholdInvite.uses_count < HouseholdInvite.max_uses,
+            or_(HouseholdInvite.expires_at.is_(None), HouseholdInvite.expires_at > now),
         )
         .values(uses_count=HouseholdInvite.uses_count + 1)
+        .execution_options(synchronize_session=False)
     )
     if int(getattr(res, "rowcount", 0) or 0) != 1:
         db.session.rollback()
@@ -523,7 +620,22 @@ def accept_household_invite(
         auto_share_items=bool(auto_share_items),
     )
     db.session.add(membership)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        concurrent_existing = get_membership(household.id, uid)
+        if concurrent_existing is not None:
+            return (
+                {
+                    "household": serialize_household(household, viewer_id=uid),
+                    "membership": concurrent_existing.to_dict(),
+                    "already_member": True,
+                },
+                None,
+                200,
+            )
+        return None, "Could not accept invite", 409
 
     if backfill_existing_items:
         backfill_user_household_items(uid, household.id)
@@ -607,6 +719,31 @@ def get_or_build_my_reading_summary(
     }
 
 
+def _init_reading_state_for_user(
+    item: Item,
+    user_id: uuid.UUID,
+    *,
+    initial_status: str,
+    started_at: datetime | None,
+) -> UserItemReadingState:
+    """Create a fresh ``UserItemReadingState``, seeding owner legacy sessions when present."""
+    is_owner = str(item.owner_id) == str(user_id)
+    meta = item.meta if is_owner and isinstance(item.meta, dict) else {}
+    raw_sessions = meta.get("reading_sessions")
+    base_sessions = list(raw_sessions) if isinstance(raw_sessions, list) else []
+    state = UserItemReadingState(
+        user_id=user_id,
+        item_id=item.id,
+        status=initial_status,
+        reading_sessions=base_sessions,
+        total_reading_minutes=int(meta.get("total_reading_minutes") or 0),
+        reading_sessions_count=int(meta.get("reading_sessions_count") or len(base_sessions)),
+        started_at=started_at,
+    )
+    db.session.add(state)
+    return state
+
+
 def upsert_my_reading_status(item: Item, user_id: uuid.UUID, new_status: str) -> dict[str, Any]:
     """Update *user_id*'s independent ``UserItemReadingState``; sync ``Item.status`` if caller owns *item*."""
     now = datetime.now(UTC)
@@ -617,15 +754,7 @@ def upsert_my_reading_status(item: Item, user_id: uuid.UUID, new_status: str) ->
         )
     ).scalar_one_or_none()
     if state is None:
-        state = UserItemReadingState(
-            user_id=user_id,
-            item_id=item.id,
-            status=new_status,
-            reading_sessions=[],
-            total_reading_minutes=0,
-            reading_sessions_count=0,
-        )
-        db.session.add(state)
+        state = _init_reading_state_for_user(item, user_id, initial_status=new_status, started_at=None)
 
     state.status = new_status
     if new_status in ("reading", "currently_reading", "playing", "in_progress") and state.started_at is None:
@@ -664,18 +793,7 @@ def append_my_reading_session(
 
     if state is None:
         initial_status = item.status if str(item.owner_id) == str(user_id) and item.status else "reading"
-        meta = item.meta if str(item.owner_id) == str(user_id) and isinstance(item.meta, dict) else {}
-        base_sessions = list(meta.get("reading_sessions") or []) if isinstance(meta.get("reading_sessions"), list) else []
-        state = UserItemReadingState(
-            user_id=user_id,
-            item_id=item.id,
-            status=initial_status,
-            reading_sessions=base_sessions,
-            total_reading_minutes=int(meta.get("total_reading_minutes") or 0),
-            reading_sessions_count=int(meta.get("reading_sessions_count") or len(base_sessions)),
-            started_at=now,
-        )
-        db.session.add(state)
+        state = _init_reading_state_for_user(item, user_id, initial_status=initial_status, started_at=now)
 
     entry = {
         "duration_minutes": duration_minutes,
@@ -747,7 +865,7 @@ def build_household_scan_matches(
                 "manifestation_id": item.manifestation_id,
                 "household_id": item.household_id,
                 "owner_id": str(item.owner_id),
-                "owner_display_name": owner.display_name or owner.public_username or owner.email,
+                "owner_display_name": owner.display_name or owner.public_username or "Household Member",
                 "owner_username": owner.public_username,
                 "physical_location": item.physical_location,
                 "status": item.status,

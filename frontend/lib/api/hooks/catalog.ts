@@ -985,6 +985,7 @@ export function useUpdateItem(id: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.item(id) });
       qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["households"] });
     },
   });
 }

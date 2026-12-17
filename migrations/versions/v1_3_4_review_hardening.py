@@ -302,9 +302,9 @@ def downgrade() -> None:
             ALTER TABLE catalog.manifestations
             ADD COLUMN fts_simple tsvector GENERATED ALWAYS AS (
                 to_tsvector('simple'::regconfig,
-                    immutable_unaccent(COALESCE(isbn13, '')) || ' ' ||
-                    immutable_unaccent(COALESCE(meta->>'publisher', '')) || ' ' ||
-                    immutable_unaccent(COALESCE(meta->>'alt_title', ''))
+                    public.immutable_unaccent(COALESCE(isbn13, '')) || ' ' ||
+                    public.immutable_unaccent(COALESCE(meta->>'publisher', '')) || ' ' ||
+                    public.immutable_unaccent(COALESCE(meta->>'alt_title', ''))
                 )
             ) STORED
             """

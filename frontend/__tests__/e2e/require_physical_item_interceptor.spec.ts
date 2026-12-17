@@ -306,12 +306,43 @@ test.describe("@require_physical_item interceptor — UI response validation", (
 
   // 6.6: Loan button visible for authenticated user on borrowable items
   test("loan button visible for authenticated user on borrowable items", async ({ page }) => {
-    await page.goto("/item/1");
-    await page.waitForLoadState("networkidle");
+    await page.route("**/api/items/1/my-reading**", async route => {
+      await route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Not found" }),
+      });
+    });
+    await page.route("**/api/loans/check/1**", async route => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: null }) });
+    });
+    await page.route(
+      url => url.pathname === "/api/items/1" || url.pathname === "/api/items/1/",
+      async route => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: true,
+            data: {
+              id: 1,
+              manifestation_id: 10,
+              owner_id: "other-owner-uuid",
+              is_owner: false,
+              title: "Borrowable E2E Book",
+              authors: ["Author One"],
+              status: "unread",
+              collection_status: "available",
+              visibility: "public",
+              meta: { format: "book" },
+            },
+          }),
+        });
+      }
+    );
 
-    // Loan button should be visible (mock is admin, item exists)
-    const bodyText = await page.textContent("body");
-    expect(bodyText).toBeTruthy();
+    await page.goto("/item/1");
+    await expect(page.getByRole("button", { name: "Request Loan" })).toBeVisible({ timeout: 15000 });
   });
 
   // 6.7: No loan button for wishlist-only items

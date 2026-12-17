@@ -353,7 +353,6 @@ def get_series_entries(
             .where(
                 Expression.work_id.in_(all_member_ids),
                 Item.owner_id == user_id,
-                Item.is_hidden.is_(False),
             )
             .order_by(Item.id.asc())
         ).all()

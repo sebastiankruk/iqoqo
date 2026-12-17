@@ -33,8 +33,7 @@ import type { RelatedSequenceLinks, WorkSeriesMembership } from "@/types/frbr";
  * @returns Normalized string label
  */
 function formatOrderNumber(value: number | undefined): string {
-  const num = value ?? 0;
-  return Number.isInteger(num) ? String(num) : String(num);
+  return String(value ?? 0);
 }
 
 /** Props for {@link SeriesNavigationBar}. */

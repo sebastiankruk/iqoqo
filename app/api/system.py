@@ -26,7 +26,7 @@ from typing import Any
 from flask import Response, g, jsonify, make_response, request, send_from_directory, stream_with_context
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
-from app.api.core import api_bp, invalid_json_payload_response
+from app.api.core import api_bp, invalid_json_payload_response, parse_optional_positive_int
 from app.api.decorators import admin_required, optional_auth, require_auth
 from app.api.filters import parse_csv_param
 from app.config import Config
@@ -320,7 +320,9 @@ def get_faceted_stats():
     elif scope_param == "household":
         resolved_scope = "household"
         owner_id = getattr(g, "user_id", None)
-        household_id_param = request.args.get("household_id", type=int)
+        household_id_param, valid_hh = parse_optional_positive_int(request.args.get("household_id"))
+        if not valid_hh:
+            return jsonify({"error": "Invalid household_id parameter", "code": 400}), 400
         from app.core.household_service import resolve_scoped_household_ids
 
         household_ids_list, hh_err, hh_status = resolve_scoped_household_ids(owner_id, household_id_param)
