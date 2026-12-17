@@ -217,7 +217,7 @@ if [ "$has_oo" -eq 1 ] || [ "$has_otel" -eq 1 ]; then
 fi
 
 # 5b. Delegate OpenObserve auth check/reset, InstanceSettings re-encryption, and RUM/container sync to make preview-reconcile
-DEPLOY_DIR="$DST_LOC" SRC_HOST="$SRC_HOST" SRC_LOC="$SRC_LOC" SRC_NAME="$SRC_NAME" SKIP_CLONE="$SKIP_CLONE" make preview-reconcile
+DEPLOY_DIR="$DST_LOC" SRC_HOST="$SRC_HOST" SRC_LOC="$SRC_LOC" SRC_NAME="$SRC_NAME" SKIP_CLONE="$SKIP_CLONE" FEDERATION_PAIR="$FEDERATION_PAIR" make preview-reconcile
 
 wait_for_preview_backend "post-reconcile" || exit 1
 

@@ -289,7 +289,7 @@ with app.app_context():
         print('SUCCESS')
     else:
         print('FAILED')
-" 2>&1 | tr -d '\r')
+" 2>&1 | tr -d '\r' || true)
 
 if [[ "$fetch_result" != *"SUCCESS"* ]]; then
     fail "Cross-container FederationClient failed to fetch remote peer actor! Output: ${fetch_result}"
@@ -315,7 +315,7 @@ with app.app_context():
         # Clean up synthetic smoke test row so preview database is not polluted with internal container names
         db.session.execute(delete(FederationInstance).where(FederationInstance.domain == 'peer-web:5000'))
         db.session.commit()
-" 2>&1 | tr -d '\r')
+" 2>&1 | tr -d '\r' || true)
 
 if [[ "$register_result" == *"SUCCESS"* ]]; then
     pass "Peer instance cross-container discovery smoke test succeeded (synthetic row cleaned up)."

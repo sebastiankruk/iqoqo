@@ -503,8 +503,16 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 		src_secret="$${src_secret#\'}"; src_secret="$${src_secret%\'}"; \
 	 fi; \
 	 eff_app_ver="$${APP_VERSION:-}"; \
+	 fed_overlay=""; \
+	 fed_overlay_path="$(DEPLOY_DIR)/docker-compose.federation-preview.yml"; \
+	 [ -f "$$fed_overlay_path" ] || fed_overlay_path="docker-compose.federation-preview.yml"; \
+	 if [ -n "$(FEDERATION_PAIR)" ] && [ "$(FEDERATION_PAIR)" != "0" ]; then \
+		fed_overlay="-f $${fed_overlay_path}"; \
+	 elif [ -f "$(DEPLOY_DIR)/docker-compose.federation-preview.yml" ] && [ -n "$$(docker ps -q --filter label=com.docker.compose.project=iqoqo-preview --filter label=com.docker.compose.service=peer-web 2>/dev/null || true)" ]; then \
+		fed_overlay="-f $(DEPLOY_DIR)/docker-compose.federation-preview.yml"; \
+	 fi; \
 	 if [ -z "$$eff_app_ver" ] && [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
-		web_cid=$$(COMPOSE_PROJECT_NAME=iqoqo-preview docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ps -q web 2>/dev/null | head -n1 || true); \
+		web_cid=$$(COMPOSE_PROJECT_NAME=iqoqo-preview docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay ps -q web 2>/dev/null | head -n1 || true); \
 		if [ -n "$$web_cid" ]; then \
 			web_img=$$(docker inspect --format '{{.Config.Image}}' "$$web_cid" 2>/dev/null || true); \
 			img_no_digest="$${web_img%%@*}"; \
@@ -518,7 +526,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 	 if [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
 		echo "🔐 Reconciling encrypted InstanceSettings & preview overrides from $(DEPLOY_ENV_FILE)..."; \
 		{ printf '__IQOQO_SRC_SECRET_KEY__=%s\n' "$$src_secret"; cat "$(DEPLOY_ENV_FILE)"; } \
-		| COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/reconcile_preview_settings.py --dotenv-stdin; \
+		| COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/reconcile_preview_settings.py --dotenv-stdin; \
 	 fi; \
 	 unset src_secret SRC_SECRET_KEY; \
 	 export MODE="$${MODE:-preview}"; \
@@ -532,7 +540,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 	 elif [ -n "$$oo_rum_site" ]; then \
 		export OPENOBSERVE_RUM_SITE="$$oo_rum_site"; \
 	 fi; \
-	 rum_out="$$(COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/provision_rum_token.py --mgmt-host openobserve 2>/dev/null || true)"; \
+	 rum_out="$$(COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/provision_rum_token.py --mgmt-host openobserve 2>/dev/null || true)"; \
 	 rum_token="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_CLIENT_TOKEN=//p')"; \
 	 rum_site="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_SITE=//p')"; \
 	 rum_insecure="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_INSECURE_HTTP=//p')"; \
@@ -542,7 +550,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 		export OPENOBSERVE_RUM_INSECURE_HTTP="$$rum_insecure"; \
 	 fi; \
 	 if [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
-		COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" up -d --force-recreate --no-deps web worker frontend; \
+		COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay up -d --force-recreate --no-deps web worker frontend; \
 	 fi
 
 preview-down: ## Stop preview stack in DEPLOY_DIR (/opt/pre.iqoqo) cleanly

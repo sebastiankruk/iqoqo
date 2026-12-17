@@ -191,6 +191,14 @@
   [[ "$output" == *'eff_app_ver="${eff_app_ver:-'* ]]
 }
 
+@test "Makefile preview-reconcile preserves docker-compose.federation-preview.yml overlay when FEDERATION_PAIR=1" {
+  run make -n preview-reconcile FEDERATION_PAIR=1 DEPLOY_DIR="${BATS_TEST_TMPDIR}/nonexistent-deploy"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"docker-compose.federation-preview.yml"* ]]
+  run grep -F 'FEDERATION_PAIR="$FEDERATION_PAIR"' scripts/iqopretest.sh
+  [ "$status" -eq 0 ]
+}
+
 @test "Makefile monitoring-reset-auth resolves running web image APP_VERSION before recreate" {
   run make -n monitoring-reset-auth MODE=preview
   [ "$status" -eq 0 ]
