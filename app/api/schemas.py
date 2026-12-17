@@ -173,6 +173,7 @@ class ItemUpdateSchema(BaseModel):
     lent_to_name: str | None = Field(default=None, max_length=255)
     visibility: str | None = Field(default=None, max_length=32)
     is_hidden: bool | None = None
+    household_id: int | None = Field(default=None, ge=1, description="Optional target household ID, or null to unshare")
     tags: list[str] | None = Field(default=None, max_length=100)
     map_insert_present: bool | None = None
     build_status: Literal["sealed", "built", "incomplete", "parted_out"] | None = None

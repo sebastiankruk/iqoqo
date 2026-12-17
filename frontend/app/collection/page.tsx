@@ -1527,14 +1527,20 @@ function CollectionContent() {
                 selectedIds={
                   viewMode === "manifestations"
                     ? new Set(selectedManifestations.keys())
-                    : viewMode === "items" && isLoggedIn && currentScope === "personal" && !effectiveOffline
+                    : viewMode === "items" &&
+                        isLoggedIn &&
+                        (currentScope === "personal" || currentScope === "household") &&
+                        !effectiveOffline
                       ? selectedItemIds
                       : undefined
                 }
                 onToggleSelect={
                   viewMode === "manifestations" && isLoggedIn
                     ? toggleManifestationSelection
-                    : viewMode === "items" && isLoggedIn && currentScope === "personal" && !effectiveOffline
+                    : viewMode === "items" &&
+                        isLoggedIn &&
+                        (currentScope === "personal" || currentScope === "household") &&
+                        !effectiveOffline
                       ? toggleItemSelection
                       : undefined
                 }
@@ -1573,13 +1579,16 @@ function CollectionContent() {
         />
       )}
       {/* Bulk-visibility toolbar – floats above footer when owned items are selected */}
-      {showClientContent && viewMode === "items" && currentScope === "personal" && !effectiveOffline && (
-        <BulkItemVisibilityToolbar
-          selectedItemIds={Array.from(selectedItemIds)}
-          onClearSelection={clearItemSelection}
-          onSuccess={clearItemSelection}
-        />
-      )}
+      {showClientContent &&
+        viewMode === "items" &&
+        (currentScope === "personal" || currentScope === "household") &&
+        !effectiveOffline && (
+          <BulkItemVisibilityToolbar
+            selectedItemIds={Array.from(selectedItemIds)}
+            onClearSelection={clearItemSelection}
+            onSuccess={clearItemSelection}
+          />
+        )}
       <MobileFilterDrawer
         open={mobileFiltersOpen}
         onClose={() => setMobileFiltersOpen(false)}

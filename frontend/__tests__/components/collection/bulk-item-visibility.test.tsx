@@ -20,6 +20,7 @@ import { BulkItemVisibilityToolbar } from "@/components/collection/bulk-item-vis
 import { chipLabel } from "@/components/collection/filter-bar";
 import { buildCollectionUrl, parseCollectionUrl } from "@/lib/collection-url";
 import { apiClient } from "@/lib/api/client";
+import * as householdsApi from "@/lib/api/households";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
@@ -53,6 +54,7 @@ function renderWithQueryClient(ui: React.ReactElement) {
 describe("C128 Collection Visibility Filter & Bulk Visibility Toolbar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([]);
   });
 
   it("round-trips visibility filter through collection URL and chipLabel", () => {
@@ -157,6 +159,64 @@ describe("C128 Collection Visibility Filter & Bulk Visibility Toolbar", () => {
         item_ids: [11, 22],
         physical_location: null,
       });
+    });
+  });
+
+  it("hides bulk household trigger when user belongs to zero households", async () => {
+    renderWithQueryClient(<BulkItemVisibilityToolbar selectedItemIds={[11]} onClearSelection={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(householdsApi.getHouseholds).toHaveBeenCalled();
+    });
+    expect(screen.queryByTestId("bulk-household-trigger")).not.toBeInTheDocument();
+  });
+
+  it("assigns and clears household via PATCH /items/bulk/household when households exist", async () => {
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([
+      {
+        id: 7,
+        name: "Kruk Home",
+        member_count: 2,
+        shared_item_count: 4,
+        my_role: "owner",
+        auto_share_items: true,
+        members: [],
+        invites: [],
+      },
+      {
+        id: 9,
+        name: "Summer Cabin",
+        member_count: 2,
+        shared_item_count: 1,
+        my_role: "member",
+        auto_share_items: false,
+        members: [],
+        invites: [],
+      },
+    ]);
+    const bulkSpy = vi
+      .spyOn(householdsApi, "bulkSetItemsHousehold")
+      .mockResolvedValue({ updated_count: 2, household_id: 9, item_ids: [11, 22] });
+    const onSuccess = vi.fn();
+
+    renderWithQueryClient(
+      <BulkItemVisibilityToolbar selectedItemIds={[11, 22]} onClearSelection={vi.fn()} onSuccess={onSuccess} />
+    );
+
+    const trigger = await screen.findByTestId("bulk-household-trigger");
+    fireEvent.click(trigger);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Summer Cabin" }));
+    await waitFor(() => {
+      expect(bulkSpy).toHaveBeenCalledWith([11, 22], 9);
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    bulkSpy.mockResolvedValueOnce({ updated_count: 2, household_id: null, item_ids: [11, 22] });
+    fireEvent.click(screen.getByTestId("bulk-household-trigger"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "bulkHouseholdClear" }));
+    await waitFor(() => {
+      expect(bulkSpy).toHaveBeenLastCalledWith([11, 22], null);
     });
   });
 });

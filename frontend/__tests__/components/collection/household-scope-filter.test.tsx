@@ -32,7 +32,11 @@ vi.mock("@/components/dashboard/navbar", () => ({
 }));
 
 vi.mock("@/components/collection/collection-grid", () => ({
-  CollectionGrid: ({ items }: { items: unknown[] }) => <div data-testid="collection-grid">{items.length} rendered</div>,
+  CollectionGrid: ({ items, onToggleSelect }: { items: unknown[]; onToggleSelect?: (id: number) => void }) => (
+    <div data-testid="collection-grid" data-selectable={String(Boolean(onToggleSelect))}>
+      {items.length} rendered
+    </div>
+  ),
 }));
 
 vi.mock("@/components/collection/mobile-filter-drawer", () => ({
@@ -138,5 +142,6 @@ describe("CollectionPage single-household filter selector", () => {
 
     fireEvent.change(select, { target: { value: "9" } });
     expect(mockReplace).toHaveBeenCalledWith("/collection?scope=household&household_id=9", { scroll: false });
+    expect(screen.getByTestId("collection-grid")).toHaveAttribute("data-selectable", "true");
   });
 });

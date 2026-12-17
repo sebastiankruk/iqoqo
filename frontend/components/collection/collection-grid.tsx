@@ -120,7 +120,7 @@ export function CollectionGrid({
             item={item as Item}
             isManifestationView={isManifestationView}
             isSelected={selectedIds?.has(item.id) ?? false}
-            onToggleSelect={onToggleSelect}
+            onToggleSelect={!isManifestationView && (item as Item).is_owner === false ? undefined : onToggleSelect}
           />
         ))}
       </div>

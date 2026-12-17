@@ -1014,6 +1014,33 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
     elif payload.is_hidden is not None:
         item.is_hidden = payload.is_hidden
         item.visibility = "private" if payload.is_hidden else "public"
+    if "household_id" in payload.model_fields_set:
+        if not user_id or str(item.owner_id) != str(user_id):
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "data": None,
+                        "error": "Forbidden: only the item owner can update household membership",
+                    }
+                ),
+                403,
+            )
+        if payload.household_id is not None:
+            from app.core.household_service import is_household_member
+
+            if not is_household_member(payload.household_id, user_id):
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "data": None,
+                            "error": "Forbidden: not a member of target household",
+                        }
+                    ),
+                    403,
+                )
+        item.household_id = payload.household_id
 
     # Optional metadata update from extra fields or meta field
     metadata = payload.model_extra or {}
@@ -1093,6 +1120,7 @@ def _update_physical_item(item_id: int, user_id: uuid.UUID | None, user: User | 
                     "condition": item.condition,
                     "visibility": item.visibility,
                     "is_hidden": item.is_hidden,
+                    "household_id": item.household_id,
                     "map_insert_present": (item.meta or {}).get("map_insert_present"),
                     "build_status": (item.meta or {}).get("build_status"),
                     "missing_pieces_count": (item.meta or {}).get("missing_pieces_count"),

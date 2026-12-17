@@ -461,3 +461,56 @@ def test_household_federation_head_mode_read_only(client, app, household_env):
         assert bulk_res.status_code == 403
     finally:
         app.config["FEDERATION_HEAD_MODE"] = False
+
+
+def test_single_item_update_household_assignment_and_guards(client, app, household_env):
+    """PUT/PATCH /api/items/<id> lets the owner assign, move, and unshare household_id while guarding non-members/co-members."""
+    alice_h = household_env["alice_headers"]
+    bob_h = household_env["bob_headers"]
+    charlie_h = household_env["charlie_headers"]
+    item_id = household_env["item_alice_hobbit_id"]
+
+    # Create two households for Alice (and join Bob to hh1, Charlie to hh2)
+    hh1_res = client.post("/api/households", headers=alice_h, json={"name": "Primary Home"})
+    assert hh1_res.status_code == 201
+    hh1_id = hh1_res.get_json()["data"]["id"]
+
+    inv1 = client.post(f"/api/households/{hh1_id}/invites", headers=alice_h, json={}).get_json()["data"]
+    inv1_tok = inv1["invite_path"].rsplit("/", 1)[-1]
+    assert client.post(f"/api/households/invites/{inv1_tok}/accept", headers=bob_h, json={}).status_code == 200
+
+    hh2_res = client.post("/api/households", headers=alice_h, json={"name": "Cabin Home"})
+    assert hh2_res.status_code == 201
+    hh2_id = hh2_res.get_json()["data"]["id"]
+
+    hh3_res = client.post("/api/households", headers=charlie_h, json={"name": "Outsider Home"})
+    assert hh3_res.status_code == 201
+    hh3_id = hh3_res.get_json()["data"]["id"]
+
+    # 1. Owner assigns item to hh1
+    assign_res = client.patch(f"/api/items/{item_id}", headers=alice_h, json={"household_id": hh1_id})
+    assert assign_res.status_code == 200
+    assert assign_res.get_json()["data"]["household_id"] == hh1_id
+
+    # 2. Household co-member Bob cannot reassign Alice's item to another household or clear it
+    co_member_err = client.patch(f"/api/items/{item_id}", headers=bob_h, json={"household_id": None})
+    assert co_member_err.status_code == 403
+
+    # 3. Owner cannot assign item to a household she does not belong to
+    non_member_err = client.patch(f"/api/items/{item_id}", headers=alice_h, json={"household_id": hh3_id})
+    assert non_member_err.status_code == 403
+
+    # 4. Owner moves item to hh2 via PUT
+    move_res = client.put(f"/api/items/{item_id}", headers=alice_h, json={"household_id": hh2_id})
+    assert move_res.status_code == 200
+    assert move_res.get_json()["data"]["household_id"] == hh2_id
+
+    # 5. Owner clears household_id back to None
+    clear_res = client.patch(f"/api/items/{item_id}", headers=alice_h, json={"household_id": None})
+    assert clear_res.status_code == 200
+    assert clear_res.get_json()["data"]["household_id"] is None
+
+    with app.app_context():
+        item = db.session.get(Item, item_id)
+        assert item is not None
+        assert item.household_id is None

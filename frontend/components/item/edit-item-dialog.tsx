@@ -17,6 +17,7 @@
 
 import * as React from "react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { isLegoFormat } from "@/lib/media-classification";
@@ -29,7 +30,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { useUpdateItem } from "@/lib/api/hooks";
+import { useProfile, useUpdateItem } from "@/lib/api/hooks";
+import { getHouseholds } from "@/lib/api/households";
 import type { Item } from "@/types/frbr";
 
 export interface EditItemDialogProps {
@@ -60,6 +62,15 @@ function EditItemForm({ item, onOpenChange, onSuccess }: EditItemFormProps) {
     (item as { visibility?: "private" | "friends_only" | "public" }).visibility ??
       (item.is_hidden ? "private" : "public")
   );
+  const { data: profile } = useProfile();
+  const isOwner = Boolean(item.is_owner) || (Boolean(profile?.id) && profile?.id === item.owner_id);
+  const { data: userHouseholds = [] } = useQuery({
+    queryKey: ["households", "scope-selector"],
+    queryFn: getHouseholds,
+    enabled: isOwner,
+    staleTime: 30_000,
+  });
+  const [householdId, setHouseholdId] = useState<string>(item.household_id ? String(item.household_id) : "");
 
   const isLego =
     item.expression?.content_type === "lego" ||
@@ -107,6 +118,11 @@ function EditItemForm({ item, onOpenChange, onSuccess }: EditItemFormProps) {
       };
       if (physicalLocation !== (item.physical_location ?? "")) {
         payload.physical_location = physicalLocation.trim() ? physicalLocation.trim() : null;
+      }
+
+      const initialHouseholdId = item.household_id ? String(item.household_id) : "";
+      if (isOwner && userHouseholds.length > 0 && householdId !== initialHouseholdId) {
+        payload.household_id = householdId ? Number.parseInt(householdId, 10) : null;
       }
 
       if (isLego) {
@@ -204,6 +220,34 @@ function EditItemForm({ item, onOpenChange, onSuccess }: EditItemFormProps) {
           {t("visibilityHint") || "Controls who can see this physical item in your library."}
         </p>
       </div>
+
+      {isOwner && userHouseholds.length > 0 && (
+        <div className="space-y-2">
+          <label
+            htmlFor="item-household"
+            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+          >
+            {t("household") || "Household Library"}
+          </label>
+          <select
+            id="item-household"
+            name="household_id"
+            value={householdId}
+            onChange={e => setHouseholdId(e.target.value)}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <option value="">{t("householdNone") || "None (Personal Only)"}</option>
+            {userHouseholds.map(hh => (
+              <option key={hh.id} value={String(hh.id)}>
+                {hh.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-[11px] text-muted-foreground">
+            {t("householdHint") || "Share this copy on a Home / Family library shelf."}
+          </p>
+        </div>
+      )}
 
       {isLego && (
         <div className="space-y-4 pt-2 border-t border-border/40">

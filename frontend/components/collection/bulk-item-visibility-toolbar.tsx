@@ -16,11 +16,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, Users, X, Loader2, ChevronDown, MapPin } from "lucide-react";
+import { Eye, EyeOff, Home, Users, X, Loader2, ChevronDown, MapPin } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { bulkSetItemsHousehold, getHouseholds } from "@/lib/api/households";
 
 type TargetVisibility = "public" | "friends_only" | "private";
 
@@ -49,21 +50,32 @@ export function BulkItemVisibilityToolbar({
   const [isUpdating, setIsUpdating] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  const [householdOpen, setHouseholdOpen] = useState(false);
   const [locationInput, setLocationInput] = useState("");
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
+  const { data: userHouseholds = [] } = useQuery({
+    queryKey: ["households", "scope-selector"],
+    queryFn: getHouseholds,
+    staleTime: 30_000,
+  });
+
   useEffect(() => {
-    if (!dropdownOpen) return;
+    if (!dropdownOpen && !locationOpen && !householdOpen) return;
 
     const handleOutsideMouseDown = (event: MouseEvent) => {
       if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
+        setLocationOpen(false);
+        setHouseholdOpen(false);
       }
     };
 
     const handleEscapeKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setDropdownOpen(false);
+        setLocationOpen(false);
+        setHouseholdOpen(false);
       }
     };
 
@@ -73,7 +85,7 @@ export function BulkItemVisibilityToolbar({
       document.removeEventListener("mousedown", handleOutsideMouseDown);
       document.removeEventListener("keydown", handleEscapeKey);
     };
-  }, [dropdownOpen]);
+  }, [dropdownOpen, locationOpen, householdOpen]);
 
   if (selectedItemIds.length === 0) return null;
 
@@ -124,8 +136,27 @@ export function BulkItemVisibilityToolbar({
     }
   };
 
+  const handleApplyHousehold = async (householdId: number | null) => {
+    setHouseholdOpen(false);
+    setIsUpdating(true);
+    try {
+      await bulkSetItemsHousehold(selectedItemIds, householdId);
+      toast.success(t("bulkHouseholdSuccess", { count: selectedItemIds.length }));
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      queryClient.invalidateQueries({ queryKey: ["facetStats"] });
+      queryClient.invalidateQueries({ queryKey: ["households"] });
+      onSuccess?.();
+    } catch {
+      toast.error(t("bulkHouseholdError"));
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   return (
     <div
+      ref={menuContainerRef}
       data-testid="bulk-item-visibility-toolbar"
       className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-2xl border border-border bg-card/95 backdrop-blur-md px-4 py-2.5 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-200 max-w-[95vw]"
     >
@@ -138,11 +169,15 @@ export function BulkItemVisibilityToolbar({
 
       <div className="h-5 w-px bg-border" />
 
-      <div className="relative" ref={menuContainerRef}>
+      <div className="relative">
         <button
           type="button"
           disabled={isUpdating}
-          onClick={() => setDropdownOpen(prev => !prev)}
+          onClick={() => {
+            setLocationOpen(false);
+            setHouseholdOpen(false);
+            setDropdownOpen(prev => !prev);
+          }}
           data-testid="bulk-visibility-trigger"
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
         >
@@ -188,6 +223,7 @@ export function BulkItemVisibilityToolbar({
           disabled={isUpdating}
           onClick={() => {
             setDropdownOpen(false);
+            setHouseholdOpen(false);
             setLocationOpen(prev => !prev);
           }}
           data-testid="bulk-location-trigger"
@@ -229,6 +265,57 @@ export function BulkItemVisibilityToolbar({
           </div>
         )}
       </div>
+
+      {userHouseholds.length > 0 && (
+        <div className="relative">
+          <button
+            type="button"
+            disabled={isUpdating}
+            onClick={() => {
+              setDropdownOpen(false);
+              setLocationOpen(false);
+              setHouseholdOpen(prev => !prev);
+            }}
+            data-testid="bulk-household-trigger"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-sm hover:bg-muted disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span>{t("bulkHouseholdLabel")}</span>
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+
+          {householdOpen && !isUpdating && (
+            <div
+              role="menu"
+              data-testid="bulk-household-menu"
+              className="absolute bottom-full mb-2 left-0 w-60 rounded-xl border border-border bg-card p-1 shadow-xl z-50"
+            >
+              {userHouseholds.map(hh => (
+                <button
+                  key={hh.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleApplyHousehold(hh.id)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-accent/10 hover:text-accent transition-colors cursor-pointer"
+                >
+                  <Home className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{hh.name}</span>
+                </button>
+              ))}
+              <div className="my-1 h-px bg-border" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleApplyHousehold(null)}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5 shrink-0" />
+                <span>{t("bulkHouseholdClear")}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <button
         type="button"
