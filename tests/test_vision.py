@@ -393,8 +393,9 @@ def test_ollama_vision_timeout_is_overridable(monkeypatch):
         def raise_for_status():
             return None
 
-    def fake_post(url, json, timeout):  # noqa: A002 - mirrors requests.post signature
+    def fake_post(url, json, timeout, allow_redirects=True, **_kwargs):  # noqa: A002 - mirrors requests.post signature
         captured["timeout"] = timeout
+        captured["allow_redirects"] = allow_redirects
         return _Resp()
 
     monkeypatch.setattr(requests, "post", fake_post)
@@ -402,10 +403,12 @@ def test_ollama_vision_timeout_is_overridable(monkeypatch):
     monkeypatch.delenv("OLLAMA_VISION_TIMEOUT", raising=False)
     vision._call_ollama_api("http://ollama.local", {})
     assert captured["timeout"] == 90, "default must clear the measured 45.7s cold start"
+    assert captured["allow_redirects"] is False
 
     monkeypatch.setenv("OLLAMA_VISION_TIMEOUT", "180")
     vision._call_ollama_api("http://ollama.local", {})
     assert captured["timeout"] == 180, "a slower host must be able to raise the ceiling"
+    assert captured["allow_redirects"] is False
 
 
 def test_normalize_cover_image_bytes_downscales_oversized_image():

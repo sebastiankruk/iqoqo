@@ -18,7 +18,6 @@
 
 import base64
 import io
-import ipaddress
 import json
 import logging
 import os
@@ -27,7 +26,6 @@ import shutil
 import time
 import uuid
 from typing import Any
-from urllib.parse import urlparse
 
 import requests
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -36,6 +34,7 @@ from app.config import Config
 from app.core.config_service import ConfigService
 from app.core.permissions import PermissionName
 from app.db.models import User, db
+from app.utils.http_client import validate_local_service_url
 
 logger = logging.getLogger(__name__)
 
@@ -49,24 +48,7 @@ _SERIAL_CUE_RE = re.compile(r"\b(?:issn|indeks|nr\.?|no\.?|issue|vol\.?|czasopis
 
 def validate_ollama_url(raw_url: str) -> str:
     """Validate Admin-supplied OLLAMA_URL against SSRF cloud-metadata endpoints and unsafe schemes."""
-    cleaned = raw_url.strip().rstrip("/")
-    parsed = urlparse(cleaned)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("OLLAMA_URL must use http or https with a valid hostname")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("OLLAMA_URL must not contain embedded credentials")
-
-    host = parsed.hostname.lower()
-    if host in {"metadata.google.internal", "169.254.169.254"}:
-        raise ValueError("OLLAMA_URL must not point to cloud metadata endpoints")
-    try:
-        ip_obj = ipaddress.ip_address(host)
-        if ip_obj.is_link_local or ip_obj.is_unspecified:
-            raise ValueError("OLLAMA_URL must not target link-local or unspecified addresses")
-    except ValueError as exc:
-        if "must not" in str(exc):
-            raise
-    return cleaned
+    return validate_local_service_url(raw_url, label="OLLAMA_URL")
 
 
 def _should_enrich_serial(result: dict[str, Any]) -> bool:
@@ -99,7 +81,7 @@ def _resolve_ollama_base_url(allow_probe: bool = True) -> str:
         if not allow_probe:
             return "http://host.docker.internal:11434"
         try:
-            requests.get(f"{default_url}/api/tags", timeout=1)
+            requests.get(f"{default_url}/api/tags", timeout=1, allow_redirects=False)
             return default_url
         except requests.exceptions.RequestException:
             return "http://host.docker.internal:11434"
@@ -344,7 +326,7 @@ def _call_ollama_api(url, payload, timeout: int | None = None):
     # because the right value depends on the host, and an OCI Free Tier ARM box
     # is slower still -- a hardcoded number here is wrong for somebody.
     effective_timeout = timeout if timeout is not None else int(os.environ.get("OLLAMA_VISION_TIMEOUT", "90"))
-    response = requests.post(f"{url}/api/generate", json=payload, timeout=effective_timeout)
+    response = requests.post(f"{url}/api/generate", json=payload, timeout=effective_timeout, allow_redirects=False)
     response.raise_for_status()
     return response
 
@@ -645,7 +627,7 @@ def get_llm_vision_status(probe_ollama: bool = False) -> dict[str, Any]:
     installed_models: list[str] = []
     if probe_ollama:
         try:
-            resp = requests.get(f"{ollama_url}/api/tags", timeout=2)
+            resp = requests.get(f"{ollama_url}/api/tags", timeout=2, allow_redirects=False)
             resp.raise_for_status()
             payload = resp.json()
             installed_models = [

@@ -23,7 +23,7 @@ from app.utils.tmdb import fetch_video_metadata
 
 
 @patch.dict(os.environ, {"TMDB_API_KEY": "dummy_key"})
-@patch("app.utils.tmdb.requests.get")
+@patch("app.utils.tmdb.safe_get")
 def test_fetch_video_metadata_success(mock_get):
     mock_resp = MagicMock()
     mock_resp.json.return_value = {
@@ -51,7 +51,7 @@ def test_fetch_video_metadata_no_api_key():
 
 
 @patch.dict(os.environ, {"TMDB_API_KEY": "dummy_key"})
-@patch("app.utils.tmdb.requests.get")
+@patch("app.utils.tmdb.safe_get")
 def test_fetch_video_metadata_with_cast_and_director(mock_get):
     """Test that TMDB metadata includes cast and director information."""
     mock_resp = MagicMock()

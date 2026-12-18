@@ -20,12 +20,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookOpen, Disc, Dices, Film, HeartOff, Library, Loader2, Puzzle } from "lucide-react";
 import type { WishlistItem } from "@/types/frbr";
 import { apiClient } from "@/lib/api/client";
-import { queryKeys } from "@/lib/api/hooks";
+import { queryKeys, useAppConfig } from "@/lib/api/hooks";
 import { useDeleteWishlistItem, wishlistQueryKeys } from "@/lib/api/wishlist";
 import { resolveMediaBadge } from "@/lib/media-badge";
 import { isAudioMedia, getCoverUrl, getCoverTimestamp } from "@/lib/utils";
@@ -51,18 +51,7 @@ export function WishlistCard({ item, variant = "grid" }: WishlistCardProps) {
   const t = useTranslations("Wishlist");
   const queryClient = useQueryClient();
   const deleteMutation = useDeleteWishlistItem();
-  const { data: appConfig } = useQuery<{ federation_head_mode?: boolean }>({
-    queryKey: ["config"],
-    queryFn: async () => {
-      try {
-        const res = await apiClient.get<{ federation_head_mode?: boolean }>("/config");
-        return res?.data ?? {};
-      } catch {
-        return {};
-      }
-    },
-    staleTime: 60 * 60 * 1000,
-  });
+  const { data: appConfig } = useAppConfig();
   const isFederationHead = appConfig?.federation_head_mode === true;
   const [isMoving, setIsMoving] = useState(false);
 

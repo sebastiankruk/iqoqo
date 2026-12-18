@@ -59,11 +59,16 @@ def test_build_context():
     assert "Theme/Description" in ctx
 
 
+@patch("app.utils.isbn._lookup_biblioteka_narodowa_outcome")
+@patch("app.utils.isbn._lookup_open_library_outcome")
 @patch("app.utils.isbn._lookup_google_books_outcome")
-def test_fetch_isbn_metadata_rich(mock_gb_outcome):
+def test_fetch_isbn_metadata_rich(mock_gb_outcome, mock_ol_outcome, mock_bn_outcome):
     """Test that fetch_isbn_metadata returns rich metadata."""
     from app.utils.isbn import ISBNProviderOutcome, ISBNProviderOutcomeStatus
 
+    empty_outcome = ISBNProviderOutcome(status=ISBNProviderOutcomeStatus.NO_RESULT, provider="stub")
+    mock_ol_outcome.return_value = empty_outcome
+    mock_bn_outcome.return_value = empty_outcome
     mock_gb_outcome.return_value = ISBNProviderOutcome(
         status=ISBNProviderOutcomeStatus.SUCCESS,
         metadata={

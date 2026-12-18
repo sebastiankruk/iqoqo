@@ -111,7 +111,7 @@ def test_fetch_allegro_candidates_returns_multiple():
 
     with (
         patch("app.utils.allegro.get_allegro_token", return_value="mock_token"),
-        patch("app.utils.allegro.requests.get") as mock_get,
+        patch("app.utils.allegro.safe_get") as mock_get,
     ):
         mock_resp = MagicMock()
         mock_resp.status_code = 200
@@ -192,7 +192,10 @@ def test_api_lookup_title_returns_multi_candidates(client, normal_user_headers):
         },
     ]
 
-    with patch("app.utils.isbn.fetch_google_books_candidates", return_value=mock_gb_candidates):
+    with (
+        patch("app.utils.allegro.fetch_allegro_candidates", return_value=[]),
+        patch("app.utils.isbn.fetch_google_books_candidates", return_value=mock_gb_candidates),
+    ):
         response = client.get("/api/lookup/Jaś%20i%20Małgosia?format=book", headers=normal_user_headers)
 
         assert response.status_code == 200

@@ -18,6 +18,7 @@
 import copy
 import hashlib
 import io
+import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ from app.strategies import LookupStrategyFactory
 from app.utils.discogs import fetch_discogs_by_id, fetch_discogs_candidates
 from app.utils.issn import parse_issn_or_977
 from app.utils.vision import extract_metadata_from_cover
+
+logger = logging.getLogger(__name__)
 
 # Maximum allowed upload size for cover images (10 MB) and safe pixel bound (100 MP)
 _MAX_COVER_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -796,7 +799,16 @@ def _scan_to_library(
                 existing_items = list(existing_work_items)
                 match_level = "work"
 
-        if existing_items:
+        from app.core.household_service import build_household_scan_matches
+
+        work_id_for_scan = (
+            manifestation.expression.work_id
+            if manifestation.expression and isinstance(getattr(manifestation.expression, "work_id", None), int)
+            else None
+        )
+        household_matches = build_household_scan_matches(user_id, manifestation.id, work_id=work_id_for_scan)
+
+        if existing_items or household_matches:
             existing_payload = [
                 {
                     "id": it.id,
@@ -809,17 +821,24 @@ def _scan_to_library(
                 }
                 for it in existing_items
             ]
+            dup_status = "duplicate_item_confirmation_required" if existing_items else "household_duplicate_confirmation_required"
+            dup_msg = "You already own a copy of this item" if existing_items else "A household member already owns a copy of this item"
             return (
                 jsonify(
                     {
                         "success": False,
-                        "error": "You already own a copy of this item",
+                        "error": dup_msg,
                         "code": 409,
                         "data": {
-                            "status": "duplicate_item_confirmation_required",
-                            "match_level": match_level,
+                            "status": dup_status,
+                            "match_level": (
+                                match_level
+                                if existing_items
+                                else ("manifestation" if any(m["exact_manifestation"] for m in household_matches) else "work")
+                            ),
                             "manifestation_id": manifestation.id,
                             "existing_items": existing_payload,
+                            "household_matches": household_matches,
                         },
                     }
                 ),
@@ -827,7 +846,7 @@ def _scan_to_library(
             )
 
     user = db.session.get(User, user_id) if user_id else None
-    user_default_visibility = getattr(user, "default_item_visibility", "private") if user else "private"
+    user_default_visibility = getattr(user, "default_item_visibility", "friends_only") if user else "friends_only"
     if payload.visibility is not None:
         visibility = payload.visibility
         is_hidden = visibility != "public"
@@ -838,13 +857,18 @@ def _scan_to_library(
         is_hidden = payload.is_hidden
         visibility = "private" if payload.is_hidden else "public"
     else:
-        visibility = user_default_visibility or "private"
+        visibility = user_default_visibility or "friends_only"
         is_hidden = visibility != "public"
+
+    from app.core.household_service import resolve_default_household_id_for_user
+
+    auto_household_id = resolve_default_household_id_for_user(user_id) if (user_id and collection_status != "wish_list") else None
 
     # Assign dynamically passed collection_status (Library vs Wishlist)
     new_item = Item(
         manifestation_id=manifestation.id,
         owner_id=user_id,
+        household_id=auto_household_id,
         status=default_progress,
         collection_status=collection_status,
         lent_to_user_id=uuid.UUID(payload.lent_to_user_id) if payload.lent_to_user_id else None,
@@ -971,13 +995,16 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
 
             except (ValueError, ConnectionError, KeyError, AttributeError, TypeError, OSError, RuntimeError) as e:
                 _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")
-                err_msg = str(e)
+                logger.warning("Barcode resolution failed for %s: %s", barcode, e)
                 code = 404
+                err_msg = "Could not resolve barcode"
                 if isinstance(e, ConnectionError):
                     code = 503
+                    err_msg = "Upstream metadata service unavailable"
                 elif isinstance(e, ValueError):
                     code = 400
-                return jsonify({"success": False, "data": None, "error": f"Resolution failed: {err_msg}"}), code
+                    err_msg = "Invalid barcode payload"
+                return jsonify({"success": False, "data": None, "error": err_msg}), code
 
     if not manifestation:
         _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")
@@ -1101,8 +1128,10 @@ def extract_from_cover():
 @require_auth
 def get_extract_status(task_id: str):
     """Poll for the status of an asynchronous cover extraction task."""
-    user_id = getattr(request, "user_id", None)
-    result = get_task_result(task_id, user_id=user_id)
+    user_id = getattr(g, "user_id", None)
+    if not user_id:
+        return jsonify({"success": False, "data": None, "error": "Unauthorized"}), 401
+    result = get_task_result(task_id, user_id=str(user_id))
 
     if not result:
         return jsonify({"success": False, "data": None, "error": "Task not found"}), 404

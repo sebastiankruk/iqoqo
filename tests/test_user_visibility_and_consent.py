@@ -124,12 +124,14 @@ class TestUserVisibilityDefaults:
     """Test default item visibility scoping upon creation and scanning."""
 
     def test_user_model_default_item_visibility_attribute(self, app):
-        """User model defaults to default_item_visibility='private'."""
+        """User model defaults both visibility and default_item_visibility to 'friends_only'."""
         with app.app_context():
             u = User(email="new_default@iqoqo.local")
-            assert u.default_item_visibility == "private"
+            assert u.visibility == "friends_only"
+            assert u.default_item_visibility == "friends_only"
             data = u.to_dict()
-            assert data["default_item_visibility"] == "private"
+            assert data["visibility"] == "friends_only"
+            assert data["default_item_visibility"] == "friends_only"
 
     def test_update_default_item_visibility_via_profile(self, client, private_user_headers):
         """Updating default_item_visibility via PATCH /api/profile/settings."""
@@ -237,6 +239,48 @@ class TestUserVisibilityDefaults:
             assert item is not None
             assert item.is_hidden is True
             assert item.is_public is False
+
+    def test_new_user_scan_and_manual_item_default_to_friends_only(self, app, client, sample_test_manifestation):
+        """A newly created User without explicit visibility creates friends_only items on scan and manual entry."""
+        with app.app_context():
+            user = User(email="friends_default_user@iqoqo.local", display_name="Friends Default")
+            user.set_password("secret123")
+            role = Role.query.filter_by(name="user").first() or Role(name="user")
+            write_perm = Permission.query.filter_by(name="write:item").first() or Permission(name="write:item")
+            if write_perm not in role.permissions:
+                role.permissions.append(write_perm)
+            user.roles.append(role)
+            db.session.add_all([role, user])
+            db.session.commit()
+            token = generate_internal_jwt(user)
+            assert user.visibility == "friends_only"
+            assert user.default_item_visibility == "friends_only"
+
+        headers = {"Authorization": f"Bearer {token}"}
+        with patch("app.api.scanner._record_scan_telemetry"):
+            scan_res = client.post(
+                "/api/scan",
+                json={"barcode": "9780000000011", "manifestation_id": sample_test_manifestation, "policy": "inventory"},
+                headers=headers,
+            )
+        assert scan_res.status_code == 201
+        scan_item_id = scan_res.get_json()["data"]["item_id"]
+
+        manual_res = client.post(
+            "/api/items/manual",
+            json={"Title": "Friends Default Book", "Authors": ["Author"], "Format": "text"},
+            headers=headers,
+        )
+        assert manual_res.status_code == 200
+        manual_item_id = manual_res.get_json()["data"]["item_id"]
+
+        with app.app_context():
+            scan_item = db.session.get(Item, scan_item_id)
+            manual_item = db.session.get(Item, manual_item_id)
+            assert scan_item is not None and scan_item.visibility == "friends_only"
+            assert scan_item.is_hidden is True and scan_item.is_public is False
+            assert manual_item is not None and manual_item.visibility == "friends_only"
+            assert manual_item.is_hidden is True and manual_item.is_public is False
 
 
 class TestFederationConsent:

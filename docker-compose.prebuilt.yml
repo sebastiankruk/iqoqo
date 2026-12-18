@@ -37,6 +37,7 @@ services:
       - ./app/static/covers:/usr/src/app/app/static/covers
       - ./app/static/gallery:/usr/src/app/app/static/gallery
       - ./app/static/uploads/raw_covers:/usr/src/app/app/static/uploads/raw_covers
+      - ./app/static/feedback_screenshots:/usr/src/app/app/static/feedback_screenshots
       - ./data:/usr/src/app/data
       - ./docs/ontology:/usr/src/app/docs/ontology:ro
 
@@ -44,12 +45,13 @@ services:
     image: ${IMAGE_PREFIX:-ghcr.io/sebastiankruk/}iqoqo-backend:${APP_VERSION:-latest}
     build: !reset null
     command: >-
-      sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=$${CELERY_POOL:-threads} --concurrency=$${CELERY_CONCURRENCY:-4}; else exec celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=$${CELERY_POOL:-threads} --concurrency=$${CELERY_CONCURRENCY:-4}; fi"
+      sh -c "if command -v opentelemetry-instrument >/dev/null 2>&1; then exec opentelemetry-instrument celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=$${CELERY_POOL:-prefork} --concurrency=$${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; else exec celery -A app.core.celery_app:celery worker -Q celery,federation --loglevel=info --pool=$${CELERY_POOL:-prefork} --concurrency=$${CELERY_CONCURRENCY:-4} --time-limit=600 --soft-time-limit=540; fi"
     volumes: !override
       - ./exports:/usr/src/app/exports
       - ./app/static/covers:/usr/src/app/app/static/covers
       - ./app/static/gallery:/usr/src/app/app/static/gallery
       - ./app/static/uploads/raw_covers:/usr/src/app/app/static/uploads/raw_covers
+      - ./app/static/feedback_screenshots:/usr/src/app/app/static/feedback_screenshots
       - ./data:/usr/src/app/data
 
   celery-beat:

@@ -66,22 +66,21 @@ def upgrade():
             ondelete="SET NULL",
         )
     else:
-        op.create_foreign_key(
-            "fk_item_custody_events_from_owner_id",
-            "item_custody_events",
-            "users",
-            ["from_owner_id"],
-            ["id"],
-            ondelete="SET NULL",
-        )
-        op.create_foreign_key(
-            "fk_item_custody_events_to_owner_id",
-            "item_custody_events",
-            "users",
-            ["to_owner_id"],
-            ["id"],
-            ondelete="SET NULL",
-        )
+        with op.batch_alter_table("item_custody_events", schema=s_inv) as batch_op:
+            batch_op.create_foreign_key(
+                "fk_item_custody_events_from_owner_id",
+                "users",
+                ["from_owner_id"],
+                ["id"],
+                ondelete="SET NULL",
+            )
+            batch_op.create_foreign_key(
+                "fk_item_custody_events_to_owner_id",
+                "users",
+                ["to_owner_id"],
+                ["id"],
+                ondelete="SET NULL",
+            )
 
     op.create_index(
         "ix_item_custody_events_from_owner_id",
@@ -106,7 +105,8 @@ def downgrade():
 
     op.drop_index("ix_item_custody_events_to_owner_id", table_name="item_custody_events", schema=s_inv)
     op.drop_index("ix_item_custody_events_from_owner_id", table_name="item_custody_events", schema=s_inv)
-    op.drop_constraint("fk_item_custody_events_to_owner_id", "item_custody_events", type_="foreignkey", schema=s_inv)
-    op.drop_constraint("fk_item_custody_events_from_owner_id", "item_custody_events", type_="foreignkey", schema=s_inv)
-    op.drop_column("item_custody_events", "to_owner_id", schema=s_inv)
-    op.drop_column("item_custody_events", "from_owner_id", schema=s_inv)
+    with op.batch_alter_table("item_custody_events", schema=s_inv) as batch_op:
+        batch_op.drop_constraint("fk_item_custody_events_to_owner_id", type_="foreignkey")
+        batch_op.drop_constraint("fk_item_custody_events_from_owner_id", type_="foreignkey")
+        batch_op.drop_column("to_owner_id")
+        batch_op.drop_column("from_owner_id")

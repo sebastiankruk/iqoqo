@@ -513,7 +513,7 @@ def serialize_user_collection_to_rdf(
     for item_link in getattr(collection, "items", None) or []:
         it = getattr(item_link, "item", None)
         it_id = getattr(item_link, "item_id", None) or getattr(item_link, "id", None)
-        if it is not None and getattr(it, "is_hidden", False):
+        if it is None or getattr(it, "is_hidden", False) or getattr(it, "visibility", "public") != "public":
             continue
         if it_id:
             it_uri = URIRef(f"{base_url}/item/{it_id}")
@@ -648,7 +648,7 @@ def get_public_item_custody(item_id: int) -> Response | tuple[Response, int]:
     Serves CIDOC CRM (E10_Transfer_of_Custody) and ActivityStreams semantic RDF.
     Only non-hidden items are accessible publicly.
     """
-    stmt = select(Item).where(Item.id == item_id, Item.is_hidden.is_(False))
+    stmt = select(Item).where(Item.id == item_id, Item.is_hidden.is_(False), Item.visibility == "public")
     item = db.session.execute(stmt).scalars().first()
     if not item:
         return jsonify({"error": "Item not found"}), 404

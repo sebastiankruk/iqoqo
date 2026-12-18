@@ -326,6 +326,21 @@ server {
         proxy_send_timeout 60s;
     }
 
+    # ── Next.js API exception routes (session cookie exchange / logout) ────
+    location = /api/auth-exchange {
+        limit_req zone=api_general burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://iqoqo_frontend;
+        proxy_http_version 1.1;
+    }
+
+    location = /api/auth/logout {
+        limit_req zone=api_general burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://iqoqo_frontend;
+        proxy_http_version 1.1;
+    }
+
     # ── API: everything else ────────────────────────────────────────────────
     location /api/ {
         limit_req zone=api_general burst=20 nodelay;
@@ -343,8 +358,27 @@ server {
     # These are content-addressed by upload time rather than by build hash, so
     # a redeploy does not invalidate them: 30 days of caching is safe, and
     # `immutable` is NOT safe here.
+    location /api/static/covers/ {
+        alias /usr/share/nginx/html/covers/;
+        expires 30d;
+        add_header Cache-Control "public, no-transform" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
     location /static/covers/ {
         alias /usr/share/nginx/html/covers/;
+        expires 30d;
+        add_header Cache-Control "public, no-transform" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # Block legacy feedback screenshots migrated out of public gallery storage
+    location ~ ^/(api/)?static/gallery/feedback- {
+        return 404;
+    }
+
+    location /api/static/gallery/ {
+        alias /usr/share/nginx/html/gallery/;
         expires 30d;
         add_header Cache-Control "public, no-transform" always;
         add_header X-Content-Type-Options "nosniff" always;
@@ -389,7 +423,9 @@ server {
     # never cached, and is never buffered — a buffered ingest queue would let a
     # single client pin server memory.
     location /rum/ {
+        client_max_body_size 1m;
         limit_req zone=api_rum burst=20 nodelay;
+        limit_req_status 429;
 
         proxy_pass http://iqoqo_openobserve;
         proxy_http_version 1.1;
@@ -410,7 +446,9 @@ server {
     # Browser OTLP trace ingest (Layer 5 Web Vitals spans).
     # Proxied directly to OTel Collector HTTP receiver (:4318) without buffering.
     location = /v1/traces {
+        client_max_body_size 1m;
         limit_req zone=api_rum burst=20 nodelay;
+        limit_req_status 429;
 
         proxy_pass http://iqoqo_otel_collector/v1/traces;
         proxy_http_version 1.1;

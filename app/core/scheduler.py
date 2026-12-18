@@ -19,12 +19,17 @@ scheduler = APScheduler()
 def run_scheduled_cover_cleanup():
     """Periodic watchdog that resets cover tasks stuck in pending/processing."""
     try:
+        from app.core.cache import cache
         from app.utils.covers import cleanup_stuck_pending_covers
 
         with scheduler.app.app_context():
-            stuck = cleanup_stuck_pending_covers(timeout_minutes=15)
-            if stuck > 0:
-                logger.info("Cover cleanup: cleared %d stuck tasks", stuck)
+            with cache.try_lock("scheduler:cover_cleanup", timeout=240) as acquired:
+                if not acquired:
+                    logger.debug("Cover cleanup skipped: lock held by another worker")
+                    return
+                stuck = cleanup_stuck_pending_covers(timeout_minutes=15)
+                if stuck > 0:
+                    logger.info("Cover cleanup: cleared %d stuck tasks", stuck)
     except (SQLAlchemyError, ValueError, AttributeError, KeyError, RuntimeError):
         logger.exception("Cover cleanup job failed")
 
@@ -32,10 +37,15 @@ def run_scheduled_cover_cleanup():
 def run_scheduled_federation_health_probes():
     """Periodic health checks for registered federation instances."""
     try:
+        from app.core.cache import cache
         from app.core.federation_discovery import probe_registered_instances
 
         with scheduler.app.app_context():
-            probe_registered_instances()
+            with cache.try_lock("scheduler:federation_health_probes", timeout=600) as acquired:
+                if not acquired:
+                    logger.debug("Federation health probes skipped: lock held by another worker")
+                    return
+                probe_registered_instances()
     except (SQLAlchemyError, ValueError, AttributeError, KeyError, RuntimeError):
         logger.exception("Federation health probe job failed")
 
@@ -82,4 +92,4 @@ def init_scheduler(app):
         if "already running" in str(e).lower():
             logger.debug("APScheduler reported already running during start.")
         else:
-            logger.error(f"Failed to initialize APScheduler: {e}")
+            logger.error("Failed to initialize APScheduler: %s", e)

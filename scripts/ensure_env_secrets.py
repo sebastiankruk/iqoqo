@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -200,10 +201,21 @@ def ensure_secrets_in_env_file(file_path: Path, enforce_openobserve_password_pol
         modified = True
 
     if modified:
-        file_path.parent.mkdir(parents=True, exist_ok=True)
+        resolved = file_path.resolve()
+        resolved.parent.mkdir(parents=True, exist_ok=True)
         content = "\n".join(lines).rstrip() + "\n"
-        file_path.write_text(content, encoding="utf-8")
-        os.chmod(file_path.resolve(), 0o600)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{resolved.name}.", suffix=".tmp", dir=str(resolved.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_path, resolved)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
         print(f"✅ Auto-provisioned missing secrets in {file_path}")
     elif file_path.exists():
         os.chmod(file_path.resolve(), 0o600)

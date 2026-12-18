@@ -165,12 +165,10 @@ def test_global_stats_database_error_is_sanitized(client, monkeypatch):
     """Database diagnostics are logged, not disclosed by the public endpoint."""
     from sqlalchemy.exc import SQLAlchemyError
 
-    class BrokenSession:
-        @staticmethod
-        def query(_model):
-            raise SQLAlchemyError("private database schema and query details")
+    def _broken_query(_model):
+        raise SQLAlchemyError("private database schema and query details")
 
-    monkeypatch.setattr("app.api.system.db.session", BrokenSession())
+    monkeypatch.setattr("app.api.system.db.session.query", _broken_query)
     response = client.get("/api/stats/global")
 
     assert response.status_code == 500

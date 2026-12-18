@@ -22,6 +22,7 @@ import re
 import secrets
 import shutil
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -192,11 +193,22 @@ def configure_env_content(
 
 
 def write_env_file_safely(target_path: Path, lines: list[str]) -> None:
-    """Write lines to target file with strict 0600 permissions."""
-    target_path.parent.mkdir(parents=True, exist_ok=True)
+    """Atomically write lines to target file with strict 0600 permissions."""
+    resolved = target_path.resolve()
+    resolved.parent.mkdir(parents=True, exist_ok=True)
     content = "\n".join(lines).rstrip() + "\n"
-    target_path.write_text(content, encoding="utf-8")
-    os.chmod(target_path, 0o600)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{resolved.name}.", suffix=".tmp", dir=str(resolved.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, resolved)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def check_production_overwrite_guard(

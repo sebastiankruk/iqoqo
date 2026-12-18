@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
+import logging
 import secrets
 import threading
 import time
@@ -37,11 +37,14 @@ if TYPE_CHECKING:
     from app.core.permissions import PermissionName
 
 from . import db
+from .env import is_postgresql_url
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Schema selector
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 _AUTH: str | None = "auth" if _USE_PG else None
 _AUTH_PFX: str = f"{_AUTH}." if _AUTH else ""
@@ -232,18 +235,6 @@ class AccountActionToken(db.Model):  # type: ignore[name-defined]
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     consumed_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
-    @property
-    def is_outstanding(self) -> bool:
-        """Whether this token may still be presented.
-
-        Read-side only.  Acceptance still re-checks under a row lock in
-        :mod:`app.core.account_tokens`; a property here exists for the API
-        surfaces that only report state.
-        """
-        if self.consumed_at is not None:
-            return False
-        return _as_utc(self.expires_at) > datetime.now(UTC)
-
     @classmethod
     def purge_expired(cls, now: datetime | None = None) -> int:
         """Delete rows whose expiry has passed and return how many went away.
@@ -378,8 +369,8 @@ class User(db.Model):  # type: ignore[name-defined]
     is_active = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC))
     last_login = db.Column(db.DateTime, nullable=True)
-    visibility = db.Column(db.String(20), default="private")
-    default_item_visibility = db.Column(db.String(20), default="private", nullable=False, server_default="private")
+    visibility = db.Column(db.String(20), default="friends_only", server_default="friends_only")
+    default_item_visibility = db.Column(db.String(20), default="friends_only", nullable=False, server_default="friends_only")
 
     # -- Email verification -------------------------------------------------
     # The address on the row is *not* evidence of mailbox control: it may have
@@ -413,8 +404,8 @@ class User(db.Model):  # type: ignore[name-defined]
     consents = db.relationship("ConsentRecord", backref="user", lazy="dynamic", cascade="all, delete-orphan")
 
     def __init__(self, **kwargs):
-        kwargs.setdefault("default_item_visibility", "private")
-        kwargs.setdefault("visibility", "private")
+        kwargs.setdefault("default_item_visibility", "friends_only")
+        kwargs.setdefault("visibility", "friends_only")
         super().__init__(**kwargs)
 
     @property
@@ -478,8 +469,8 @@ class User(db.Model):  # type: ignore[name-defined]
             "public_username": self.public_username,
             "bio": self.bio,
             "avatar_url": self.avatar_url,
-            "visibility": self.visibility,
-            "default_item_visibility": self.default_item_visibility or "private",
+            "visibility": self.visibility or "friends_only",
+            "default_item_visibility": self.default_item_visibility or "friends_only",
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -487,12 +478,19 @@ class User(db.Model):  # type: ignore[name-defined]
         """Decrypt and return base32 TOTP secret if set."""
         if not self.totp_secret:
             return None
+        from cryptography.fernet import InvalidToken
+
         from app.db.settings import _get_fernet_cipher
 
         cipher = _get_fernet_cipher()
         try:
             return cipher.decrypt(self.totp_secret.encode("utf-8")).decode("utf-8")
-        except Exception:
+        except (InvalidToken, ValueError, TypeError) as exc:
+            logger.warning(
+                "Failed to decrypt TOTP secret for user %s (%s)",
+                self.id,
+                type(exc).__name__,
+            )
             return None
 
     def set_totp_secret(self, secret: str | None) -> None:
@@ -682,3 +680,167 @@ def generate_pat_token() -> tuple[str, str, str]:
     token_prefix = raw_token[:10]  # 'iqo_' + 6 chars
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     return raw_token, token_prefix, token_hash
+
+
+HOUSEHOLD_ROLES: tuple[str, ...] = ("owner", "member")
+
+
+class Household(db.Model):  # type: ignore[name-defined]
+    """First-class household / family group sharing a home shelf library."""
+
+    __tablename__ = "households"
+    __table_args__ = ({"schema": _AUTH},) if _AUTH else ()
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    created_by = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    members = relationship("HouseholdMember", back_populates="household", cascade="all, delete-orphan", lazy="selectin")
+    invites = relationship("HouseholdInvite", back_populates="household", cascade="all, delete-orphan", lazy="dynamic")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household metadata to dictionary."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "created_by": str(self.created_by) if self.created_by else None,
+            "member_count": len(self.members or []),
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class HouseholdMember(db.Model):  # type: ignore[name-defined]
+    """Active user membership inside a shared Household."""
+
+    __tablename__ = "household_members"
+    __table_args__ = (
+        db.UniqueConstraint("household_id", "user_id", name="uq_household_members_household_user"),
+        db.CheckConstraint("role IN ('owner', 'member')", name="ck_household_members_role"),
+        *(({"schema": _AUTH},) if _AUTH else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    household_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_AUTH_PFX}households.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role = db.Column(db.String(20), nullable=False, default="member")
+    auto_share_items = db.Column(db.Boolean, nullable=False, default=True)
+    joined_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    household = relationship("Household", back_populates="members")
+    user = relationship(
+        "User",
+        foreign_keys=[user_id],
+        lazy="selectin",
+        backref=db.backref("household_memberships", cascade="all, delete-orphan", lazy="dynamic"),
+    )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household member metadata to dictionary."""
+        member_user = self.user
+        return {
+            "id": self.id,
+            "household_id": self.household_id,
+            "user_id": str(self.user_id),
+            "username": getattr(member_user, "public_username", None) if member_user else None,
+            "public_username": getattr(member_user, "public_username", None) if member_user else None,
+            "display_name": getattr(member_user, "display_name", None) if member_user else None,
+            "role": self.role,
+            "auto_share_items": bool(self.auto_share_items),
+            "joined_at": self.joined_at.isoformat() if self.joined_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class HouseholdInvite(db.Model):  # type: ignore[name-defined]
+    """Single/multi-use invite token hash for joining a Household."""
+
+    __tablename__ = "household_invites"
+    __table_args__ = (
+        db.CheckConstraint("role IN ('owner', 'member')", name="ck_household_invites_role"),
+        db.CheckConstraint("max_uses >= 1", name="ck_household_invites_max_uses"),
+        db.CheckConstraint("uses_count >= 0", name="ck_household_invites_uses_count"),
+        *(({"schema": _AUTH},) if _AUTH else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    household_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_AUTH_PFX}households.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_by = db.Column(
+        UUID(as_uuid=True),
+        db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    role = db.Column(db.String(20), nullable=False, default="member")
+    max_uses = db.Column(db.Integer, nullable=False, default=1)
+    uses_count = db.Column(db.Integer, nullable=False, default=0)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+
+    household = relationship("Household", back_populates="invites")
+    creator = relationship("User", foreign_keys=[created_by])
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize household invite metadata without exposing raw tokens or hashes."""
+        now = datetime.now(UTC)
+        is_expired = False
+        if self.expires_at is not None:
+            exp = self.expires_at if self.expires_at.tzinfo else self.expires_at.replace(tzinfo=UTC)
+            is_expired = exp <= now
+        is_exhausted = int(self.uses_count or 0) >= int(self.max_uses or 1)
+        is_revoked = self.revoked_at is not None
+        return {
+            "id": self.id,
+            "household_id": self.household_id,
+            "role": self.role,
+            "max_uses": self.max_uses,
+            "uses_count": self.uses_count,
+            "expires_at": self.expires_at.isoformat() if self.expires_at else None,
+            "revoked_at": self.revoked_at.isoformat() if self.revoked_at else None,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "is_active": not is_revoked and not is_expired and not is_exhausted,
+        }
+
+
+def generate_household_invite_token() -> tuple[str, str]:
+    """Generate a high-entropy (256-bit) household invite token and its SHA-256 hash."""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    return raw_token, token_hash

@@ -88,7 +88,7 @@ def test_igdb_health_expired_needs_refresh_when_no_token_cached():
 
 
 @patch.dict(os.environ, {"TWITCH_CLIENT_ID": "bad_client", "TWITCH_CLIENT_SECRET": "bad_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_igdb_health_auth_error_on_invalid_credentials(mock_post):
     """State 4: AUTH_ERROR when Twitch OAuth endpoint returns 401 or 400."""
     mock_resp = MagicMock()
@@ -105,7 +105,7 @@ def test_igdb_health_auth_error_on_invalid_credentials(mock_post):
 
 
 @patch.dict(os.environ, {"TWITCH_CLIENT_ID": "dummy_client", "TWITCH_CLIENT_SECRET": "dummy_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_igdb_health_probe_remote_refreshes_token(mock_post):
     """Probe remote successfully refreshes expired token to CONFIGURED_VALID."""
     mock_resp = MagicMock()

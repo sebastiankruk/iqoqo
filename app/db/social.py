@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import json
-import os
 import secrets
 from datetime import UTC, datetime
 from typing import Any
@@ -26,8 +25,9 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from . import db
+from .env import is_postgresql_url
 
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 _INVENTORY: str | None = "inventory" if _USE_PG else None
 _INVENTORY_PFX: str = f"{_INVENTORY}." if _INVENTORY else ""

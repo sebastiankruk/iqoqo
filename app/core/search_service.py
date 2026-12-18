@@ -20,7 +20,6 @@ Routes queries to PostgreSQL FTS when available, with ILIKE fallback for SQLite.
 
 import dataclasses
 import logging
-import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -32,6 +31,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.api.filters import CatalogFilterBuilder, escape_ilike_term
 from app.db import db
 from app.db.contributions import Contributor, ExpressionContribution, WorkContribution
+from app.db.env import is_postgresql_url
 from app.db.models import Expression, Item, Manifestation, Work
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 # Schema prefixes — mirrors the logic in app/db/core.py.
 # Raw SQL must qualify table names when PostgreSQL named schemas are in use.
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 _CATALOG = "catalog." if _USE_PG else ""
 _INVENTORY = "inventory." if _USE_PG else ""
 _ALLOWED_SCHEMA_PREFIXES = frozenset({("", ""), ("catalog.", "inventory.")})
@@ -160,7 +160,10 @@ def build_ilike_search_clause(q: str) -> Any:
         match(_meta_text(Work.meta["author"])),
         match(_meta_text(Work.meta["tags"])),
         match(_meta_text(Work.meta["genres"])),
+        match(Manifestation.publisher),
+        match(Manifestation.label),
         Manifestation.isbn13.ilike(search_term),
+        Manifestation.ean.ilike(search_term),
         Manifestation.upc.ilike(search_term),
         Manifestation.barcode.ilike(search_term),
         Manifestation.catalog_number.ilike(search_term),
@@ -203,6 +206,7 @@ class ItemSearchFilters:
     include_hidden: bool = True
     scope: str = "personal"
     friend_ids: list[Any] | None = None
+    household_ids: list[int] | None = None
     visibility: list[str] | None = None
     locations: list[str] | None = None
     excluded_formats: tuple[str, ...] | list[str] | None = None
@@ -352,7 +356,7 @@ class SearchService:
         w_tsvector_expr = "w.fts_simple"
         m_tsvector_expr = "m.fts_simple"
         w_search_vector_expr = "w.search_vector"
-        tsquery_expr = "websearch_to_tsquery('simple', immutable_unaccent(:q))"
+        tsquery_expr = "websearch_to_tsquery('simple', public.immutable_unaccent(:q))"
         params = {"q": q, "limit": limit, "offset": offset}
 
         contributor_search_sql = f"""
@@ -360,15 +364,15 @@ class SearchService:
                 SELECT 1 FROM {catalog_prefix}work_contributions wc
                 JOIN {catalog_prefix}contributors c ON c.id = wc.contributor_id
                 WHERE wc.work_id = w.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
             OR EXISTS (
                 SELECT 1 FROM {catalog_prefix}expression_contributions ec
                 JOIN {catalog_prefix}contributors c ON c.id = ec.contributor_id
                 WHERE ec.expression_id = e.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
-            OR to_tsvector('simple', immutable_unaccent(
+            OR to_tsvector('simple', public.immutable_unaccent(
                 coalesce((w.meta::jsonb) ->> 'authors', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'author', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'tags', '') || ' ' ||
@@ -411,6 +415,8 @@ class SearchService:
                 " AND (m.isbn13 IS NULL OR m.isbn13 = '')"
                 " AND (m.upc IS NULL OR m.upc = '')"
                 " AND (m.ean IS NULL OR m.ean = '')"
+                " AND (m.barcode IS NULL OR m.barcode = '')"
+                " AND (m.catalog_number IS NULL OR m.catalog_number = '')"
                 " AND (m.meta ->> 'barcode' IS NULL OR m.meta ->> 'barcode' = '')"
                 " AND (m.meta ->> 'catalog_number' IS NULL OR m.meta ->> 'catalog_number' = '')"
             )
@@ -523,22 +529,22 @@ class SearchService:
         w_tsvector_expr = "w.fts_simple"
         m_tsvector_expr = "m.fts_simple"
         w_search_vector_expr = "w.search_vector"
-        tsquery_expr = "websearch_to_tsquery('simple', immutable_unaccent(:q))"
+        tsquery_expr = "websearch_to_tsquery('simple', public.immutable_unaccent(:q))"
 
         contributor_search_sql = f"""
             EXISTS (
                 SELECT 1 FROM {catalog_prefix}work_contributions wc
                 JOIN {catalog_prefix}contributors c ON c.id = wc.contributor_id
                 WHERE wc.work_id = w.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
             OR EXISTS (
                 SELECT 1 FROM {catalog_prefix}expression_contributions ec
                 JOIN {catalog_prefix}contributors c ON c.id = ec.contributor_id
                 WHERE ec.expression_id = e.id
-                AND to_tsvector('simple', immutable_unaccent(c.name)) @@ {tsquery_expr}
+                AND to_tsvector('simple', public.immutable_unaccent(c.name)) @@ {tsquery_expr}
             )
-            OR to_tsvector('simple', immutable_unaccent(
+            OR to_tsvector('simple', public.immutable_unaccent(
                 coalesce((w.meta::jsonb) ->> 'authors', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'author', '') || ' ' ||
                 coalesce((w.meta::jsonb) ->> 'tags', '') || ' ' ||
@@ -553,6 +559,12 @@ class SearchService:
             if filters.friend_ids:
                 params["friend_ids"] = tuple(str(fid) for fid in filters.friend_ids)
                 extra_filters_sql = " AND i.owner_id IN :friend_ids AND i.visibility IN ('public', 'friends_only', 'shared')"
+            else:
+                extra_filters_sql = " AND 1=0"
+        elif filters.scope == "household":
+            if filters.household_ids:
+                params["household_ids"] = tuple(int(hid) for hid in filters.household_ids)
+                extra_filters_sql = " AND i.household_id IN :household_ids"
             else:
                 extra_filters_sql = " AND 1=0"
         elif borrowed_only:
@@ -634,13 +646,15 @@ class SearchService:
                 " AND (m.isbn13 IS NULL OR m.isbn13 = '')"
                 " AND (m.upc IS NULL OR m.upc = '')"
                 " AND (m.ean IS NULL OR m.ean = '')"
+                " AND (m.barcode IS NULL OR m.barcode = '')"
+                " AND (m.catalog_number IS NULL OR m.catalog_number = '')"
                 " AND (m.meta ->> 'barcode' IS NULL OR m.meta ->> 'barcode' = '')"
                 " AND (m.meta ->> 'catalog_number' IS NULL OR m.meta ->> 'catalog_number' = '')"
             )
 
         if not filters.include_hidden:
             extra_filters_sql += " AND i.is_hidden = FALSE"
-        elif filters.scope != "friends":
+        elif filters.scope not in ("friends", "household"):
             extra_filters_sql += " AND (i.owner_id = :user_id OR i.lent_to_user_id = :user_id OR i.visibility != 'private')"
 
         if filters.visibility:
@@ -668,7 +682,10 @@ class SearchService:
             loc_tuple = tuple(str(loc).strip() for loc in filters.locations if str(loc).strip())
             if loc_tuple:
                 params["location_filter"] = loc_tuple
-                extra_filters_sql += " AND i.owner_id = :user_id AND i.physical_location IN :location_filter"
+                if filters.scope == "household":
+                    extra_filters_sql += " AND i.physical_location IN :location_filter"
+                else:
+                    extra_filters_sql += " AND i.owner_id = :user_id AND i.physical_location IN :location_filter"
 
         count_sql = f"""
         SELECT count(i.id) FROM {catalog_prefix}manifestations m
@@ -711,6 +728,10 @@ class SearchService:
             rows_stmt = rows_stmt.bindparams(bindparam("format_filter", expanding=True))
         if "excluded_formats" in params:
             count_stmt = count_stmt.bindparams(bindparam("excluded_formats", expanding=True))
+            rows_stmt = rows_stmt.bindparams(bindparam("excluded_formats", expanding=True))
+        if "household_ids" in params:
+            count_stmt = count_stmt.bindparams(bindparam("household_ids", expanding=True))
+            rows_stmt = rows_stmt.bindparams(bindparam("household_ids", expanding=True))
             rows_stmt = rows_stmt.bindparams(bindparam("excluded_formats", expanding=True))
         if "mixed_category_formats" in params:
             count_stmt = count_stmt.bindparams(bindparam("mixed_category_formats", expanding=True))
@@ -760,6 +781,7 @@ class SearchService:
             include_hidden,
             scope,
             friend_ids,
+            household_ids,
             visibility,
             locations,
             excluded_formats,
@@ -791,6 +813,11 @@ class SearchService:
                 )
             else:
                 query = query.filter(db.false())
+        elif scope == "household":
+            if household_ids:
+                query = query.filter(Item.household_id.in_(household_ids))
+            else:
+                query = query.filter(db.false())
         elif borrowed_only:
             query = query.filter(Item.lent_to_user_id == user_id)
         elif owner_only:
@@ -814,6 +841,8 @@ class SearchService:
                     db.or_(Manifestation.isbn13.is_(None), Manifestation.isbn13 == ""),
                     db.or_(Manifestation.upc.is_(None), Manifestation.upc == ""),
                     db.or_(Manifestation.ean.is_(None), Manifestation.ean == ""),
+                    db.or_(Manifestation.barcode.is_(None), Manifestation.barcode == ""),
+                    db.or_(Manifestation.catalog_number.is_(None), Manifestation.catalog_number == ""),
                     db.or_(
                         Manifestation.meta["barcode"].as_string().is_(None),
                         Manifestation.meta["barcode"].as_string() == "",
@@ -829,7 +858,7 @@ class SearchService:
 
         if not filters.include_hidden:
             query = query.filter(Item.is_hidden.is_(False))
-        elif scope != "friends":
+        elif scope not in ("friends", "household"):
             query = query.filter(db.or_(Item.owner_id == user_id, Item.lent_to_user_id == user_id, Item.visibility != "private"))
 
         if visibility:
@@ -856,7 +885,10 @@ class SearchService:
         if locations:
             loc_list = [str(loc).strip() for loc in locations if str(loc).strip()]
             if loc_list:
-                query = query.filter(Item.owner_id == user_id, Item.physical_location.in_(loc_list))
+                if scope == "household":
+                    query = query.filter(Item.physical_location.in_(loc_list))
+                else:
+                    query = query.filter(Item.owner_id == user_id, Item.physical_location.in_(loc_list))
 
         if excluded_formats:
             excl_lower = [str(f).strip().lower() for f in excluded_formats if str(f).strip()]

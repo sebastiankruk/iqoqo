@@ -20,6 +20,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.taxonomy import CATEGORY_PROGRESS_STATUSES, FORMAT_ALIAS_TO_CATEGORY, MediaCategory
 from app.db.models import Manifestation, UserWorkIntent, db
@@ -68,16 +69,32 @@ def upsert_wishlist_intent_for_manifestation(
             status=default_progress,
             is_hidden=is_hidden,
         )
-        db.session.add(intent)
-        db.session.flush()
-    else:
-        if expr_id is not None:
-            intent.expression_id = expr_id
-        if manif_id is not None:
-            intent.manifestation_id = manif_id
-        if intent.status == "fulfilled" or status is not None:
-            intent.status = default_progress
-        intent.is_hidden = is_hidden
+        try:
+            with db.session.begin_nested():
+                db.session.add(intent)
+                db.session.flush()
+            return intent
+        except IntegrityError:
+            intent = (
+                db.session.execute(
+                    select(UserWorkIntent).where(
+                        UserWorkIntent.user_id == user_id,
+                        UserWorkIntent.work_id == work_id,
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if not intent:
+                raise
+
+    if expr_id is not None:
+        intent.expression_id = expr_id
+    if manif_id is not None:
+        intent.manifestation_id = manif_id
+    if intent.status == "fulfilled" or status is not None:
+        intent.status = default_progress
+    intent.is_hidden = is_hidden
 
     return intent
 

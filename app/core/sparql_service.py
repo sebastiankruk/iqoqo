@@ -18,6 +18,7 @@
 import contextlib
 import logging
 import multiprocessing
+import re
 import threading
 import time
 from typing import Any
@@ -143,6 +144,27 @@ _OPERATION_MAP: dict[str, str] = {
 _FORBIDDEN_OPERATIONS = frozenset({"Update", "Insert", "Delete", "Load", "Clear", "Drop", "Create", "Add", "Move", "Copy"})
 
 
+def _contains_service_clause(node: Any, _seen: set[int] | None = None) -> bool:
+    """Return True if a parsed SPARQL AST or algebra tree contains a SERVICE clause."""
+    if node is None or isinstance(node, (str, bytes, int, float, bool)):
+        return False
+    seen = _seen if _seen is not None else set()
+    node_id = id(node)
+    if node_id in seen:
+        return False
+    seen.add(node_id)
+
+    node_name = getattr(node, "name", None)
+    if node_name == "ServiceGraphPattern" or type(node).__name__.startswith("ServiceGraphPattern"):
+        return True
+
+    if isinstance(node, dict):
+        return any(_contains_service_clause(v, seen) for v in node.values())
+    if isinstance(node, (list, tuple)) or hasattr(node, "asList"):
+        return any(_contains_service_clause(item, seen) for item in node)
+    return False
+
+
 def classify_operation(query: str) -> str:
     """
     Classify a SPARQL query into its operation type using parsed algebra.
@@ -155,7 +177,12 @@ def classify_operation(query: str) -> str:
     """
     try:
         parsed = parseQuery(query)
+        if _contains_service_clause(parsed):
+            raise SPARQLWriteRejected("Federated SPARQL SERVICE clauses are not permitted")
+
         algebra = translateQuery(parsed)
+        if _contains_service_clause(algebra.algebra):
+            raise SPARQLWriteRejected("Federated SPARQL SERVICE clauses are not permitted")
 
         # Get the query type from the algebra
         query_type = algebra.algebra.name if hasattr(algebra.algebra, "name") else None
@@ -179,16 +206,17 @@ def classify_operation(query: str) -> str:
 def _fallback_classify(query: str) -> str:
     """
     Fallback classification using stripped query analysis.
-    Removes comments and string literals before checking for update keywords.
+    Removes comments, string literals, and IRIs before checking for forbidden keywords.
     """
-    import re
-
     # Remove comments (lines starting with #)
     query_no_comments = re.sub(r"#[^\n]*", "", query)
 
     # Remove string literals (both single and double quoted, including escaped quotes)
     query_no_literals = re.sub(r'"(?:[^"\\]|\\.)*"', '""', query_no_comments)
     query_no_literals = re.sub(r"'(?:[^'\\]|\\.)*'", "''", query_no_literals)
+    query_no_iris = re.sub(r"<[^>\s]*>", "<>", query_no_literals)
+    if re.search(r"\bSERVICE\b", query_no_iris, re.IGNORECASE):
+        raise SPARQLWriteRejected("Federated SPARQL SERVICE clauses are not permitted")
 
     # Now check for update keywords at the start of the query (case-insensitive)
     query_stripped = query_no_literals.strip().upper()
@@ -234,9 +262,14 @@ def validate_query(query: str) -> str:
     # Classify operation (this also checks for write operations)
     operation = classify_operation(query)
 
-    # Try to parse to catch syntax errors early
+    # Try to parse to catch syntax errors and forbidden AST nodes early
     try:
-        parseQuery(query)
+        parsed = parseQuery(query)
+        algebra = translateQuery(parsed)
+        if _contains_service_clause(parsed) or _contains_service_clause(algebra.algebra):
+            raise SPARQLWriteRejected("Federated SPARQL SERVICE clauses are not permitted")
+    except SPARQLWriteRejected:
+        raise
     except (ParseBaseException, SPARQLError, ValueError, TypeError) as e:
         raise SPARQLSyntaxError(f"SPARQL syntax error: {e}") from e
 

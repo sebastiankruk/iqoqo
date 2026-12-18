@@ -976,3 +976,58 @@ def test_global_catalog_visibility_unowned_items(client, app):
     assert expr_data["total_items"] == 0
     assert len(expr_data["owned_manifestations"]) == 1
     assert expr_data["owned_manifestations"][0]["item_id"] is None
+
+
+def test_taxonomies_global_scope_excludes_other_users_private_items(client, app):
+    """Non-admin /api/taxonomies?scope=global excludes tags from other users' private items."""
+    from app.api.auth import generate_internal_jwt
+    from app.db.models import ItemTag, Tag
+
+    with app.app_context():
+        viewer = User(email="tax_viewer@iqoqo.local", display_name="Tax Viewer")
+        owner = User(email="tax_owner@iqoqo.local", display_name="Tax Owner")
+        db.session.add_all([viewer, owner])
+        db.session.flush()
+
+        w = Work(title="Tax Scope Book")
+        db.session.add(w)
+        db.session.flush()
+        e = Expression(work_id=w.id, content_type=MediaCategory.TEXT)
+        db.session.add(e)
+        db.session.flush()
+        m = Manifestation(expression_id=e.id)
+        db.session.add(m)
+        db.session.flush()
+
+        priv_item = Item(
+            manifestation_id=m.id,
+            owner_id=owner.id,
+            visibility="private",
+            is_hidden=True,
+            meta={},
+        )
+        pub_item = Item(
+            manifestation_id=m.id,
+            owner_id=owner.id,
+            visibility="public",
+            is_hidden=False,
+            meta={},
+        )
+        t_priv = Tag(name="secret-private-tag")
+        t_pub = Tag(name="shared-public-tag")
+        db.session.add_all([priv_item, pub_item, t_priv, t_pub])
+        db.session.flush()
+        db.session.add_all(
+            [
+                ItemTag(item_id=priv_item.id, tag_id=t_priv.id),
+                ItemTag(item_id=pub_item.id, tag_id=t_pub.id),
+            ]
+        )
+        db.session.commit()
+        viewer_token = generate_internal_jwt(viewer)
+
+    res = client.get("/api/taxonomies?scope=global", headers={"Authorization": f"Bearer {viewer_token}"})
+    assert res.status_code == 200
+    tags = res.json["data"]["tags"]
+    assert "shared-public-tag" in tags
+    assert "secret-private-tag" not in tags

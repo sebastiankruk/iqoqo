@@ -34,8 +34,8 @@ from app.services.sparql.protocol import (
 
 logger = logging.getLogger(__name__)
 
-# Child process execution limits (virtual address space ceiling)
-CHILD_MAX_MEMORY_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB virtual address space
+# Child process execution limits (virtual address space ceiling, below 512MB container cap)
+CHILD_MAX_MEMORY_BYTES = 384 * 1024 * 1024  # 384 MB virtual address space
 
 MAX_RESULT_ROWS = 1000
 MAX_RESULT_TRIPLES = 50000
@@ -55,10 +55,38 @@ _OPERATION_MAP: dict[str, str] = {
 _FORBIDDEN_OPERATIONS = frozenset({"Update", "Insert", "Delete", "Load", "Clear", "Drop", "Create", "Add", "Move", "Copy"})
 
 
+def _contains_service_clause(node: Any, _seen: set[int] | None = None) -> bool:
+    """Return True if a parsed SPARQL AST or algebra tree contains a SERVICE clause."""
+    if node is None or isinstance(node, (str, bytes, int, float, bool)):
+        return False
+    seen = _seen if _seen is not None else set()
+    node_id = id(node)
+    if node_id in seen:
+        return False
+    seen.add(node_id)
+
+    node_name = getattr(node, "name", None)
+    if node_name == "ServiceGraphPattern" or type(node).__name__.startswith("ServiceGraphPattern"):
+        return True
+
+    if isinstance(node, dict):
+        return any(_contains_service_clause(v, seen) for v in node.values())
+    if isinstance(node, (list, tuple)) or hasattr(node, "asList"):
+        return any(_contains_service_clause(item, seen) for item in node)
+    return False
+
+
 def _fallback_classify(query: str) -> str:
     query_no_comments = re.sub(r"#[^\n]*", "", query)
     query_no_literals = re.sub(r'"(?:[^"\\]|\\.)*"', '""', query_no_comments)
     query_no_literals = re.sub(r"'(?:[^'\\]|\\.)*'", "''", query_no_literals)
+    query_no_iris = re.sub(r"<[^>\s]*>", "<>", query_no_literals)
+    if re.search(r"\bSERVICE\b", query_no_iris, re.IGNORECASE):
+        raise SPARQLProtocolException(
+            ProtocolErrorCode.WRITE_REJECTED,
+            "Federated SPARQL SERVICE clauses are not permitted",
+            http_status=400,
+        )
     query_stripped = query_no_literals.strip().upper()
 
     update_keywords = ["INSERT", "DELETE", "LOAD", "CLEAR", "DROP", "CREATE", "ADD", "MOVE", "COPY", "WITH"]
@@ -87,7 +115,19 @@ def classify_operation(query: str) -> str:
         from rdflib.plugins.sparql.algebra import translateQuery
 
         parsed = parseQuery(query)
+        if _contains_service_clause(parsed):
+            raise SPARQLProtocolException(
+                ProtocolErrorCode.WRITE_REJECTED,
+                "Federated SPARQL SERVICE clauses are not permitted",
+                http_status=400,
+            )
         algebra = translateQuery(parsed)
+        if _contains_service_clause(algebra.algebra):
+            raise SPARQLProtocolException(
+                ProtocolErrorCode.WRITE_REJECTED,
+                "Federated SPARQL SERVICE clauses are not permitted",
+                http_status=400,
+            )
         query_type = algebra.algebra.name if hasattr(algebra.algebra, "name") else None
 
         if query_type in _FORBIDDEN_OPERATIONS:
@@ -107,7 +147,7 @@ def classify_operation(query: str) -> str:
         return _fallback_classify(query)
 
 
-_MP_CONTEXT = multiprocessing.get_context("fork" if hasattr(os, "fork") else "spawn")
+_MP_CONTEXT = multiprocessing.get_context("forkserver" if "forkserver" in multiprocessing.get_all_start_methods() else "spawn")
 
 
 def _apply_process_rlimits(timeout_seconds: float) -> None:
@@ -157,7 +197,13 @@ def _execute_in_child(
 
         # 1. Parse query and classify operation
         operation = classify_operation(query)
-        parseQuery(query)
+        parsed = parseQuery(query)
+        if _contains_service_clause(parsed):
+            raise SPARQLProtocolException(
+                ProtocolErrorCode.WRITE_REJECTED,
+                "Federated SPARQL SERVICE clauses are not permitted",
+                http_status=400,
+            )
 
         # 2. Deserialize RDF snapshot
         graph = Graph()
@@ -275,15 +321,17 @@ def _execute_in_child(
         conn.send(("success", response_payload))
 
     except MemoryError:
-        conn.send(("error", ProtocolErrorCode.RESOURCE_LIMIT, "Worker memory limit exceeded"))
+        conn.send(("error", ProtocolErrorCode.RESOURCE_LIMIT, "Worker memory limit exceeded", 413))
+    except SPARQLProtocolException as exc:
+        conn.send(("error", exc.code, exc.message, exc.http_status))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         msg = str(exc)
         if "Parse" in msg or "Syntax" in msg or "Expected" in msg:
-            conn.send(("error", ProtocolErrorCode.SYNTAX_ERROR, f"SPARQL syntax error: {msg}"))
-        elif "Write operations" in msg:
-            conn.send(("error", ProtocolErrorCode.WRITE_REJECTED, msg))
+            conn.send(("error", ProtocolErrorCode.SYNTAX_ERROR, f"SPARQL syntax error: {msg}", 400))
+        elif "Write operations" in msg or "SERVICE clauses" in msg:
+            conn.send(("error", ProtocolErrorCode.WRITE_REJECTED, msg, 400))
         else:
-            conn.send(("error", ProtocolErrorCode.INTERNAL_ERROR, f"Query execution failed: {msg}"))
+            conn.send(("error", ProtocolErrorCode.INTERNAL_ERROR, f"Query execution failed: {msg}", 500))
     finally:
         with contextlib.suppress(Exception):
             conn.close()
@@ -365,7 +413,11 @@ class QueryExecutionEngine:
                 _terminate_child(process)
 
             if status == "error":
-                err_code, err_msg = payload[0], payload[1]
+                err_code = payload[0]
+                err_msg = payload[1]
+                err_http = payload[2] if len(payload) > 2 else None
+                if err_http is not None:
+                    raise SPARQLProtocolException(err_code, err_msg, http_status=err_http)
                 raise SPARQLProtocolException(err_code, err_msg)
 
             res_dict = payload[0]

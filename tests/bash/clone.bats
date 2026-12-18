@@ -85,3 +85,17 @@ teardown() {
   run grep -n 'SKIP_CLONE=0' scripts/clone.sh
   [ "$status" -eq 0 ]
 }
+
+@test "clone.sh does not apply world-writable a+rwX or touch rclone.conf" {
+  run grep -n 'a+rwX' scripts/clone.sh
+  [ "$status" -ne 0 ]
+  run grep -n 'rclone\.conf' scripts/clone.sh
+  [ "$status" -ne 0 ]
+}
+
+@test "clone.sh sets nginx-readable 0755/0644 on covers and gallery while keeping uploads 0750/0640" {
+  run grep -F 'find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type d -exec chmod 0755' scripts/clone.sh
+  [ "$status" -eq 0 ]
+  run grep -F 'find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type f -exec chmod 0644' scripts/clone.sh
+  [ "$status" -eq 0 ]
+}

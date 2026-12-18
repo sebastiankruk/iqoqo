@@ -113,6 +113,11 @@ def test_postgres_pool_defaults_when_unset():
 
     assert options["pool_size"] == 5
     assert options["max_overflow"] == 10
+    assert options["pool_timeout"] == 10
+    assert options["connect_args"] == {
+        "connect_timeout": 5,
+        "options": "-c statement_timeout=25000",
+    }
     # These two are not configurable; they exist to reclaim connections dropped
     # by a restarting database and to fail fast on a stale socket.
     assert options["pool_recycle"] == 300
@@ -192,6 +197,18 @@ def test_pool_options_are_not_derived_for_an_absent_database_url():
     @returns: Nothing; pool options without a URL fails the test.
     """
     assert engine_options({}) == {}
+
+
+def test_is_postgresql_url_handles_postgres_schemes_case_insensitively():
+    """Shared is_postgresql_url helper recognizes postgres:// and postgresql+driver:// schemes."""
+    from app.db.env import is_postgresql_url
+
+    assert is_postgresql_url("postgresql://user:pass@db:5432/iqoqo") is True
+    assert is_postgresql_url("postgresql+psycopg://user:pass@db:5432/iqoqo") is True
+    assert is_postgresql_url("postgres://user:pass@db:5432/iqoqo") is True
+    assert is_postgresql_url("POSTGRES+PSYCOPG2://user:pass@db:5432/iqoqo") is True
+    assert is_postgresql_url("sqlite:///:memory:") is False
+    assert is_postgresql_url("") is False
 
 
 def test_session_teardown_registered(app):

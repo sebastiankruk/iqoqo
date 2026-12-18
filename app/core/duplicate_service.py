@@ -701,22 +701,9 @@ def _blocking_keys(tier: str, entity: Any) -> list[tuple[str, str]]:
     return keys
 
 
-def _iter_entity_pages(model: type[Any], tier: str, start_id: int, page_size: int) -> list[Any]:
-    """Load one bounded keyset page of catalog entities.
-
-    Detection must never call ``.all()`` on an unbounded query, so entities are
-    read in stable primary-key order using keyset pagination.
-
-    Args:
-        model: Work or Manifestation model class.
-        tier: Entity tier, used to pick eager-loading options.
-        start_id: Exclusive lower bound on the primary key.
-        page_size: Maximum rows to return.
-
-    Returns:
-        List of at most ``page_size`` entities ordered by ascending id.
-    """
-    stmt: Select = select(model).where(model.id > start_id).order_by(model.id).limit(page_size)
+def _entity_select_with_eager_loads(model: type[Any], tier: str) -> Select:
+    """Build a base ``Select`` with tier-appropriate eager loading options."""
+    stmt: Select = select(model)
     # Loader keys are written as model attributes; the stub types for
     # ``selectinload`` reject the string form even though SQLAlchemy accepts it.
     if tier == TIER_WORK:
@@ -740,59 +727,46 @@ def _iter_entity_pages(model: type[Any], tier: str, start_id: int, page_size: in
             selectinload(Manifestation.expression).selectinload(Expression.work),
             selectinload(Manifestation.items),
         )
+    return stmt
 
+
+def _iter_entity_pages(model: type[Any], tier: str, start_id: int, page_size: int) -> list[Any]:
+    """Load one bounded keyset page of catalog entities.
+
+    Detection must never call ``.all()`` on an unbounded query, so entities are
+    read in stable primary-key order using keyset pagination.
+
+    Args:
+        model: Work or Manifestation model class.
+        tier: Entity tier, used to pick eager-loading options.
+        start_id: Exclusive lower bound on the primary key.
+        page_size: Maximum rows to return.
+
+    Returns:
+        List of at most ``page_size`` entities ordered by ascending id.
+    """
+    stmt = _entity_select_with_eager_loads(model, tier).where(model.id > start_id).order_by(model.id).limit(page_size)
     return list(db.session.execute(stmt).scalars().all())
+
+
+def _load_entities_by_id(model: type[Any], tier: str, entity_ids: set[int]) -> dict[int, Any]:
+    """Batch-load participating entities in bounded primary-key chunks."""
+    entities_by_id: dict[int, Any] = {}
+    if not entity_ids:
+        return entities_by_id
+    sorted_ids = sorted(entity_ids)
+    for idx in range(0, len(sorted_ids), SCAN_PAGE_SIZE):
+        chunk = sorted_ids[idx : idx + SCAN_PAGE_SIZE]
+        stmt = _entity_select_with_eager_loads(model, tier).where(model.id.in_(chunk))
+        for entity in db.session.execute(stmt).scalars().all():
+            entities_by_id[entity.id] = entity
+    return entities_by_id
 
 
 #: A blocking bucket larger than this is a degenerate value (a near-empty shared
 #: prefix, or a placeholder identifier reused across the catalog) and would cost
 #: quadratically to expand, so it is skipped rather than stalling the run.
 MAX_BLOCK_SIZE: int = 40
-
-
-def _screen_page(tier: str, entities: list[Any]) -> list[ScreenedPair]:
-    """Find heuristically similar pairs within one loaded page.
-
-    Args:
-        tier: One of ``"work"``, ``"expression"``, or ``"manifestation"``.
-        entities: Entities from a single keyset page.
-
-    Returns:
-        Screened candidate pairs, each with the signals that triggered it.
-    """
-    blocks: dict[tuple[str, str], list[Any]] = {}
-    for entity in entities:
-        for key in _blocking_keys(tier, entity):
-            blocks.setdefault(key, []).append(entity)
-
-    seen: set[tuple[int, int]] = set()
-    pairs: list[ScreenedPair] = []
-
-    for key, members in blocks.items():
-        if len(members) < 2 or len(members) > MAX_BLOCK_SIZE:
-            continue
-        for index, left in enumerate(members):
-            for right in members[index + 1 :]:
-                left_id, right_id = left.id, right.id
-                pair_key = (min(left_id, right_id), max(left_id, right_id))
-                if pair_key in seen:
-                    continue
-                score, reasons = _score_pair(tier, left, right, key)
-                if score <= 0.0:
-                    continue
-                seen.add(pair_key)
-                pairs.append(
-                    ScreenedPair(
-                        entity_tier=tier,
-                        left_id=left_id,
-                        right_id=right_id,
-                        heuristic_score=score,
-                        reasons=tuple(reasons),
-                    )
-                )
-
-    pairs.sort(key=lambda pair: pair.heuristic_score, reverse=True)
-    return pairs
 
 
 def _score_pair(tier: str, left: Any, right: Any, block_key: tuple[str, str]) -> tuple[float, list[str]]:
@@ -1300,7 +1274,13 @@ def _resolve_tiers(tier: str) -> tuple[str, ...]:
 
 
 def _iter_screened_pairs(tier: str, limit: int | None, progress: Callable[[str], None] | None) -> Iterator[ScreenedPair]:
-    """Yield heuristic candidate pairs for a tier, scanning in bounded pages.
+    """Yield heuristic candidate pairs for a tier using two-phase global blocking.
+
+    Phase 1 streams keyset pages via :func:`_iter_entity_pages` up to ``limit``
+    and indexes entity primary keys into global blocking buckets (collapsing any
+    bucket exceeding ``MAX_BLOCK_SIZE`` to a ``None`` sentinel). Phase 2
+    batch-loads participating entities and scores unique pairs across all
+    scanned pages.
 
     Args:
         tier: Entity tier to screen.
@@ -1316,20 +1296,76 @@ def _iter_screened_pairs(tier: str, limit: int | None, progress: Callable[[str],
         model = Expression
     else:
         model = Manifestation
+
+    blocks: dict[tuple[str, str], list[int] | None] = {}
     last_id = 0
     loaded = 0
     while limit is None or loaded < limit:
         page_size = SCAN_PAGE_SIZE if limit is None else min(SCAN_PAGE_SIZE, limit - loaded)
         page = _iter_entity_pages(model, tier, last_id, page_size)
         if not page:
-            return
+            break
         last_id = page[-1].id
         loaded += len(page)
         if progress is not None:
             progress(f"[{tier}] screened {loaded} entities (through id {last_id})")
-        yield from _screen_page(tier, page)
+        for entity in page:
+            for key in _blocking_keys(tier, entity):
+                if key not in blocks:
+                    blocks[key] = [entity.id]
+                    continue
+                bucket = blocks[key]
+                if bucket is not None:
+                    if len(bucket) >= MAX_BLOCK_SIZE:
+                        blocks[key] = None
+                    else:
+                        bucket.append(entity.id)
         if len(page) < page_size:
-            return
+            break
+
+    valid_blocks: list[tuple[tuple[str, str], list[int]]] = []
+    participating_ids: set[int] = set()
+    for key, members in blocks.items():
+        if members is None or len(members) < 2:
+            continue
+        valid_blocks.append((key, members))
+        participating_ids.update(members)
+
+    if not participating_ids:
+        return
+
+    entities_by_id = _load_entities_by_id(model, tier, participating_ids)
+    seen: set[tuple[int, int]] = set()
+    pairs: list[ScreenedPair] = []
+
+    for key, member_ids in valid_blocks:
+        for index, left_id in enumerate(member_ids):
+            left = entities_by_id.get(left_id)
+            if left is None:
+                continue
+            for right_id in member_ids[index + 1 :]:
+                right = entities_by_id.get(right_id)
+                if right is None:
+                    continue
+                pair_key = (min(left_id, right_id), max(left_id, right_id))
+                if pair_key in seen:
+                    continue
+                score, reasons = _score_pair(tier, left, right, key)
+                if score <= 0.0:
+                    continue
+                seen.add(pair_key)
+                pairs.append(
+                    ScreenedPair(
+                        entity_tier=tier,
+                        left_id=left_id,
+                        right_id=right_id,
+                        heuristic_score=score,
+                        reasons=tuple(reasons),
+                    )
+                )
+
+    pairs.sort(key=lambda pair: pair.heuristic_score, reverse=True)
+    yield from pairs
 
 
 def _describe_for_tier(tier: str, entity_id: int) -> dict[str, Any] | None:
@@ -1573,7 +1609,16 @@ def _consolidate_meta(target_meta: Any, source_meta: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def merge_work(source: Work, target: Work, user_id: UUID | None) -> Work:
+def _lock_and_resolve_pair(model: type[Any], source_id: int, target_id: int, label: str) -> tuple[Any, Any]:
+    """Lock both rows in ascending id order and return fresh instances."""
+    locked = frbr_merge.lock_pair(model, source_id, target_id)
+    by_id = {row.id: row for row in locked}
+    if source_id not in by_id or target_id not in by_id:
+        raise DuplicateServiceError(f"One of the {label}s no longer exists; the merge was aborted")
+    return by_id[source_id], by_id[target_id]
+
+
+def merge_work(source: Work, target: Work, user_id: UUID | None, *, commit: bool = True) -> Work:
     """Consolidate a duplicate Work into a surviving Work, atomically.
 
     Re-parents every child Expression, reconciles Work contributions, WorkPart
@@ -1586,6 +1631,8 @@ def merge_work(source: Work, target: Work, user_id: UUID | None) -> Work:
         source: Work to be removed.
         target: Work to survive.
         user_id: UUID of the acting administrator, recorded in the audit log.
+        commit: When ``True`` (default), commit or roll back inside this call;
+            when ``False``, flush changes and defer commit/rollback to the caller.
 
     Returns:
         The surviving :class:`Work`.
@@ -1596,12 +1643,10 @@ def merge_work(source: Work, target: Work, user_id: UUID | None) -> Work:
     if source.id == target.id:
         raise DuplicateServiceError("Cannot merge a Work with itself")
 
-    # Row locks hold until commit so a concurrent edit cannot interleave.
-    locked = frbr_merge.lock_pair(Work, source.id, target.id)
-    if len(locked) != 2:
-        raise DuplicateServiceError("One of the Works no longer exists; the merge was aborted")
-
     try:
+        # Row locks hold until commit so a concurrent edit cannot interleave.
+        source, target = _lock_and_resolve_pair(Work, source.id, target.id, "Work")
+
         repointed = frbr_merge.repoint_references(TIER_WORK, source.id, target.id)
         target.meta = _consolidate_meta(target.meta, source.meta)
 
@@ -1619,9 +1664,13 @@ def merge_work(source: Work, target: Work, user_id: UUID | None) -> Work:
         )
 
         frbr_merge.delete_source_row(source)
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         raise
 
     return target
@@ -1632,7 +1681,7 @@ def merge_work(source: Work, target: Work, user_id: UUID | None) -> Work:
 # ---------------------------------------------------------------------------
 
 
-def merge_expression(source: Expression, target: Expression, user_id: UUID | None) -> Expression:
+def merge_expression(source: Expression, target: Expression, user_id: UUID | None, *, commit: bool = True) -> Expression:
     """Consolidate a duplicate Expression into a surviving Expression, atomically.
 
     Re-parents every child Manifestation, reconciles Expression contributions,
@@ -1645,6 +1694,8 @@ def merge_expression(source: Expression, target: Expression, user_id: UUID | Non
         source: Expression to be removed.
         target: Expression to survive.
         user_id: UUID of the acting administrator, recorded in the audit log.
+        commit: When ``True`` (default), commit or roll back inside this call;
+            when ``False``, flush changes and defer commit/rollback to the caller.
 
     Returns:
         The surviving :class:`Expression`.
@@ -1656,18 +1707,16 @@ def merge_expression(source: Expression, target: Expression, user_id: UUID | Non
     if source.id == target.id:
         raise DuplicateServiceError("Cannot merge an Expression with itself")
 
-    if source.language != target.language:
-        raise DuplicateServiceError(f"Cannot merge Expressions with different languages: {source.language!r} vs {target.language!r}")
-    if source.content_type != target.content_type:
-        raise DuplicateServiceError(
-            f"Cannot merge Expressions with different content types: {source.content_type!r} vs {target.content_type!r}"
-        )
-
-    locked = frbr_merge.lock_pair(Expression, source.id, target.id)
-    if len(locked) != 2:
-        raise DuplicateServiceError("One of the Expressions no longer exists; the merge was aborted")
-
     try:
+        source, target = _lock_and_resolve_pair(Expression, source.id, target.id, "Expression")
+
+        if source.language != target.language:
+            raise DuplicateServiceError(f"Cannot merge Expressions with different languages: {source.language!r} vs {target.language!r}")
+        if source.content_type != target.content_type:
+            raise DuplicateServiceError(
+                f"Cannot merge Expressions with different content types: {source.content_type!r} vs {target.content_type!r}"
+            )
+
         repointed = frbr_merge.repoint_references(TIER_EXPRESSION, source.id, target.id)
         target.meta = _consolidate_meta(target.meta, source.meta)
 
@@ -1685,9 +1734,13 @@ def merge_expression(source: Expression, target: Expression, user_id: UUID | Non
         )
 
         frbr_merge.delete_source_row(source)
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         raise
 
     return target
@@ -1698,7 +1751,7 @@ def merge_expression(source: Expression, target: Expression, user_id: UUID | Non
 # ---------------------------------------------------------------------------
 
 
-def merge_manifestation(source: Manifestation, target: Manifestation, user_id: UUID | None) -> Manifestation:
+def merge_manifestation(source: Manifestation, target: Manifestation, user_id: UUID | None, *, commit: bool = True) -> Manifestation:
     """Consolidate a duplicate Manifestation into a surviving Manifestation, atomically.
 
     Re-parents every child Item, reconciles publication contributions, image
@@ -1710,6 +1763,8 @@ def merge_manifestation(source: Manifestation, target: Manifestation, user_id: U
         source: Manifestation to be removed.
         target: Manifestation to survive.
         user_id: UUID of the acting administrator, recorded in the audit log.
+        commit: When ``True`` (default), commit or roll back inside this call;
+            when ``False``, flush changes and defer commit/rollback to the caller.
 
     Returns:
         The surviving :class:`Manifestation`.
@@ -1720,11 +1775,9 @@ def merge_manifestation(source: Manifestation, target: Manifestation, user_id: U
     if source.id == target.id:
         raise DuplicateServiceError("Cannot merge a Manifestation with itself")
 
-    locked = frbr_merge.lock_pair(Manifestation, source.id, target.id)
-    if len(locked) != 2:
-        raise DuplicateServiceError("One of the Manifestations no longer exists; the merge was aborted")
-
     try:
+        source, target = _lock_and_resolve_pair(Manifestation, source.id, target.id, "Manifestation")
+
         repointed = frbr_merge.repoint_references(TIER_MANIFESTATION, source.id, target.id)
         target.meta = _consolidate_meta(target.meta, source.meta)
         source_isbn13 = source.isbn13
@@ -1746,9 +1799,13 @@ def merge_manifestation(source: Manifestation, target: Manifestation, user_id: U
         )
 
         frbr_merge.delete_source_row(source)
-        db.session.commit()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
         raise
 
     return target
@@ -1788,58 +1845,62 @@ def resolve_candidate_merge(
 
     secondary_id = candidate.target_id if primary_entity_id == candidate.source_id else candidate.source_id
 
-    if candidate.entity_tier == TIER_WORK:
-        primary = db.session.get(Work, primary_entity_id)
-        secondary = db.session.get(Work, secondary_id)
-        if primary is None or secondary is None:
-            raise DuplicateServiceError("One of the Works no longer exists; the merge was aborted")
-        surviving = merge_work(secondary, primary, user_id)
-    elif candidate.entity_tier == TIER_EXPRESSION:
-        primary = db.session.get(Expression, primary_entity_id)
-        secondary = db.session.get(Expression, secondary_id)
-        if primary is None or secondary is None:
-            raise DuplicateServiceError("One of the Expressions no longer exists; the merge was aborted")
-        surviving = merge_expression(secondary, primary, user_id)
-    elif candidate.entity_tier == TIER_MANIFESTATION:
-        primary = db.session.get(Manifestation, primary_entity_id)
-        secondary = db.session.get(Manifestation, secondary_id)
-        if primary is None or secondary is None:
-            raise DuplicateServiceError("One of the Manifestations no longer exists; the merge was aborted")
-        surviving = merge_manifestation(secondary, primary, user_id)
-    else:
-        raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
+    try:
+        if candidate.entity_tier == TIER_WORK:
+            primary = db.session.get(Work, primary_entity_id)
+            secondary = db.session.get(Work, secondary_id)
+            if primary is None or secondary is None:
+                raise DuplicateServiceError("One of the Works no longer exists; the merge was aborted")
+            surviving = merge_work(secondary, primary, user_id, commit=False)
+        elif candidate.entity_tier == TIER_EXPRESSION:
+            primary = db.session.get(Expression, primary_entity_id)
+            secondary = db.session.get(Expression, secondary_id)
+            if primary is None or secondary is None:
+                raise DuplicateServiceError("One of the Expressions no longer exists; the merge was aborted")
+            surviving = merge_expression(secondary, primary, user_id, commit=False)
+        elif candidate.entity_tier == TIER_MANIFESTATION:
+            primary = db.session.get(Manifestation, primary_entity_id)
+            secondary = db.session.get(Manifestation, secondary_id)
+            if primary is None or secondary is None:
+                raise DuplicateServiceError("One of the Manifestations no longer exists; the merge was aborted")
+            surviving = merge_manifestation(secondary, primary, user_id, commit=False)
+        else:
+            raise DuplicateServiceError(f"Unsupported entity tier: {candidate.entity_tier!r}")
 
-    now = datetime.now(UTC)
-    candidate.status = DUPLICATE_STATUS_MERGED
-    candidate.resolved_at = now
-    candidate.resolved_by_id = user_id
-    db.session.add(candidate)
-    _dismiss_orphaned_pending_candidates(
-        candidate.entity_tier,
-        secondary_id,
-        now,
-        user_id,
-        exclude_candidate_id=candidate.id,
-    )
-    if audit_change_type:
-        from app.db.core import EntityAuditLog
-
-        db.session.add(
-            EntityAuditLog(
-                entity_type=candidate.entity_tier,
-                entity_id=surviving.id,
-                actor_id=user_id,
-                change_type=audit_change_type,
-                diff=audit_diff
-                or {
-                    "candidate_id": candidate.id,
-                    "primary_id": surviving.id,
-                    "merged_id": secondary_id,
-                    "resolution_source": candidate.resolution_source,
-                },
-            )
+        now = datetime.now(UTC)
+        candidate.status = DUPLICATE_STATUS_MERGED
+        candidate.resolved_at = now
+        candidate.resolved_by_id = user_id
+        db.session.add(candidate)
+        _dismiss_orphaned_pending_candidates(
+            candidate.entity_tier,
+            secondary_id,
+            now,
+            user_id,
+            exclude_candidate_id=candidate.id,
         )
-    db.session.commit()
+        if audit_change_type:
+            from app.db.core import EntityAuditLog
+
+            db.session.add(
+                EntityAuditLog(
+                    entity_type=candidate.entity_tier,
+                    entity_id=surviving.id,
+                    actor_id=user_id,
+                    change_type=audit_change_type,
+                    diff=audit_diff
+                    or {
+                        "candidate_id": candidate.id,
+                        "primary_id": surviving.id,
+                        "merged_id": secondary_id,
+                        "resolution_source": candidate.resolution_source,
+                    },
+                )
+            )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
 
     return {
         "candidate_id": candidate.id,

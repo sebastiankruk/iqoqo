@@ -42,6 +42,8 @@ import { Footer } from "@/components/dashboard/footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkRollupBadge } from "@/components/work/work-rollup-badge";
+import { SeriesNavigationBar } from "@/components/work/series-navigation-bar";
+import { SeriesShelfSection } from "@/components/work/series-shelf-section";
 import { SemanticLinks } from "@/components/manifestation/semantic-links";
 import { PermissionName } from "@/lib/permissions";
 import { resolveSchemaType } from "@/lib/schema-org";
@@ -332,26 +334,13 @@ export function WorkDetailClient({ workId, initialWork }: WorkDetailClientProps)
                     ))}
                   </div>
                 )}
-                {/* Series Badges */}
-                {work.series_memberships && work.series_memberships.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      Series:
-                    </span>
-                    {work.series_memberships.map(sm => (
-                      <Link key={sm.series_work_id} href={`/work/${sm.series_work_id}`}>
-                        <Badge
-                          variant="outline"
-                          className="bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 transition-colors cursor-pointer gap-1.5 py-1 px-2.5 text-xs font-medium"
-                        >
-                          <Layers className="h-3 w-3" />
-                          <span>{sm.title || `Series #${sm.series_work_id}`}</span>
-                          <span className="text-muted-foreground font-normal">#{sm.sequence}</span>
-                        </Badge>
-                      </Link>
-                    ))}
-                  </div>
-                )}
+                {/* Multi-Series Per-Series Prev/Next Navigation & Curator Controls */}
+                <SeriesNavigationBar
+                  workId={work.id}
+                  initialMemberships={work.series_memberships}
+                  relatedLinks={work.related_sequence_links}
+                  canCurate={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+                />
 
                 {/* FRBR Hierarchy description */}
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
@@ -448,6 +437,17 @@ export function WorkDetailClient({ workId, initialWork }: WorkDetailClientProps)
               })()
             )}
           </section>
+        )}
+
+        {/* Ordered Series Shelf Section */}
+        {work.work_kind === "series" && (
+          <div className="pt-8">
+            <SeriesShelfSection
+              seriesWorkId={work.id}
+              workKind={work.work_kind}
+              canCurate={Boolean(profile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+            />
+          </div>
         )}
 
         {/* Expressions & Manifestations Section */}

@@ -18,8 +18,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { InstanceSettings } from "@/components/admin/instance-settings";
 import * as adminApi from "@/lib/api/admin";
+import { apiClient } from "@/lib/api/client";
 
 vi.mock("@/lib/api/admin");
+vi.mock("@/lib/api/client", () => ({
+  apiClient: {
+    post: vi.fn(),
+  },
+}));
 
 describe("InstanceSettings - Google OAuth Admin Settings UI", () => {
   beforeEach(() => {
@@ -138,5 +144,56 @@ describe("InstanceSettings - Google OAuth Admin Settings UI", () => {
         "external_apis"
       );
     });
+  });
+
+  it("displays Allegro re-authorization banner from unwrapped getSystemStatus and cleans up polling timer on unmount", async () => {
+    vi.mocked(adminApi.getInstanceSettings).mockResolvedValue({
+      ALLEGRO_CLIENT_ID: { value: "allegro-id", source: "db" },
+      ALLEGRO_CLIENT_SECRET: { value: "allegro-secret", source: "db" },
+    });
+    vi.mocked(adminApi.getSystemStatus).mockResolvedValue({
+      allegro: {
+        configured: true,
+        allegro_token_active: false,
+        reason: "reauth_required",
+        refresh_error: "invalid_grant",
+      },
+    });
+    vi.mocked(apiClient.post).mockResolvedValue({
+      status: 200,
+      data: {
+        verification_uri_complete: "https://allegro.pl/auth?code=ABCD",
+        user_code: "ABCD",
+        device_code: "dev-123",
+        interval: 5,
+        expires_in: 600,
+      },
+    } as never);
+    const windowOpenSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    const { unmount } = render(<InstanceSettings category="external_apis" showApiKeys={true} />);
+
+    expect(await screen.findByTestId("allegro-reauth-warning")).toBeInTheDocument();
+    expect(screen.getByText(/invalid_grant/i)).toBeInTheDocument();
+
+    vi.useFakeTimers();
+    try {
+      const authBtn = screen.getByRole("button", { name: /Authorize Allegro Account/i });
+      authBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(apiClient.post).toHaveBeenCalledWith("/auth/allegro/device-flow", {
+        client_id: "allegro-id",
+        client_secret: "allegro-secret",
+      });
+
+      unmount();
+      vi.advanceTimersByTime(10000);
+      expect(apiClient.post).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      windowOpenSpy.mockRestore();
+    }
   });
 });

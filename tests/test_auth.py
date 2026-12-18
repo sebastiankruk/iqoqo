@@ -17,6 +17,7 @@
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -167,7 +168,14 @@ def test_google_login_configured_in_db(client, app, monkeypatch):
         InstanceSettings.set_value("GOOGLE_CLIENT_ID", "test-google-client-id.apps.googleusercontent.com")
         InstanceSettings.set_value("GOOGLE_CLIENT_SECRET", "test-google-client-secret")
 
-    response = client.get("/api/auth/login/google")
+    with patch(
+        "authlib.integrations.flask_client.apps.FlaskOAuth2App.load_server_metadata",
+        return_value={
+            "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+            "token_endpoint": "https://oauth2.googleapis.com/token",
+        },
+    ):
+        response = client.get("/api/auth/login/google")
     assert response.status_code == 302
     assert "accounts.google.com" in response.headers["Location"]
     assert "client_id=test-google-client-id.apps.googleusercontent.com" in response.headers["Location"]

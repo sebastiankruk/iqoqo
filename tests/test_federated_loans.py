@@ -145,7 +145,11 @@ def test_outbound_follow_records_pending_follower(client, app, owner_data):
         db.session.add(inst)
         db.session.commit()
 
-    with patch.object(FederationClient, "fetch_actor") as mock_fetch, patch.object(FederationClient, "post_to_inbox") as mock_post:
+    with (
+        patch.object(FederationClient, "fetch_actor") as mock_fetch,
+        patch.object(FederationClient, "post_to_inbox") as mock_post,
+        patch("app.api.federation.is_safe_url", return_value=True),
+    ):
         mock_fetch.return_value = {
             "id": "https://fedsocial.org/actor/bob",
             "inbox": "https://fedsocial.org/actor/bob/inbox",
@@ -345,7 +349,11 @@ def test_return_loaned_item_records_custody_event(client, app, owner_data, borro
 def test_outbound_federated_loan_request(client, app, owner_data, remote_friend_actor):
     """POST /api/lending/federated-request dispatches an Offer activity to remote actor."""
     owner_id, headers = owner_data
-    with patch.object(FederationClient, "fetch_actor") as mock_fetch, patch.object(FederationClient, "post_to_inbox") as mock_post:
+    with (
+        patch.object(FederationClient, "fetch_actor") as mock_fetch,
+        patch.object(FederationClient, "post_to_inbox") as mock_post,
+        patch("app.api.federation.is_safe_url", return_value=True),
+    ):
         mock_fetch.return_value = {
             "id": "https://remote.library/actor/alice",
             "inbox": "https://remote.library/actor/alice/inbox",
@@ -408,3 +416,23 @@ def test_check_inventory_with_federated_friends(client, app, owner_data, remote_
         assert matches[0]["type"] == "friend_item"
         assert matches[0]["title"] == "Solaris (Stanislaw Lem)"
         assert matches[0]["owner_handle"] == "@alice@remote.library"
+
+
+def test_inbound_offer_rejects_shared_item_from_non_friend(app, owner_data, test_item, remote_friend_actor):
+    """Inbound Offer on a 'shared' visibility item MUST reject non-friend remote actors."""
+    with app.app_context():
+        it = db.session.get(Item, test_item)
+        assert it is not None
+        it.set_visibility("shared")
+        db.session.commit()
+
+        offer_activity = {
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "id": "https://remote.library/activities/offer-shared-denied",
+            "type": "Offer",
+            "actor": "https://remote.library/actor/alice",
+            "object": f"http://localhost:5000/items/{test_item}",
+            "notes": "Trying shared borrow without friendship",
+        }
+        handled = handle_activity(offer_activity)
+        assert handled is False

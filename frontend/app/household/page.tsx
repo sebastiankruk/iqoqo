@@ -12,32 +12,19 @@
 //
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
-//
-import { cookies } from "next/headers";
-import { resolveApiUrl } from "@/lib/utils";
+
+import { Suspense } from "react";
+import { HouseholdHubClient } from "@/components/household/household-hub-client";
 
 /**
- * Fetch data with authentication.
+ * Top-level `/household` Family & Shared Home Library Hub route (C190).
  *
- * @param endpoint - API endpoint
- * @param options - Fetch options
- * @returns {Promise<Response>} Fetch response
+ * @returns {JSX.Element} Household hub page
  */
-export async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("iqoqo_session")?.value;
-
-  const headers = new Headers(options.headers);
-  headers.set("Content-Type", "application/json");
-
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  const res = await fetch(resolveApiUrl(endpoint, true), {
-    ...options,
-    headers,
-  });
-
-  return res;
+export default function HouseholdPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <HouseholdHubClient />
+    </Suspense>
+  );
 }

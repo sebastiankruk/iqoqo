@@ -56,6 +56,7 @@ import { ManifestationStatsCard } from "@/components/manifestation/manifestation
 import { SemanticLinks } from "@/components/manifestation/semantic-links";
 import { TagCloud } from "@/components/ui/tag-cloud";
 import { WorkRollupBadge } from "@/components/work/work-rollup-badge";
+import { SeriesNavigationBar } from "@/components/work/series-navigation-bar";
 import { useTranslations } from "next-intl";
 import { PermissionName } from "@/lib/permissions";
 
@@ -451,6 +452,14 @@ export function ManifestationDetailClient({ manifestationId, initialManifestatio
                   {resolvedCoverHeadline && (
                     <p className="text-sm text-muted-foreground italic">&ldquo;{resolvedCoverHeadline}&rdquo;</p>
                   )}
+                </div>
+              )}
+              {(manifestation.work_id ?? 0) > 0 && (
+                <div className="mt-4">
+                  <SeriesNavigationBar
+                    workId={manifestation.work_id ?? 0}
+                    canCurate={Boolean(userProfile?.permissions?.includes(PermissionName.WRITE_METADATA))}
+                  />
                 </div>
               )}
             </div>

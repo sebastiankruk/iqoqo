@@ -200,11 +200,14 @@ RCLONE_CONF="${RCLONE_CONFIG:-${HOME}/.config/rclone/rclone.conf}"
 # check if the owner of the project directory has an rclone configuration.
 if [ ! -f "${RCLONE_CONF}" ] && [ "$(id -u)" -eq 0 ]; then
     proj_owner=$(stat -c '%U' "$(dirname "$0")/.." 2>/dev/null || true)
-    if [ -n "${proj_owner}" ] && [ "${proj_owner}" != "root" ]; then
-        owner_conf=$(eval echo "~${proj_owner}/.config/rclone/rclone.conf")
-        if [ -f "${owner_conf}" ]; then
-            RCLONE_CONF="${owner_conf}"
-            export RCLONE_CONFIG="${owner_conf}"
+    if [[ "${proj_owner}" =~ ^[A-Za-z0-9._-]+$ ]] && [ "${proj_owner}" != "root" ]; then
+        owner_home=$(getent passwd "${proj_owner}" 2>/dev/null | cut -d: -f6 || true)
+        if [ -n "${owner_home}" ]; then
+            owner_conf="${owner_home}/.config/rclone/rclone.conf"
+            if [ -f "${owner_conf}" ]; then
+                RCLONE_CONF="${owner_conf}"
+                export RCLONE_CONFIG="${owner_conf}"
+            fi
         fi
     fi
 fi

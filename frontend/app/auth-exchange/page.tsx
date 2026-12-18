@@ -77,10 +77,23 @@ function AuthExchangeContent() {
           return;
         }
 
-        // Standard web browser fallback
-        await setAuthToken(initialToken);
-        queryClient.clear();
-        router.replace("/");
+        // Web flow: establish httpOnly session cookie via Next.js BFF without localStorage fallback
+        try {
+          const res = await fetch("/api/auth-exchange", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: initialToken }),
+          });
+          if (res.ok) {
+            queryClient.clear();
+            const data = await res.json().catch(() => ({}));
+            router.replace(data.redirectUrl || "/");
+            return;
+          }
+        } catch {
+          // Handled below
+        }
+        setIsProcessing(false);
         return;
       }
 
@@ -160,27 +173,23 @@ function AuthExchangeContent() {
     };
 
     const handleContinueWeb = async () => {
-      if (token) {
-        await setAuthToken(token);
-        queryClient.clear();
-        router.replace("/");
-      } else if (code) {
-        try {
-          const res = await fetch("/api/auth-exchange", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code }),
-          });
-          if (res.ok) {
-            queryClient.clear();
-            const data = await res.json().catch(() => ({}));
-            router.replace(data.redirectUrl || "/");
-          } else {
-            router.replace("/login?error=oauth_exchange_failed");
-          }
-        } catch {
+      const body = token ? { token } : code ? { code } : null;
+      if (!body) return;
+      try {
+        const res = await fetch("/api/auth-exchange", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          queryClient.clear();
+          const data = await res.json().catch(() => ({}));
+          router.replace(data.redirectUrl || "/");
+        } else {
           router.replace("/login?error=oauth_exchange_failed");
         }
+      } catch {
+        router.replace("/login?error=oauth_exchange_failed");
       }
     };
 

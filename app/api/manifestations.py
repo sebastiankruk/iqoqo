@@ -23,6 +23,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 from flask import Response, current_app, g, jsonify, request
+from kombu.exceptions import KombuError
+from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -459,7 +461,9 @@ def get_manifestation_detail(manifestation_id: int) -> tuple[Response, int]:
 
     owner_count = (
         db.session.execute(
-            select(func.count(Item.id)).filter(Item.manifestation_id == m.id, Item.is_hidden.is_(False))  # pylint: disable=not-callable
+            select(func.count(Item.id)).filter(  # pylint: disable=not-callable
+                Item.manifestation_id == m.id, Item.is_hidden.is_(False), Item.visibility == "public"
+            )
         ).scalar()
         or 0
     )
@@ -798,6 +802,10 @@ def update_manifestation(isbn: str) -> tuple[Response, int]:
     because those fields are shared across the FRBR hierarchy. The propagation is
     delegated to :mod:`app.core.frbr_service` so the API and the admin editor apply
     identical rules."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manifestation = db.session.execute(select(Manifestation).filter_by(isbn13=isbn)).scalars().first()
     if not manifestation:
         return jsonify({"error": "Manifestation not found"}), 404
@@ -896,6 +904,10 @@ def refetch_metadata(manifestation_id: int) -> tuple[Response, int]:
 
     Overwrites the cached provider values. Rate-limited per user, because this is
     the one endpoint that fans out to third-party APIs on demand."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manif = db.get_or_404(Manifestation, manifestation_id)
     isbn_val = manif.isbn13
     if not isbn_val and manif.meta:
@@ -944,6 +956,10 @@ def upload_cover(manifestation_id: int) -> tuple[Response, int]:
 
     Validates and re-encodes the upload before storing it, and rebinds any existing
     cover file so the old one does not linger."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     if "cover" not in request.files:
         return jsonify({"error": "No file provided"}), 400
 
@@ -1232,6 +1248,10 @@ def get_manifestation_stats(manifestation_id: int) -> tuple[Response, int]:
 @require_permission(PermissionName.WRITE_METADATA)
 def upload_manifestation_image(manifestation_id: int) -> tuple[Response, int]:
     """Upload an additional image (inlay, disc, back) for a manifestation."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manifestation = db.session.get(Manifestation, manifestation_id)
     if not manifestation:
         return jsonify({"success": False, "error": "Manifestation not found"}), 404
@@ -1356,6 +1376,10 @@ def _validate_map_attachment_url(raw_url: str | None) -> tuple[str | None, str |
 @require_auth
 def add_map_attachment(manifestation_id: int) -> tuple[Response, int]:
     """Attach a map supplement (file upload or structured JSON metadata) to a manifestation."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manifestation = db.session.get(Manifestation, manifestation_id)
     if not manifestation:
         return jsonify({"success": False, "error": "Manifestation not found"}), 404
@@ -1502,6 +1526,10 @@ def add_map_attachment(manifestation_id: int) -> tuple[Response, int]:
 @require_auth
 def delete_map_attachment(manifestation_id: int, attachment_id: str) -> tuple[Response, int]:
     """Remove a map supplement from a manifestation."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manifestation = db.session.get(Manifestation, manifestation_id)
     if not manifestation:
         return jsonify({"success": False, "error": "Manifestation not found"}), 404
@@ -1558,6 +1586,10 @@ def regenerate_cover(manifestation_id: int) -> tuple[Response, int]:
 
     Ignores the current cover entirely, unlike refetch which only refreshes
     metadata. Expensive, so it is permission-gated separately."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manif = db.get_or_404(Manifestation, manifestation_id)
     manif.update_meta(cover_status="pending")
     db.session.commit()
@@ -1618,6 +1650,10 @@ def refetch_cover(manifestation_id: int) -> tuple[Response, int]:
 
     Cheaper than :func:`regenerate_cover`: it retries only the provider lookups, so
     it does not spend money when a provider image was merely missing."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manif = db.get_or_404(Manifestation, manifestation_id)
     manif.update_meta(cover_status="pending")
     db.session.commit()
@@ -1745,6 +1781,10 @@ def delete_manifestation(manifestation_id: int) -> tuple[Response, int]:
     Destructive and cascade-heavy, so it is admin-only and the response reports what
     was removed. Items are deleted with the manifestation because an item cannot
     exist without one."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     manif = db.session.get(Manifestation, manifestation_id)
     if not manif:
         return jsonify({"success": False, "data": None, "error": "Manifestation not found"}), 404
@@ -1826,9 +1866,18 @@ def trigger_manifestation_semantic_relink(manifestation_id: int) -> tuple[Respon
     try:
         task = link_manifestation_lod_task.delay(manifestation_id)
         task_id = str(task.id)
-    except Exception as exc:  # pylint: disable=broad-except
+    except (KombuError, RedisError, OSError, RuntimeError, ConnectionError) as exc:
         logger.warning("Failed to enqueue LOD relink task for manifestation %d: %s", manifestation_id, exc)
-        task_id = "mock-task-id"
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "Task queue unavailable; LOD linking could not be scheduled",
+                }
+            ),
+            503,
+        )
 
     return (
         jsonify(
@@ -1900,7 +1949,7 @@ def update_manifestation_semantic_link(manifestation_id: int, link_id: int) -> t
     if new_status == "accepted":
         link.verified = True
 
-    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    actor_id = getattr(g, "user_id", None)
     audit_entry = EntityAuditLog(
         entity_type=link.entity_type,
         entity_id=link.entity_id,
@@ -1947,7 +1996,7 @@ def delete_manifestation_semantic_link(manifestation_id: int, link_id: int) -> t
     if not _is_valid_manifestation_semantic_link(manif, link):
         return jsonify({"success": False, "data": None, "error": "Link does not belong to this entity"}), 400
 
-    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    actor_id = getattr(g, "user_id", None)
     audit_entry = EntityAuditLog(
         entity_type=link.entity_type,
         entity_id=link.entity_id,
@@ -2015,7 +2064,7 @@ def create_manual_semantic_link_route() -> tuple[Response, int]:
     if not isinstance(payload, dict):
         return invalid_json_payload_response()
 
-    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    actor_id = getattr(g, "user_id", None)
     try:
         link = create_manual_semantic_link(
             entity_type=payload.get("entity_type"),
@@ -2042,7 +2091,7 @@ def delete_semantic_link_route(link_id: int) -> tuple[Response | str, int]:
     if head_guard is not None:
         return head_guard
 
-    actor_id = getattr(g, "current_user", None).id if hasattr(g, "current_user") and g.current_user else None
+    actor_id = getattr(g, "user_id", None)
     try:
         delete_semantic_link_by_id(link_id, actor_id=actor_id)
     except SemanticLinkError as exc:

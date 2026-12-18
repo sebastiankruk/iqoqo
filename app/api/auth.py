@@ -20,9 +20,11 @@ admin bootstrap token. Token verification is delegated to the auth models, not
 reimplemented here."""
 
 import hashlib
+import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -32,7 +34,7 @@ import jwt as pyjwt
 import requests
 from authlib.integrations.base_client.errors import OAuthError
 from authlib.integrations.flask_client import OAuth
-from flask import Blueprint, current_app, g, jsonify, redirect, request, session
+from flask import Blueprint, current_app, g, jsonify, make_response, redirect, request, session
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from joserfc.errors import JoseError
 from jwt import PyJWKClient
@@ -42,13 +44,19 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.api.decorators import admin_required, cache_token_revoked, require_auth
 from app.config import Config
+from app.core.cache import cache
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
 from app.db.auth import PersonalAccessToken, generate_pat_token
 from app.db.core import EntityAuditLog
+from app.db.env import resolve_frontend_url, resolve_public_app_url
 from app.db.models import InstanceSettings, OAuthExchangeCode, Role, TokenBlocklist, User, db
 from app.utils.allegro import exchange_device_token, initiate_device_flow
 from app.utils.http_client import is_safe_url
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_MAX_PASSWORD_LENGTH = 128
+_OAUTH_STATE_TTL_SECONDS = 600
 
 # Werkzeug's default KDF, and the reason login timing needs care. `scrypt` with
 # these parameters costs roughly 90 ms, which is far longer than any network or
@@ -198,22 +206,68 @@ def _safe_oauth_callback_path(candidate: object) -> str | None:
 
 def _get_oauth_serializer() -> URLSafeTimedSerializer:
     """Return a URLSafeTimedSerializer keyed with SECRET_KEY for OAuth CSRF state."""
-    secret_key = current_app.config.get("SECRET_KEY") or "iqoqo-default-oauth-state-secret-key"
+    secret_key = current_app.config.get("SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("SECRET_KEY must be configured for OAuth state serialization")
     return URLSafeTimedSerializer(secret_key, salt="oauth-state-nonce")
 
 
 def _generate_oauth_state(mobile_origin: str | None = None, callback_url: str | None = None) -> str:
     """Generate a signed, tamper-proof state token carrying client context."""
     serializer = _get_oauth_serializer()
+    nonce = secrets.token_urlsafe(16)
+    cache.set(f"oauth:state:{nonce}", "pending", timeout=_OAUTH_STATE_TTL_SECONDS)
     payload = {
-        "nonce": secrets.token_urlsafe(16),
+        "nonce": nonce,
         "mobile_origin": mobile_origin,
         "callback_url": callback_url,
     }
     return serializer.dumps(payload)
 
 
-def _verify_oauth_state(state_token: str | None, max_age: int = 600) -> dict | None:
+def _consume_oauth_state_nonce(nonce: object) -> bool:
+    """Verify and consume a single-use server-issued OAuth state nonce."""
+    if not isinstance(nonce, str) or not nonce:
+        return False
+    cache_key = f"oauth:state:{nonce}"
+    if cache.get(cache_key) != "pending":
+        return False
+    cache.delete(cache_key)
+    return True
+
+
+def _resolve_oauth_callback_uri(provider: str) -> str:
+    """Construct the OAuth callback URL from configured public origins rather than request Host headers."""
+    base = resolve_public_app_url()
+    if not base:
+        server_name = current_app.config.get("SERVER_NAME")
+        scheme = current_app.config.get("PREFERRED_URL_SCHEME") or "http"
+        base = f"{scheme}://{server_name}" if server_name else "http://localhost:5000"
+    redirect_uri = f"{base.rstrip('/')}/api/auth/callback/{provider}"
+    if redirect_uri.startswith("http://") and os.getenv("FLASK_ENV") == "production":
+        redirect_uri = redirect_uri.replace("http://", "https://", 1)
+    return redirect_uri
+
+
+def _is_registration_allowed() -> bool:
+    """Determine whether self-service local registration is permitted."""
+    explicit = current_app.config.get("ALLOW_REGISTRATION")
+    if explicit is None:
+        env_val = os.getenv("ALLOW_REGISTRATION")
+        if env_val is not None and env_val.strip() != "":
+            explicit = env_val.strip().lower() in ("1", "true", "yes", "on")
+    if explicit is True:
+        return True
+    if explicit is False:
+        user_count = db.session.execute(db.select(func.count(User.id))).scalar_one()  # pylint: disable=not-callable
+        return user_count == 0
+    if current_app.config.get("TESTING"):
+        return True
+    user_count = db.session.execute(db.select(func.count(User.id))).scalar_one()  # pylint: disable=not-callable
+    return user_count == 0
+
+
+def _verify_oauth_state(state_token: str | None, max_age: int = _OAUTH_STATE_TTL_SECONDS) -> dict | None:
     """Verify and decode a signed state token. Returns None on missing, expired or invalid state."""
     if not state_token or not isinstance(state_token, str):
         return None
@@ -321,26 +375,17 @@ def google_login():
     verifies before issuing a session."""
     if not _ensure_google_oauth():
         logger.warning("Google OAuth login attempted but Google client is not configured")
-        from app.db.env import resolve_frontend_url
-
         frontend_url = resolve_frontend_url()
         return redirect(f"{frontend_url}/login?error=oauth_not_configured")
 
     callback_url = _safe_oauth_callback_path(request.args.get("callbackUrl") or request.args.get("redirect"))
-    mobile_origin = request.args.get("mobile_origin") or ("capacitor" if request.args.get("mobile") == "1" else None)
+    mobile_origin = "capacitor" if (request.args.get("mobile_origin") == "capacitor" or request.args.get("mobile") == "1") else None
 
     state = _generate_oauth_state(mobile_origin=mobile_origin, callback_url=callback_url)
     session["oauth_google_state"] = state
 
-    redirect_uri = request.url_root + "api/auth/callback/google"
-    original_uri = redirect_uri
-
-    # Bulletproof Fail-safe: Force HTTPS in production/preview environments
-    # just in case Nginx proxy headers strip the secure scheme.
-    if redirect_uri.startswith("http://") and os.getenv("FLASK_ENV") == "production":
-        redirect_uri = redirect_uri.replace("http://", "https://", 1)
-
-    logger.info("Google OAuth redirect_uri: %s (original: %s)", redirect_uri, original_uri)
+    redirect_uri = _resolve_oauth_callback_uri("google")
+    logger.info("Google OAuth redirect_uri: %s", redirect_uri)
 
     try:
         return oauth.google.authorize_redirect(redirect_uri, state=state)
@@ -356,8 +401,6 @@ def google_callback():
     Verifies the signed state value first. An unverified callback would let an attacker
     attach their own Google identity to a victim's session, so this is the security
     boundary of the whole flow."""
-    from app.db.env import resolve_frontend_url
-
     frontend_url = resolve_frontend_url()
     error_code = None
 
@@ -369,8 +412,14 @@ def google_callback():
     verified_state = _verify_oauth_state(state_arg)
     saved_state = session.pop("oauth_google_state", None)
 
-    # State must be cryptographically valid
-    if not verified_state or (saved_state and saved_state != state_arg):
+    # State must be cryptographically valid, bound to the browser session, and single-use
+    if (
+        not verified_state
+        or not saved_state
+        or not state_arg
+        or not hmac.compare_digest(saved_state, state_arg)
+        or not _consume_oauth_state_nonce(verified_state.get("nonce"))
+    ):
         logger.warning("Google OAuth state verification failed or mismatch")
         return redirect(f"{frontend_url}/login?error=csrf_state_mismatch")
 
@@ -422,9 +471,16 @@ def google_callback():
         if google_id:
             user = db.session.execute(db.select(User).filter_by(google_id=google_id)).scalar_one_or_none()
         if not user and email:
-            user = db.session.execute(db.select(User).filter(func.lower(User.email) == email)).scalar_one_or_none()
-            if user and google_id:
-                user.google_id = google_id
+            existing_user = db.session.execute(db.select(User).filter(func.lower(User.email) == email)).scalar_one_or_none()
+            if existing_user:
+                raw_verified = user_info.get("email_verified") if user_info else None
+                email_is_verified = raw_verified is True or raw_verified == "true"
+                if not email_is_verified:
+                    logger.warning("Google OAuth rejected linking existing account with unverified email")
+                    return redirect(f"{frontend_url}/login?error=email_not_verified")
+                user = existing_user
+                if google_id:
+                    user.google_id = google_id
 
         if not user:
             user = User(
@@ -484,8 +540,6 @@ def apple_login():
     """Start the Apple OAuth flow."""
     if not _ensure_apple_oauth():
         logger.warning("Apple OAuth login attempted but Apple client is not configured")
-        from app.db.env import resolve_frontend_url
-
         frontend_url = resolve_frontend_url()
         return redirect(f"{frontend_url}/login?error=apple_oauth_not_configured")
 
@@ -493,14 +547,12 @@ def apple_login():
 
     client_id = ConfigService.get("APPLE_CLIENT_ID")
     callback_url = _safe_oauth_callback_path(request.args.get("callbackUrl") or request.args.get("redirect"))
-    mobile_origin = request.args.get("mobile_origin") or ("capacitor" if request.args.get("mobile") == "1" else None)
+    mobile_origin = "capacitor" if (request.args.get("mobile_origin") == "capacitor" or request.args.get("mobile") == "1") else None
 
     state = _generate_oauth_state(mobile_origin=mobile_origin, callback_url=callback_url)
     session["oauth_apple_state"] = state
 
-    redirect_uri = request.url_root + "api/auth/callback/apple"
-    if redirect_uri.startswith("http://") and os.getenv("FLASK_ENV") == "production":
-        redirect_uri = redirect_uri.replace("http://", "https://", 1)
+    redirect_uri = _resolve_oauth_callback_uri("apple")
 
     params = {
         "client_id": client_id,
@@ -518,8 +570,6 @@ def apple_login():
 @limiter.limit("20 per minute")
 def apple_callback():
     """Complete Apple Sign In flow."""
-    from app.db.env import resolve_frontend_url
-
     frontend_url = resolve_frontend_url()
 
     if not _ensure_apple_oauth():
@@ -545,8 +595,12 @@ def apple_callback():
     saved_state = session.pop("oauth_apple_state", None)
 
     # Note: On cross-site form_post, browsers may drop SameSite=Lax session cookies,
-    # so saved_state might be None. verified_state must be valid regardless!
-    if not verified_state or (saved_state and saved_state != state_arg):
+    # so saved_state might be None. Single-use server nonce enforcement prevents replay.
+    if (
+        not verified_state
+        or (saved_state and (not state_arg or not hmac.compare_digest(saved_state, state_arg)))
+        or not _consume_oauth_state_nonce(verified_state.get("nonce"))
+    ):
         logger.warning("Apple OAuth state verification failed or mismatch")
         return redirect(f"{frontend_url}/login?error=csrf_state_mismatch")
 
@@ -697,10 +751,12 @@ def local_login():
     so it does not reveal whether an account exists. The HTTP status code carries
     no account state (both invalid credentials and suspended accounts return 401
     only after full password verification)."""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Required"}), 400
     email = data.get("email")
     password = data.get("password")
-    if not email or not password:
+    if not email or not password or not isinstance(email, str) or not isinstance(password, str):
         return jsonify({"error": "Required"}), 400
 
     email = str(email).strip().lower()
@@ -736,27 +792,40 @@ def local_register():
     Permitted only on an instance with no accounts yet, or when registration is
     explicitly enabled; otherwise the endpoint refuses rather than creating an
     uninvited user."""
-    data = request.get_json()
+    if not _is_registration_allowed():
+        return jsonify({"error": "Registration is disabled on this instance"}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Email and password are required"}), 400
     email = data.get("email")
     password = data.get("password")
     display_name = data.get("display_name")
 
-    if not email or password is None:
+    if not isinstance(email, str) or not email.strip() or password is None:
         return jsonify({"error": "Email and password are required"}), 400
+
+    normalized_email = email.strip().lower()
+    if len(normalized_email) > 254 or not _EMAIL_RE.match(normalized_email):
+        return jsonify({"error": "Invalid email address"}), 400
 
     if not isinstance(password, str) or len(password) < 8:
         return jsonify({"error": "Password must be at least 8 characters long"}), 400
+    if len(password) > _MAX_PASSWORD_LENGTH:
+        return jsonify({"error": f"Password must not exceed {_MAX_PASSWORD_LENGTH} characters"}), 400
+
+    clean_display_name = str(display_name).strip()[:120] if isinstance(display_name, str) and display_name.strip() else None
 
     # Check if user already exists. The comparison is case-insensitive because
     # the account-lifecycle endpoints normalise addresses to lower case, so a
     # mixed-case registration here would otherwise create a second account for
     # the same mailbox -- and then block the owner from ever re-verifying the
     # address their profile reports.
-    if db.session.execute(db.select(User).filter(func.lower(User.email) == email.strip().lower())).scalar_one_or_none():
+    if db.session.execute(db.select(User).filter(func.lower(User.email) == normalized_email)).scalar_one_or_none():
         return jsonify({"error": "Email already registered"}), 409
 
     # Create new user
-    new_user = User(email=email, display_name=display_name, is_active=True)
+    new_user = User(email=normalized_email, display_name=clean_display_name, is_active=True)
     new_user.set_password(password)
 
     # Assign default 'user' role
@@ -789,8 +858,11 @@ def local_register():
 def logout():
     """Log out the current user by revoking their token."""
     token = None
-    if "Authorization" in request.headers:
-        token = request.headers["Authorization"].split(" ")[1]
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header:
+        parts = auth_header.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1].strip()
     elif "iqoqo_session" in request.cookies:
         token = request.cookies.get("iqoqo_session")
 
@@ -813,7 +885,9 @@ def logout():
         except pyjwt.PyJWTError:
             pass  # Token is invalid or expired anyway
 
-    return jsonify({"message": "Logged out successfully"}), 200
+    response = make_response(jsonify({"message": "Logged out successfully"}), 200)
+    response.delete_cookie("iqoqo_session", path="/")
+    return response
 
 
 @auth_bp.route("/allegro/device-flow", methods=["POST"])

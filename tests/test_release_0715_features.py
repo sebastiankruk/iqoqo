@@ -388,3 +388,25 @@ def test_manifestations_ownership_filtering_user_a(client, multi_user_setup):
     ids_not_owned = [item["id"] for item in resp_not_owned.json["data"]]
     assert multi_user_setup["m1_id"] not in ids_not_owned
     assert multi_user_setup["m2_id"] in ids_not_owned
+
+
+def test_stats_global_scope_excludes_other_users_private_items(app, client, multi_user_setup):
+    """Non-admin /api/stats?scope=global excludes another user's private items while admins see all."""
+    before_user = client.get("/api/stats?scope=global", headers=multi_user_setup["headers_a"]).json["data"]["total_items"]
+    before_admin = client.get("/api/stats?scope=global", headers=multi_user_setup["headers_admin"]).json["data"]["total_items"]
+
+    with app.app_context():
+        private_item = Item(
+            manifestation_id=multi_user_setup["m2_id"],
+            owner_id=multi_user_setup["user_b_id"],
+            status="available",
+            visibility="private",
+            is_hidden=True,
+        )
+        db.session.add(private_item)
+        db.session.commit()
+
+    after_user = client.get("/api/stats?scope=global", headers=multi_user_setup["headers_a"]).json["data"]["total_items"]
+    after_admin = client.get("/api/stats?scope=global", headers=multi_user_setup["headers_admin"]).json["data"]["total_items"]
+    assert after_user == before_user
+    assert after_admin == before_admin + 1

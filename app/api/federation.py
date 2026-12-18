@@ -17,21 +17,24 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 from typing import Any
 from urllib.parse import urlparse
 
 from flask import Blueprint, Response, current_app, g, jsonify, redirect, request
+from redis.exceptions import RedisError
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.decorators import require_auth
 from app.api.federation_guard import federation_required, is_federation_enabled
 from app.core import federation_keys
+from app.core.cache import cache
 from app.core.config_service import is_federation_head_mode
 from app.core.federation_client import FederationClient
-from app.core.federation_discovery import clean_instance_domain
+from app.core.federation_discovery import clean_instance_domain, resolve_federation_scheme
 from app.core.http_signatures import SignatureVerificationError, verify_request
 from app.core.iri import canonical_actor_iri, get_federation_base_url, legacy_actor_iri
 from app.core.limiter import (
@@ -54,6 +57,19 @@ from app.db.federation import (
     FollowStatus,
     TrustLevel,
 )
+from app.utils.http_client import is_safe_url
+
+_resolve_federation_scheme = resolve_federation_scheme
+
+
+def _url_origin(raw_url: str) -> tuple[str, str, int]:
+    """Return normalized ``(scheme, hostname, port)`` tuple for origin comparisons."""
+    parsed = urlparse(raw_url)
+    scheme = str(parsed.scheme or "").lower()
+    host = str(parsed.hostname or "").lower()
+    port = parsed.port or (443 if scheme == "https" else (80 if scheme == "http" else 0))
+    return scheme, host, port
+
 
 federation_bp = Blueprint("federation", __name__, url_prefix="/federation")
 wellknown_bp = Blueprint("wellknown", __name__, url_prefix="/.well-known")
@@ -487,7 +503,8 @@ def receive_inbox(user_uuid: str | None = None, username: str | None = None) -> 
         return jsonify({"error": "Invalid or missing JSON payload", "code": 400}), 400
 
     activity_type = str(payload.get("type", "Create"))
-    activity_id = str(payload.get("id") or uuid.uuid4())
+    raw_activity_id = payload.get("id")
+    activity_id = str(raw_activity_id or uuid.uuid4())
 
     # Check if sending instance is blocked
     sender_domain = clean_instance_domain(verified_actor)
@@ -498,14 +515,25 @@ def receive_inbox(user_uuid: str | None = None, username: str | None = None) -> 
             current_app.logger.warning("Rejected activity from blocked instance %s", sender_domain)
             return jsonify({"error": f"Instance {sender_domain} is blocked", "code": 403}), 403
 
-    # Actor identity verification: payload actor MUST match verified signature actor
+    # Actor identity verification: payload actor MUST be present and match verified signature actor
     payload_actor_raw = payload.get("actor")
     payload_actor = payload_actor_raw.get("id") if isinstance(payload_actor_raw, dict) else payload_actor_raw
-    if payload_actor and str(payload_actor) != verified_actor:
-        current_app.logger.warning("Actor mismatch in inbox: payload=%s, verified=%s", payload_actor, verified_actor)
+    if not payload_actor or str(payload_actor) != verified_actor:
+        current_app.logger.warning("Actor mismatch or missing actor in inbox: payload=%s, verified=%s", payload_actor, verified_actor)
         return jsonify({"error": "Payload actor does not match verified signature actor", "code": 403}), 403
 
     actor_uri = verified_actor
+
+    # Replay deduplication for activities carrying an explicit id
+    dedup_cache_key: str | None = None
+    if raw_activity_id:
+        dedup_digest = hashlib.sha256(f"{actor_uri}:{raw_activity_id}".encode()).hexdigest()
+        dedup_cache_key = f"fed:inbox:dedup:{dedup_digest}"
+        try:
+            if cache.get(dedup_cache_key):
+                return jsonify({"status": "duplicate", "id": activity_id}), 202
+        except (RedisError, OSError, RuntimeError, ValueError, TypeError):
+            pass
 
     # Record inbound activity log
     activity_rec: FederationActivity | None = None
@@ -525,14 +553,25 @@ def receive_inbox(user_uuid: str | None = None, username: str | None = None) -> 
         db.session.rollback()
         activity_rec = None
 
-    # Dispatch via Celery or inline fallback
+    # Dispatch via Celery (fail closed with 503 if background broker is unavailable)
     if activity_rec and activity_rec.id:
         from app.core.federation_tasks import process_inbound_activity
         from app.core.tasks import submit_task
 
         task_id = submit_task(process_inbound_activity, str(activity_rec.id), payload, queue="federation")
         if not task_id:
-            process_inbound_activity(str(activity_rec.id), payload)
+            try:
+                activity_rec.status = ActivityStatus.FAILED
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+            return jsonify({"error": "Federation queue unavailable; retry later", "code": 503}), 503
+
+    if dedup_cache_key:
+        try:
+            cache.set(dedup_cache_key, "1", timeout=3600)
+        except (RedisError, OSError, RuntimeError, ValueError, TypeError):
+            pass
 
     resp = jsonify({"status": "accepted", "id": activity_id})
     resp.status_code = 202
@@ -721,7 +760,7 @@ def federation_lookup() -> Response | tuple[Response, int]:
         return jsonify({"error": "Invalid handle format. Expected username@domain", "code": 400}), 400
 
     username, domain = clean_handle.split("@", 1)
-    scheme = "http" if ("localhost" in domain or "127.0.0.1" in domain or domain.startswith("peer-web")) else "https"
+    scheme = _resolve_federation_scheme(domain)
     webfinger_url = f"{scheme}://{domain}/.well-known/webfinger?resource=acct:{username}@{domain}"
 
     try:
@@ -793,7 +832,7 @@ def federation_follow_remote() -> Response | tuple[Response, int]:
         clean_handle = str(target_handle).lstrip("@")
         if "@" in clean_handle:
             username, domain = clean_handle.split("@", 1)
-            scheme = "http" if ("localhost" in domain or "127.0.0.1" in domain) else "https"
+            scheme = _resolve_federation_scheme(domain)
             wf_url = f"{scheme}://{domain}/.well-known/webfinger?resource=acct:{username}@{domain}"
             try:
                 from app.utils.http_client import safe_get
@@ -817,6 +856,15 @@ def federation_follow_remote() -> Response | tuple[Response, int]:
     inbox_url = target_inbox_url or actor_data.get("inbox")
     if not inbox_url:
         return jsonify({"error": "Remote actor document lacks an inbox endpoint", "code": 400}), 400
+    if not is_safe_url(str(inbox_url)):
+        return jsonify({"error": "Unsafe target inbox URL blocked", "code": 400}), 400
+    if target_inbox_url:
+        inbox_origin = _url_origin(str(target_inbox_url))
+        allowed_origins = {_url_origin(str(target_actor_uri))}
+        if isinstance(actor_data.get("inbox"), str) and actor_data["inbox"]:
+            allowed_origins.add(_url_origin(actor_data["inbox"]))
+        if inbox_origin not in allowed_origins:
+            return jsonify({"error": "Explicit inbox_url does not match remote actor origin", "code": 400}), 400
 
     base_url = _get_base_url()
     alpha_actor_uri = canonical_actor_iri(current_user.id, base_url)
@@ -990,7 +1038,10 @@ def get_federation_directory() -> Response:
 
     # 2. Local public items stats
     public_items_count = (
-        db.session.execute(select(func.count(Item.id)).where(Item.is_hidden.is_(False))).scalar() or 0  # pylint: disable=not-callable
+        db.session.execute(
+            select(func.count(Item.id)).where(Item.is_hidden.is_(False), Item.visibility == "public")  # pylint: disable=not-callable
+        ).scalar()
+        or 0
     )
 
     base_url = get_federation_base_url()

@@ -20,6 +20,7 @@ import React, { useState } from "react";
 import { Plus, Loader2 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/hooks/query-keys";
 
 interface CollectionQuickAddProps {
   onCollectionCreated?: (collectionId: number) => void;
@@ -44,9 +45,9 @@ export function CollectionQuickAdd({ onCollectionCreated }: CollectionQuickAddPr
     },
     onSuccess: response => {
       // Invalidate collections list so taxonomies refresh globally
-      queryClient.invalidateQueries({ queryKey: ["user-collections"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
       // Also invalidate taxonomies query if it exists
-      queryClient.invalidateQueries({ queryKey: ["taxonomies"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.taxonomies });
 
       setName("");
       if (onCollectionCreated && response.collection) {

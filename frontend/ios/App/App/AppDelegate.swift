@@ -31,7 +31,9 @@ public struct NextJSRouter: Router {
                 "/work/",
                 "/expression/",
                 "/u/",
-                "/share/"
+                "/share/",
+                "/household/join/",
+                "/household/"
             ]
 
             for prefix in dynamicPrefixes {

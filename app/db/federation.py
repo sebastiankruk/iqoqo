@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -25,11 +24,12 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from . import db
+from .env import is_postgresql_url
 
 # ---------------------------------------------------------------------------
 # Schema selector
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 _JSON_TYPE = JSONB if _USE_PG else db.JSON
 
 _FED: str | None = "federation" if _USE_PG else None

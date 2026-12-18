@@ -13,7 +13,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { SharedCollectionClient } from "@/components/public/shared-collection-client";
 import { buildPaginationWindow } from "@/lib/pagination";
@@ -239,5 +239,63 @@ describe("SharedCollectionClient", () => {
     expect(
       screen.getAllByRole("navigation", { name: "Collection pagination" })[0].querySelector('a[aria-current="page"]')
     ).toHaveTextContent("2");
+  });
+
+  it("supports static-export client pagination when initialData is null", async () => {
+    vi.spyOn(routeParams, "useResolvedRouteParam").mockReturnValue("static-share-token");
+    window.history.replaceState(null, "", "/share/_placeholder");
+
+    const fetchSpy = vi
+      .spyOn(global, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            author: "bob",
+            collection_name: "Static Share",
+            total: 96,
+            page: 1,
+            per_page: 48,
+            pages: 2,
+            items: [{ id: 1, manifestation_id: 10, title: "Static Page 1", authors: ["A"] }],
+          },
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            author: "bob",
+            collection_name: "Static Share",
+            total: 96,
+            page: 2,
+            per_page: 48,
+            pages: 2,
+            items: [{ id: 2, manifestation_id: 20, title: "Static Page 2", authors: ["B"] }],
+          },
+        }),
+      } as Response);
+
+    render(<SharedCollectionClient initialData={null} initialToken="_placeholder" />);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/public/share/static-share-token?page=1&per_page=48")
+      );
+      expect(screen.getByText("Static Share")).toBeInTheDocument();
+    });
+
+    const page2Links = screen.getAllByRole("link", { name: "2" });
+    fireEvent.click(page2Links[0]);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/public/share/static-share-token?page=2&per_page=48")
+      );
+    });
   });
 });

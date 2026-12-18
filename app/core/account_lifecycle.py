@@ -57,7 +57,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core import account_mail, account_tokens, mail_service
 from app.core.account_tokens import AccountTokenPurpose, MailUnavailableError
 from app.db.auth import AccountActionToken
-from app.db.core import ItemStatusLog, OfflineScanStub
+from app.db.core import ItemStatusLog, OfflineScanStub, UserItemReadingState
 from app.db.federation import FederationConsent, FederationFollower
 from app.db.lending import LoanRequest
 from app.db.models import OAuthExchangeCode, User, db
@@ -98,6 +98,7 @@ NOT_NULL_USER_REFERENCES: tuple[tuple[type, str], ...] = (
     (FederationFollower, "local_user_id"),
     (FederationConsent, "user_id"),
     (OfflineScanStub, "user_id"),
+    (UserItemReadingState, "user_id"),
 )
 
 
@@ -351,7 +352,19 @@ def _delete_account_rows(user: User) -> int:
     Returns:
         The number of rows removed by explicit bulk statements.
     """
+    from app.db.core import Item
+    from app.db.roadmap import RoadmapItem
+
     removed = 0
+    # Clear roadmap entries referencing this user's roadmaps or items before deleting
+    # ReadingRoadmap / Item rows (prevents RESTRICT/ordering issues across SQLite & PG).
+    user_roadmap_ids = select(ReadingRoadmap.id).where(ReadingRoadmap.user_id == user.id)
+    user_item_ids = select(Item.id).where(Item.owner_id == user.id)
+    rm_result = db.session.execute(
+        delete(RoadmapItem).where((RoadmapItem.roadmap_id.in_(user_roadmap_ids)) | (RoadmapItem.item_id.in_(user_item_ids)))
+    )
+    removed += int(getattr(rm_result, "rowcount", 0) or 0)
+
     for model, column in NOT_NULL_USER_REFERENCES:
         result = db.session.execute(delete(model).where(getattr(model, column) == user.id))
         removed += int(getattr(result, "rowcount", 0) or 0)

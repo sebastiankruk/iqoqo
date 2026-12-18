@@ -24,21 +24,56 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 from collections.abc import Generator
 
-from flask import Blueprint, Response, current_app, g, request, stream_with_context
+from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
 
 from app.api.decorators import require_auth
 from app.core.events import subscribe_events
+from app.core.limiter import limiter
 
 logger = logging.getLogger(__name__)
 
 events_bp = Blueprint("events", __name__, url_prefix="/api/v1/events")
 
+_DEFAULT_MAX_SSE_PER_USER = 5
+_DEFAULT_MAX_SSE_TOTAL = 100
+_sse_lock = threading.Lock()
+_active_sse_total = 0
+_active_sse_by_user: dict[str, int] = {}
+
+
+def _try_acquire_sse_slot(user_key: str, max_per_user: int, max_total: int) -> bool:
+    """Reserve a bounded SSE stream slot per user and globally."""
+    global _active_sse_total
+    with _sse_lock:
+        if _active_sse_total >= max_total:
+            return False
+        if _active_sse_by_user.get(user_key, 0) >= max_per_user:
+            return False
+        _active_sse_total += 1
+        _active_sse_by_user[user_key] = _active_sse_by_user.get(user_key, 0) + 1
+        return True
+
+
+def _release_sse_slot(user_key: str) -> None:
+    """Release a reserved SSE stream slot safely."""
+    global _active_sse_total
+    with _sse_lock:
+        if _active_sse_total > 0:
+            _active_sse_total -= 1
+        current = _active_sse_by_user.get(user_key, 0)
+        if current <= 1:
+            _active_sse_by_user.pop(user_key, None)
+        else:
+            _active_sse_by_user[user_key] = current - 1
+
 
 @events_bp.route("/stream", methods=["GET"])
 @require_auth
-def stream_events() -> Response:
+@limiter.limit("30 per minute")
+def stream_events() -> Response | tuple[Response, int]:
     """Stream real-time transition and background FTS events via Server-Sent Events (SSE).
 
     Clients receive real-time JSON payloads upon entity transitions (status, custody,
@@ -55,12 +90,27 @@ def stream_events() -> Response:
         timeout = 20.0
 
     user_id = str(g.user_id) if getattr(g, "user_id", None) else None
+    user_key = user_id or "anonymous"
+    max_per_user = max(1, int(current_app.config.get("SSE_MAX_STREAMS_PER_USER", _DEFAULT_MAX_SSE_PER_USER)))
+    max_total = max(1, int(current_app.config.get("SSE_MAX_STREAMS_TOTAL", _DEFAULT_MAX_SSE_TOTAL)))
+    if not _try_acquire_sse_slot(user_key, max_per_user, max_total):
+        return jsonify({"success": False, "data": None, "error": "Too many active event streams"}), 429
+
+    released = threading.Event()
+
+    def release_once() -> None:
+        if not released.is_set():
+            released.set()
+            _release_sse_slot(user_key)
 
     def generate() -> Generator[str, None, None]:
-        yield f"data: {json.dumps({'event': 'connected', 'status': 'connected'})}\n\n"
-        yield from subscribe_events(timeout_seconds=timeout, user_id=user_id)
+        try:
+            yield f"data: {json.dumps({'event': 'connected', 'status': 'connected'})}\n\n"
+            yield from subscribe_events(timeout_seconds=timeout, user_id=user_id)
+        finally:
+            release_once()
 
-    return Response(
+    response = Response(
         stream_with_context(generate()),
         mimetype="text/event-stream",
         headers={
@@ -69,3 +119,5 @@ def stream_events() -> Response:
             "Connection": "keep-alive",
         },
     )
+    response.call_on_close(release_once)
+    return response

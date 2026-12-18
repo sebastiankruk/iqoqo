@@ -26,6 +26,9 @@ on:
     branches: ["release/1.*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   # ---------------------------------------------------------------------------
   # Android — produces a debug APK for direct ADB / sideload installation
@@ -65,7 +68,7 @@ jobs:
 
       - name: Compute artifact tag
         id: vars
-        run: echo "tag=$(echo '${{ github.ref_name }}' | tr '/' '-')" >> "$GITHUB_OUTPUT"
+        run: echo "tag=$(printf '%s' "${GITHUB_REF_NAME}" | tr '/' '-')" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

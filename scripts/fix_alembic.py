@@ -51,6 +51,8 @@ def fix_alembic_version():
         print("❌ Error: DATABASE_URL not found in environment or .env files.")
         sys.exit(1)
 
+    # Executed unattended by Compose `migration` service on boot before `flask db upgrade`;
+    # only performs idempotent alembic_version widening and legacy revision ID normalization.
     print("🚀 Ensuring alembic_version table can handle long version IDs...")
 
     try:

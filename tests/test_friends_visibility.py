@@ -212,8 +212,8 @@ def test_friends_crud_and_notifications_flow(client, app, collector_a, headers_a
         notif = Notification.query.filter_by(user_id=collector_b, type="friend_request").first()
         assert notif is not None
         assert notif.payload_json["username"] in ("alice", "alice@iqoqo.local")
-        assert notif.target_iri == "/profile?tab=incoming#friends"
-        assert notif.payload_json["target_iri"] == "/profile?tab=incoming#friends"
+        assert notif.target_iri == "/friends?tab=requests"
+        assert notif.payload_json["target_iri"] == "/friends?tab=requests"
 
         fs = db.session.get(UserFriendship, friendship_id)
         assert fs.status == "pending"
@@ -230,8 +230,8 @@ def test_friends_crud_and_notifications_flow(client, app, collector_a, headers_a
     with app.app_context():
         accept_notif = Notification.query.filter_by(user_id=collector_a, type="friend_accepted").first()
         assert accept_notif is not None
-        assert accept_notif.target_iri == "/profile?tab=accepted#friends"
-        assert accept_notif.payload_json["target_iri"] == "/profile?tab=accepted#friends"
+        assert accept_notif.target_iri == "/friends?tab=friends"
+        assert accept_notif.payload_json["target_iri"] == "/friends?tab=friends"
 
         assert is_friend_of(collector_a, collector_b) is True
         assert is_friend_of(collector_b, collector_a) is True
@@ -565,3 +565,55 @@ def test_check_inventory_friends_only_gate(app, client, collector_a, collector_b
     friend_items = [it for it in auth_data if it.get("type") == "friend_item"]
     assert len(friend_items) == 1
     assert friend_items[0]["id"] == item_id
+
+
+def test_public_profile_transitive_friend_isolated_and_no_email_leak(app, client, collector_a, collector_b, book_manifestation):
+    """Transitive friends (A-B-C) cannot see A's friends_only items via B, and emails never leak as display_name."""
+    with app.app_context():
+        charlie = User(
+            email="charlie-hidden@iqoqo.local",
+            public_username="charlie",
+            display_name=None,
+            visibility="public",
+        )
+        alice = db.session.get(User, collector_a)
+        alice.email = "alice-private-email@iqoqo.local"
+        alice.display_name = None
+        db.session.add(charlie)
+        db.session.flush()
+        charlie_id = charlie.id
+
+        a_friends_item = Item(
+            owner_id=collector_a,
+            manifestation_id=book_manifestation,
+            visibility="friends_only",
+            is_hidden=True,
+            collection_status="available",
+        )
+        f_ab = UserFriendship(requester_id=collector_a, addressee_id=collector_b, status="accepted")
+        f_bc = UserFriendship(requester_id=collector_b, addressee_id=charlie_id, status="accepted")
+        db.session.add_all([a_friends_item, f_ab, f_bc])
+        db.session.commit()
+        a_item_id = a_friends_item.id
+
+        charlie_headers = {"Authorization": f"Bearer {generate_internal_jwt(charlie)}"}
+
+    # Transitive friend Charlie checks Bob's inventory with include_friends=True -> must NOT see Alice's friends_only item
+    res_check = client.post(
+        "/api/public/u/bob/check",
+        headers=charlie_headers,
+        json={"query": "Hobbit", "include_friends": True},
+    )
+    assert res_check.status_code == 200
+    friend_entries = [it for it in res_check.get_json()["data"] if it.get("type") == "friend_item"]
+    assert a_item_id not in [it.get("id") for it in friend_entries]
+
+    # Public profile lookup for Alice must NOT expose her email as display_name or friends_only items to Charlie
+    res_profile = client.get("/api/public/u/alice", headers=charlie_headers)
+    assert res_profile.status_code == 200
+    payload_text = res_profile.get_data(as_text=True)
+    assert "alice-private-email@iqoqo.local" not in payload_text
+    profile_data = res_profile.get_json()["data"]
+    assert profile_data["display_name"] != "alice-private-email@iqoqo.local"
+    profile_item_ids = [it.get("id") for it in (profile_data.get("recent_items") or profile_data.get("items") or [])]
+    assert a_item_id not in profile_item_ids

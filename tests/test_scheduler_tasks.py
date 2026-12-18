@@ -35,3 +35,34 @@ def test_scheduler_initialized(app):
     finally:
         if scheduler.running:
             scheduler.shutdown(wait=False)
+
+
+def test_scheduler_watchdogs_respect_distributed_lock(app, monkeypatch):
+    """Scheduled watchdogs skip work when cache.try_lock reports the lock is held."""
+    from contextlib import contextmanager
+
+    from app.core import cache as cache_mod
+    from app.core import scheduler as sched_mod
+
+    @contextmanager
+    def busy_lock(*args, **kwargs):
+        yield False
+
+    cover_calls = {"n": 0}
+    probe_calls = {"n": 0}
+
+    monkeypatch.setattr(sched_mod.scheduler, "app", app, raising=False)
+    monkeypatch.setattr(cache_mod.cache, "try_lock", busy_lock)
+    monkeypatch.setattr(
+        "app.utils.covers.cleanup_stuck_pending_covers", lambda **kw: cover_calls.__setitem__("n", cover_calls["n"] + 1) or 0
+    )
+    monkeypatch.setattr(
+        "app.core.federation_discovery.probe_registered_instances",
+        lambda: probe_calls.__setitem__("n", probe_calls["n"] + 1),
+    )
+
+    sched_mod.run_scheduled_cover_cleanup()
+    sched_mod.run_scheduled_federation_health_probes()
+
+    assert cover_calls["n"] == 0
+    assert probe_calls["n"] == 0

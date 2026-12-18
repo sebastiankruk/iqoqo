@@ -225,9 +225,27 @@ class TestBarcodePreviewQueryValidation:
         data = resp.get_json()
         assert "too long" in data.get("error", "").lower()
 
+    @patch("app.strategies.default.fetch_bgg_metadata", return_value=None)
+    @patch("app.strategies.default.fetch_video_metadata", return_value=None)
+    @patch("app.strategies.default.resolve_physical_media", return_value=None)
+    @patch("app.strategies.default.fetch_audio_metadata", return_value=None)
+    @patch("app.utils.allegro.fetch_allegro_candidates", return_value=[])
+    @patch("app.strategies.default.fetch_discogs_metadata", return_value=None)
     @patch("app.strategies.default.fetch_isbn_metadata", return_value=None)
     @patch("app.utils.isbn._make_session")
-    def test_normal_query_accepted(self, mock_session, mock_fetch_isbn, client, admin_headers):
+    def test_normal_query_accepted(
+        self,
+        mock_session,
+        mock_fetch_isbn,
+        mock_discogs,
+        mock_allegro,
+        mock_audio,
+        mock_upc,
+        mock_video,
+        mock_bgg,
+        client,
+        admin_headers,
+    ):
         """A normal-length query should not be rejected for length."""
         resp = client.get("/api/lookup/978-0-123456-47-2", headers=admin_headers)
         # Assuming the system handles it, it might return 200 or 404 (not found).
@@ -455,3 +473,98 @@ def test_login_suspended_account_status_matches_unregistered_and_wrong_password(
 
     assert resp_active_correct.status_code == 200
     assert "token" in resp_active_correct.get_json()
+
+
+def test_register_closed_when_disabled_and_users_exist(app, client):
+    """Self-service registration refuses with 403 when disabled and at least one account exists."""
+    with app.app_context():
+        existing = User(email="existing-admin@iqoqo.local", display_name="Admin")
+        existing.set_password("strongpassword123")
+        db.session.add(existing)
+        db.session.commit()
+
+    app.config["ALLOW_REGISTRATION"] = False
+    try:
+        resp = client.post(
+            "/api/auth/register",
+            json={"email": "intruder@iqoqo.local", "password": "strongpassword123"},
+        )
+        assert resp.status_code == 403
+        assert resp.get_json()["error"] == "Registration is disabled on this instance"
+    finally:
+        app.config.pop("ALLOW_REGISTRATION", None)
+
+
+def test_register_rejects_password_over_max_length(client):
+    """Registration rejects passwords longer than 128 characters."""
+    resp = client.post(
+        "/api/auth/register",
+        json={"email": "longpw@iqoqo.local", "password": "x" * 129},
+    )
+    assert resp.status_code == 400
+    assert "128" in resp.get_json()["error"]
+
+
+def test_logout_handles_malformed_authorization_header(client):
+    """Malformed Authorization headers do not crash logout and still clear session cookie."""
+    for bad_header in ("Bearer", "Bearer   ", "TokenOnly"):
+        client.set_cookie("iqoqo_session", "dummy-cookie-value")
+        resp = client.post("/api/auth/logout", headers={"Authorization": bad_header})
+        assert resp.status_code == 200
+        assert resp.get_json()["message"] == "Logged out successfully"
+
+
+def test_google_callback_csrf_binding_replay_and_unverified_link_rejected(client, app, monkeypatch):
+    """Google OAuth rejects missing session state, single-use replay, and unverified email linking."""
+    from app.api import auth as auth_module
+
+    with app.app_context():
+        victim = User(email="victim-google@iqoqo.local", is_active=True)
+        db.session.add(victim)
+        db.session.commit()
+        victim_id = victim.id
+        orig_google_id = victim.google_id
+
+    class FakeGoogle:
+        claims = {"email": "victim-google@iqoqo.local", "name": "Attacker", "sub": "evil-google-sub", "email_verified": False}
+
+        @staticmethod
+        def authorize_access_token():
+            return {"id_token": "tok"}
+
+        @classmethod
+        def parse_id_token(cls, _token, nonce=None):
+            return cls.claims
+
+    class FakeOAuth:
+        google = FakeGoogle()
+
+    monkeypatch.setattr(auth_module, "oauth", FakeOAuth())
+    monkeypatch.setattr(auth_module, "_ensure_google_oauth", lambda: True)
+    monkeypatch.setenv("NEXT_PUBLIC_FRONTEND_URL", "http://localhost:3000")
+
+    # 1. Valid signed state but missing browser session state -> csrf_state_mismatch
+    state1 = auth_module._generate_oauth_state()
+    resp_no_sess = client.get(f"/api/auth/callback/google?state={state1}")
+    assert resp_no_sess.status_code == 302
+    assert "error=csrf_state_mismatch" in resp_no_sess.headers["Location"]
+
+    # 2. Matching session state + unverified email for existing User -> email_not_verified, not linked
+    state2 = auth_module._generate_oauth_state()
+    with client.session_transaction() as sess:
+        sess["oauth_google_state"] = state2
+    resp_unverified = client.get(f"/api/auth/callback/google?state={state2}")
+    assert resp_unverified.status_code == 302
+    assert "error=email_not_verified" in resp_unverified.headers["Location"]
+
+    with app.app_context():
+        reloaded = db.session.get(User, victim_id)
+        assert reloaded.google_id == orig_google_id
+        assert reloaded.google_id != "evil-google-sub"
+
+    # 3. Replay of consumed nonce even if session re-seeded -> csrf_state_mismatch
+    with client.session_transaction() as sess:
+        sess["oauth_google_state"] = state2
+    resp_replay = client.get(f"/api/auth/callback/google?state={state2}")
+    assert resp_replay.status_code == 302
+    assert "error=csrf_state_mismatch" in resp_replay.headers["Location"]

@@ -39,14 +39,21 @@ def test_fetch_audio_metadata_success(app):
 
             # Assert object properties mapped successfully
             assert manifestation.title == "Dark Side of the Moon"
+            assert manifestation.author == "Pink Floyd"
+            assert manifestation.publisher == "Harvest"
+            assert manifestation.label == "Harvest"
+            assert manifestation.barcode == "5099902987613"
+            assert manifestation.cover_url == "https://coverartarchive.org/release/1234/front"
+            assert manifestation.format == "audio"
+            assert manifestation.format_type == "audio"
 
-            # Assert meta payload has normalized standard keys for the UI
+            # Assert meta payload keeps clean non-promoted keys and prunes cross-tier/F3 duplicates
             assert manifestation.meta["format"] == "audio"
             assert manifestation.meta["barcode"] == "5099902987613"
             assert manifestation.meta["title"] == "Dark Side of the Moon"
-            assert manifestation.meta["author"] == "Pink Floyd"
             assert manifestation.meta["cover_url"] == "https://coverartarchive.org/release/1234/front"
-            assert manifestation.meta["publisher"] == "Harvest"
+            assert "author" not in manifestation.meta
+            assert "publisher" not in manifestation.meta
 
             # Assert FRBR contribution merged successfully
             assert "Pink Floyd" in manifestation.expression.work.meta["authors"]

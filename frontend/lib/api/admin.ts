@@ -1290,6 +1290,9 @@ export interface AllegroSystemStatus {
 }
 
 export interface SystemStatusResponse {
+  status?: string;
+  version?: string;
+  allegro_token_active?: boolean;
   allegro?: AllegroSystemStatus;
 }
 
@@ -1297,8 +1300,11 @@ export interface SystemStatusResponse {
  * Fetch system integration health status (including Allegro OAuth token state).
  */
 export async function getSystemStatus(): Promise<SystemStatusResponse> {
-  const res = await apiClient.get<SystemStatusResponse>("/system/status");
-  return res.data;
+  const res = await apiClient.get<ApiResponse<SystemStatusResponse>>("/system/status");
+  if (!res.data.success || !res.data.data) {
+    throw new Error(res.data.error ?? "Failed to fetch system status");
+  }
+  return res.data.data;
 }
 
 /**

@@ -137,8 +137,10 @@ load_credentials() {
 
   if [[ -f "$env_file" ]]; then
     info "Loading credentials from $env_file"
+    set -a
     # shellcheck disable=SC1090
-    set -a; source "$env_file" 2>/dev/null || true; set +a
+    source "$env_file" 2>/dev/null || true
+    set +a
   fi
 
   PG_USER="${PG_USER:-${POSTGRES_USER:-iqoqo}}"

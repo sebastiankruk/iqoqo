@@ -44,7 +44,7 @@ def get_tool_path(tool_name):
 def test_python_syntax():
     """Test that all Python files have valid syntax."""
     errors = []
-    source_dirs = ["app", "tests", "scripts"]
+    source_dirs = ["app", "tests", "scripts", "cli/iqoqo_cli"]
     for source_dir in source_dirs:
         for path in pathlib.Path(source_dir).rglob("*.py"):
             try:
@@ -128,8 +128,9 @@ def test_shellcheck():
             )
         pytest.skip("shellcheck is not installed on this system (install it with `apt-get install shellcheck`)")
 
-    # Find all .sh files in scripts/ and project root
+    # Find all .sh files in scripts/, deploy/, and project root
     sh_files = list(pathlib.Path("scripts").rglob("*.sh"))
+    sh_files.extend(pathlib.Path("deploy").glob("*.sh"))
     # Also check if there are other shell files
     sh_files.extend(pathlib.Path(".").glob("*.sh"))
 

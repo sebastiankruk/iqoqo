@@ -215,3 +215,117 @@ def test_add_item_by_isbn_rejected_on_federation_head(client, enable_federation_
     payload = resp.get_json()
     assert payload["code"] == 403
     assert FEDERATION_HEAD_READONLY_MESSAGE in payload["error"]
+
+
+def test_admin_frbr_work_and_manifestation_mutations_blocked_while_users_allowed_on_federation_head(
+    client, enable_federation_head, admin_headers, sample_manifestation
+):
+    """Catalog/FRBR writes return 403 on federation head while admin users/roles stay accessible."""
+    r_update_manif = client.put(
+        f"/api/v1/admin/frbr/manifestation/{sample_manifestation}",
+        json={"publisher": "Blocked Pub"},
+        headers=admin_headers,
+    )
+    assert r_update_manif.status_code == 403
+    assert FEDERATION_HEAD_READONLY_MESSAGE in r_update_manif.get_json()["error"]
+
+    r_refetch = client.post(
+        f"/api/manifestations/{sample_manifestation}/refetch-metadata",
+        headers=admin_headers,
+    )
+    assert r_refetch.status_code == 403
+
+    r_work_part = client.post(
+        "/api/works/1/parts",
+        json={"part_work_id": 2},
+        headers=admin_headers,
+    )
+    assert r_work_part.status_code == 403
+
+    # Non-catalog admin controls remain functional on a federation head
+    r_users = client.get("/api/v1/admin/users", headers=admin_headers)
+    assert r_users.status_code == 200
+
+    r_roles = client.post("/api/v1/admin/roles", json={"name": "fed_head_observer"}, headers=admin_headers)
+    assert r_roles.status_code == 200
+
+
+def test_schema_bounds_reject_oversized_and_invalid_inputs():
+    """Pydantic schemas reject oversized bulk lists, non-positive IDs, and invalid scan engines."""
+    from pydantic import ValidationError
+
+    from app.api.schemas import FrbrSplitSchema, ItemBulkCreateSchema, WorkLinkScanRequest
+
+    with pytest.raises(ValidationError):
+        ItemBulkCreateSchema(manifestation_ids=list(range(1, 202)))
+
+    with pytest.raises(ValidationError):
+        ItemBulkCreateSchema(manifestation_ids=[0, -1])
+
+    with pytest.raises(ValidationError):
+        FrbrSplitSchema(entity_type="work", source_id=1, child_ids=list(range(1, 502)), new_entity_attrs={})
+
+    with pytest.raises(ValidationError):
+        WorkLinkScanRequest(engine="untrusted_engine")
+
+
+def test_global_json_error_handlers_and_semantic_link_actor_attribution(client, admin_headers, sample_manifestation):
+    """Global 404/500 handlers return safe JSON and semantic link mutations attribute actor_id from g.user_id."""
+    from app import create_app
+    from app.db.models import EntityAuditLog
+
+    r_404 = client.get("/api/nonexistent-endpoint-43")
+    assert r_404.status_code == 404
+    assert r_404.is_json
+    assert r_404.get_json()["code"] == 404
+
+    with client.application.app_context():
+        admin_user = User.query.filter_by(email="test_admin@iqoqo.local").one()
+        create_resp = client.post(
+            "/api/semantic-links",
+            json={
+                "entity_type": "manifestation",
+                "entity_id": sample_manifestation,
+                "authority": "wikidata",
+                "external_uri": "https://www.wikidata.org/entity/Q12345",
+                "pref_label": "Unix Programming",
+            },
+            headers=admin_headers,
+        )
+        assert create_resp.status_code == 201
+        link_id = create_resp.get_json()["data"]["id"]
+
+        patch_resp = client.patch(
+            f"/api/manifestations/{sample_manifestation}/semantic-links/{link_id}",
+            json={"status": "accepted"},
+            headers=admin_headers,
+        )
+        assert patch_resp.status_code == 200
+        audit_row = (
+            db.session.query(EntityAuditLog)
+            .filter_by(entity_type="manifestation", entity_id=sample_manifestation, change_type="semantic_link_accepted")
+            .first()
+        )
+        assert audit_row is not None
+        assert audit_row.actor_id == admin_user.id
+
+    # Non-testing 500 handler returns JSON without leaking raw exception message
+    prod_app = create_app(
+        config_override={
+            "TESTING": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "SKIP_STARTUP_COVER_CLEANUP": True,
+            "REDIS_URL": None,
+        }
+    )
+    prod_app.config["PROPAGATE_EXCEPTIONS"] = False
+
+    @prod_app.route("/api/boom-test")
+    def _boom():
+        raise RuntimeError("secret-db-password-leak")
+
+    res_500 = prod_app.test_client().get("/api/boom-test")
+    assert res_500.status_code == 500
+    assert res_500.is_json
+    assert res_500.get_json()["code"] == 500
+    assert "secret-db-password-leak" not in res_500.get_data(as_text=True)

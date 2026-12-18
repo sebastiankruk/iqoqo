@@ -40,7 +40,7 @@ def clean_token_file():
 
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_get_igdb_token_success(mock_post):
     """Test getting an IGDB token successfully."""
     mock_resp = MagicMock()
@@ -59,7 +59,7 @@ def test_get_igdb_token_success(mock_post):
 
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_get_igdb_token_refresh_on_expiry(mock_post):
     """Test that a new token is fetched if the cached one is expired or close to expiration."""
     # Write a token to the cache file that expires soon
@@ -83,7 +83,7 @@ def test_get_igdb_token_refresh_on_expiry(mock_post):
 
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_get_igdb_token_cache_file_is_owner_only(mock_post):
     """Refreshing even a pre-existing token file enforces mode 0o600."""
     from app.utils.igdb import _TOKEN_FILE
@@ -103,7 +103,7 @@ def test_get_igdb_token_cache_file_is_owner_only(mock_post):
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
 @patch("app.utils.igdb.get_igdb_token", return_value="mocked_token")
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_fetch_game_metadata_success(mock_post, mock_get_token):
     """Test fetching game metadata successfully."""
     mock_resp = MagicMock()
@@ -135,7 +135,7 @@ def test_fetch_game_metadata_success(mock_post, mock_get_token):
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
 @patch("app.utils.igdb.get_igdb_token", return_value="mocked_token")
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_fetch_game_metadata_no_results(mock_post, mock_get_token):
     """Test fetching metadata when no game is found."""
     mock_resp = MagicMock()
@@ -149,7 +149,7 @@ def test_fetch_game_metadata_no_results(mock_post, mock_get_token):
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
 @patch("app.utils.igdb.get_igdb_token", return_value="mocked_token")
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_fetch_game_metadata_escapes_backslashes_before_quotes(mock_post, mock_get_token):
     """An injected backslash cannot escape quote delimiters in the IGDB query."""
     mock_resp = MagicMock()
@@ -166,7 +166,7 @@ def test_fetch_game_metadata_escapes_backslashes_before_quotes(mock_post, mock_g
 
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_get_igdb_token_auth_failure(mock_post):
     """Test Twitch API authentication failure."""
     mock_resp = MagicMock()
@@ -179,7 +179,7 @@ def test_get_igdb_token_auth_failure(mock_post):
 
 @patch.dict(os.environ, {"IGDB_CLIENT_ID": "dummy_client", "IGDB_CLIENT_SECRET": "dummy_secret"})
 @patch("app.utils.igdb.get_igdb_token", return_value="mocked_token")
-@patch("app.utils.igdb.requests.post")
+@patch("app.utils.igdb.safe_post")
 def test_fetch_game_metadata_network_error(mock_post, mock_get_token):
     """Test fetching game metadata handling network errors."""
     mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused")

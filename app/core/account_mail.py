@@ -92,39 +92,6 @@ on your account.
     )
 
 
-def email_verification_failed(reason: str) -> RenderedMail:
-    """Render the notice for a verification link that no longer works.
-
-    Sent to the address on the account so the owner learns the link is dead
-    even if they opened it on the wrong device.  It carries no token and no
-    link -- the recipient can request a fresh one themselves.
-
-    Args:
-        reason: A short, non-secret explanation. One of ``expired``,
-            ``already_used``, ``address_changed`` or ``invalid``.
-
-    Returns:
-        The rendered message.
-    """
-    explanations = {
-        "expired": "The confirmation link has expired. Links are valid for 24 hours.",
-        "already_used": "That confirmation link has already been used. Each link works only once.",
-        "address_changed": "The account's email address changed after that link was sent, so it no longer applies.",
-        "invalid": "That confirmation link is not valid.",
-    }
-    text = f"""{explanations.get(reason, explanations["invalid"])}
-
-Request a new link from Profile -> Email verification.
-
-No action was taken on your account, and its email address is unchanged.
-
-{FOOTER}"""
-    return RenderedMail(
-        subject="Your iQoQo email confirmation link is no longer valid",
-        text=text,
-    )
-
-
 def deletion_requested(display_name: str | None, link: str, expires_in_minutes: int) -> RenderedMail:
     """Render the "a deletion is waiting for you" mail.
 

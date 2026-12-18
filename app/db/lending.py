@@ -19,15 +19,15 @@ Lending data layer: tracks loan requests between borrowers and item owners.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.dialects.postgresql import UUID
 
 from . import db
+from .env import is_postgresql_url
 
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 #: The PostgreSQL schema name for inventory tables, or ``None`` for SQLite.
 _INVENTORY: str | None = "inventory" if _USE_PG else None
@@ -38,9 +38,6 @@ _INVENTORY_PFX: str = f"{_INVENTORY}." if _INVENTORY else ""
 _AUTH: str | None = "auth" if _USE_PG else None
 #: FK prefix — ``"auth."`` in PostgreSQL, ``""`` in SQLite.
 _AUTH_PFX: str = f"{_AUTH}." if _AUTH else ""
-
-#: Valid loan request statuses.
-LOAN_REQUEST_STATUSES: tuple[str, ...] = ("pending", "approved", "rejected")
 
 
 class LoanRequest(db.Model):  # type: ignore[name-defined]

@@ -1105,11 +1105,11 @@ def test_custodian_can_merge_candidate(client, custodian_headers):
 
 
 def test_read_only_metadata_user_can_list_but_not_mutate(client, read_only_metadata_headers):
-    """The read/write split: read:metadata lists the queue, write:metadata acts on it."""
+    """Standard users holding only read:metadata are blocked from admin duplicate queue & mutations."""
     left, right = make_work("Dune", authors=["Frank Herbert"]), make_work("Dune", authors=["Frank Herbert"])
     candidate = svc.record_candidate("work", left.id, right.id, 0.9, "Same work.")
 
-    assert client.get(DUPLICATES_URL, headers=read_only_metadata_headers).status_code == 200
+    assert client.get(DUPLICATES_URL, headers=read_only_metadata_headers).status_code == 403
     assert client.post(f"{DUPLICATES_URL}/scan", headers=read_only_metadata_headers).status_code == 403
     assert client.post(f"{DUPLICATES_URL}/{candidate.id}/dismiss", headers=read_only_metadata_headers).status_code == 403
     assert (
@@ -1597,3 +1597,55 @@ def test_api_merge_expression_refuses_cross_language_with_400(client, custodian_
 
     assert response.status_code == 400
     assert "different languages" in response.get_json()["error"]
+
+
+def test_cross_page_duplicate_detection_and_max_block_size_guard(app, monkeypatch):
+    """Two-phase global blocking finds duplicate pairs across keyset pages and drops oversized buckets."""
+    monkeypatch.setattr(svc, "SCAN_PAGE_SIZE", 2)
+    monkeypatch.setattr(svc, "MAX_BLOCK_SIZE", 3)
+
+    w1 = make_work("Dune Chronicles", authors=["Frank Herbert"])
+    make_work("Unrelated Alpha", authors=["Alice"])
+    make_work("Unrelated Beta", authors=["Bob"])
+    make_work("Unrelated Gamma", authors=["Carol"])
+    w5 = make_work("Dune Chronicles", authors=["Frank Herbert"])
+
+    # Create 4 works sharing an oversized title bucket (> MAX_BLOCK_SIZE=3)
+    oversized_ids = [make_work("Common Anthology", authors=["Ed"]).id for _ in range(4)]
+
+    pairs = list(svc._iter_screened_pairs("work", None, None))
+    pair_sets = {(min(p.left_id, p.right_id), max(p.left_id, p.right_id)) for p in pairs}
+
+    assert (min(w1.id, w5.id), max(w1.id, w5.id)) in pair_sets
+    assert not any(left in oversized_ids and right in oversized_ids for left, right in pair_sets)
+
+    report = svc.run_detection(tier="work", engine="heuristic")
+    assert report.created >= 1
+    cand = DuplicateCandidate.query.filter_by(entity_tier="work").first()
+    assert cand is not None
+    assert {cand.source_id, cand.target_id} == {w1.id, w5.id}
+
+
+def test_resolve_candidate_merge_rolls_back_atomically_on_post_merge_failure(app, monkeypatch):
+    """Failure after merge_* inside resolve_candidate_merge rolls back the entire transaction."""
+    source = make_work("Rollback Source Work", authors=["Jane Doe"])
+    target = make_work("Rollback Target Work", authors=["Jane Doe"])
+    expr = make_expression(source, language="en", content_type="text")
+    cand = svc.record_candidate("work", source.id, target.id, 0.95, "Test rollback")
+    assert cand is not None
+
+    source_id, target_id, expr_id, cand_id = source.id, target.id, expr.id, cand.id
+
+    def fail_dismiss(*args, **kwargs):
+        raise RuntimeError("forced failure after merge_work flush")
+
+    monkeypatch.setattr(svc, "_dismiss_orphaned_pending_candidates", fail_dismiss)
+
+    with pytest.raises(RuntimeError, match="forced failure"):
+        svc.resolve_candidate_merge(cand, primary_entity_id=target_id, user_id=None)
+
+    db.session.expire_all()
+    assert db.session.get(Work, source_id) is not None
+    assert db.session.get(Work, target_id) is not None
+    assert db.session.get(Expression, expr_id).work_id == source_id
+    assert db.session.get(DuplicateCandidate, cand_id).status == "pending"

@@ -30,7 +30,7 @@ logging.getLogger("urllib3").setLevel(logging.WARNING)
 from dotenv import load_dotenv
 
 load_dotenv()
-from flask import Flask
+from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_migrate import Migrate
 from PIL import Image
@@ -245,7 +245,7 @@ def create_app(config_class=Config, config_override=None):
         try:
             import redis
 
-            redis_client = redis.Redis.from_url(redis_url, socket_connect_timeout=1)
+            redis_client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
             redis_client.ping()
             redis_available = True
         except (redis.exceptions.RedisError, OSError, ValueError, RuntimeError) as exc:
@@ -266,10 +266,15 @@ def create_app(config_class=Config, config_override=None):
         app.config.setdefault("CACHE_TYPE", "SimpleCache")
 
     app.config.setdefault("RATELIMIT_HEADERS_ENABLED", True)
+    app.config.setdefault("RATELIMIT_SWALLOW_ERRORS", True)
+    app.config.setdefault("RATELIMIT_IN_MEMORY_FALLBACK_ENABLED", True)
+    app.config.setdefault("RATELIMIT_STORAGE_OPTIONS", {"socket_connect_timeout": 2, "socket_timeout": 2})
     limiter.init_app(app)
     cache_config: dict[str, Any] = {"CACHE_TYPE": app.config["CACHE_TYPE"]}
-    if "CACHE_REDIS_URL" in app.config:
-        cache_config["CACHE_REDIS_URL"] = app.config["CACHE_REDIS_URL"]
+    if app.config["CACHE_TYPE"] == "RedisCache":
+        cache_config["CACHE_OPTIONS"] = {"socket_connect_timeout": 2, "socket_timeout": 2}
+        if "CACHE_REDIS_URL" in app.config:
+            cache_config["CACHE_REDIS_URL"] = app.config["CACHE_REDIS_URL"]
     cache.init_app(app, config=cache_config)
 
     from app.api.account import account_bp
@@ -319,5 +324,16 @@ def create_app(config_class=Config, config_override=None):
             check_encrypted_settings_drift(app.logger)
         except (SQLAlchemyError, ValueError, AttributeError, KeyError, RuntimeError) as e:
             app.logger.warning(f"Could not check encrypted settings drift at startup: {e}")
+
+    @app.errorhandler(404)
+    def handle_not_found(_error):
+        """Return structured JSON 404 responses instead of Flask HTML pages."""
+        return jsonify({"success": False, "data": None, "error": "Resource not found", "code": 404}), 404
+
+    @app.errorhandler(500)
+    def handle_internal_error(error):
+        """Log unhandled internal errors and return safe JSON 500 responses."""
+        app.logger.exception("Unhandled internal server error: %s", error)
+        return jsonify({"success": False, "data": None, "error": "Internal server error", "code": 500}), 500
 
     return app

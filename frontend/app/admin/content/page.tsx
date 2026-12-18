@@ -16,6 +16,7 @@
 "use client";
 
 import { useState, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useProfile } from "@/lib/api/hooks";
 import { Loader2, Search, X } from "lucide-react";
@@ -40,7 +41,13 @@ import type React from "react";
  */
 function ContentManagementContent(): React.JSX.Element {
   const searchParams = useSearchParams();
-  const { data: profile, isLoading: profileLoading } = useProfile();
+  const {
+    data: profile,
+    isLoading: profileLoading,
+    isError: profileError,
+    error: profileQueryError,
+    refetch: refetchProfile,
+  } = useProfile();
   const [internalTab, setInternalTab] = useState<string | null>(null);
 
   const manifId = searchParams.get("manifestationId");
@@ -87,10 +94,51 @@ function ContentManagementContent(): React.JSX.Element {
   const effectiveTab =
     internalTab || searchParams.get("tab") || (profile && hasCustodianAccess ? fallbackCustodianTab : "profile");
 
-  if (profileLoading || !profile) {
+  if (profileLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <Loader2 className="animate-spin h-8 w-8 text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (profileError) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col">
+        <Navbar />
+        <main className="flex-1 max-w-2xl w-full mx-auto px-6 py-16 flex items-center justify-center">
+          <div
+            role="alert"
+            className="w-full rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-4"
+          >
+            <h1 className="text-xl font-bold text-foreground">Failed to load admin console</h1>
+            <p className="text-sm text-destructive">
+              {profileQueryError instanceof Error ? profileQueryError.message : "Unable to load your profile."}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void refetchProfile()}>
+              Retry
+            </Button>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col">
+        <Navbar />
+        <main className="flex-1 max-w-2xl w-full mx-auto px-6 py-16 flex items-center justify-center">
+          <div role="alert" className="w-full rounded-xl border border-border bg-card p-6 text-center space-y-4">
+            <h1 className="text-xl font-bold text-foreground">Sign in required</h1>
+            <p className="text-sm text-muted-foreground">Please sign in to access content administration.</p>
+            <Button asChild variant="outline">
+              <Link href="/login">Go to Login</Link>
+            </Button>
+          </div>
+        </main>
+        <Footer />
       </div>
     );
   }

@@ -17,6 +17,7 @@
 
 import logging
 import os
+import threading
 
 from celery import Celery, Task
 from celery.schedules import crontab
@@ -32,18 +33,21 @@ class ContextTask(Task):  # type: ignore[misc]
     """Celery task that automatically ensures an active Flask application context."""
 
     _flask_app = None
+    _app_lock = threading.Lock()
 
     @classmethod
     def get_app(cls):
-        """Retrieve existing Flask app or create a new one on demand."""
+        """Retrieve existing Flask app or create a new one on demand in a thread-safe manner."""
         from flask import current_app, has_app_context
 
         if has_app_context():
             return current_app
         if cls._flask_app is None:
-            from app import create_app
+            with cls._app_lock:
+                if cls._flask_app is None:
+                    from app import create_app
 
-            cls._flask_app = create_app()
+                    cls._flask_app = create_app()
         return cls._flask_app
 
     def __call__(self, *args, **kwargs):
@@ -73,6 +77,11 @@ celery.conf.update(
     enable_utc=True,
     result_expires=3600,  # 1-hour TTL matching old _TASK_TTL_SECONDS
     broker_connection_retry_on_startup=True,
+    worker_prefetch_multiplier=1,
+    broker_transport_options={"socket_connect_timeout": 2, "socket_timeout": 2, "retry_on_timeout": False},
+    redis_socket_connect_timeout=2,
+    redis_socket_timeout=2,
+    redis_retry_on_timeout=False,
     task_time_limit=600,  # hard kill after 10 min (covers slowest LLM tier at 300s)
     task_soft_time_limit=540,  # SoftTimeLimitExceeded after 9 min for graceful cleanup
     task_routes={
@@ -101,7 +110,8 @@ celery.conf.update(
 
 def init_celery(app) -> None:
     """Bind Flask app context to Celery tasks."""
-    ContextTask._flask_app = app
+    with ContextTask._app_lock:
+        ContextTask._flask_app = app
 
 
 @worker_process_init.connect

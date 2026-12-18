@@ -122,7 +122,7 @@ class TestRawPayloadPersistence:
         assert "raw_payload" in meta
         assert meta["raw_payload"] == release
 
-    @patch("requests.get")
+    @patch("app.utils.musicbrainz.safe_get")
     def test_musicbrainz_includes_raw_payload(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {"releases": [{"id": "mb-123", "title": "Album", "artist-credit": [{"name": "Artist"}]}]}
@@ -131,7 +131,7 @@ class TestRawPayloadPersistence:
         assert "raw_payload" in meta
 
     @patch.dict(os.environ, {"TMDB_API_KEY": "dummy_key"})
-    @patch("requests.get")
+    @patch("app.utils.tmdb.safe_get")
     def test_tmdb_includes_raw_payload(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {

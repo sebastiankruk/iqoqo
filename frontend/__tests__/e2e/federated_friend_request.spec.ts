@@ -18,6 +18,12 @@ import { test, expect } from "@playwright/test";
 import packageJson from "../../package.json" assert { type: "json" };
 
 test.describe("Federated Friend Request Direction and Cancellation (C87f)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("iqoqo-cookie-consent", "true");
+    });
+  });
+
   test("outbound federated follow appears in Outgoing tab with Cancel and not in Incoming tab", async ({ page }) => {
     // 0. Ensure user has authenticated session cookie so Next.js proxy doesn't redirect to /login
     await page.context().addCookies([{ name: "iqoqo_session", value: "mock-session", domain: "localhost", path: "/" }]);
@@ -194,39 +200,45 @@ test.describe("Federated Friend Request Direction and Cancellation (C87f)", () =
       }
     });
 
-    // 3. Navigate to profile page
-    await page.goto("/profile");
+    await page.route("**/api/profile/friends/search**", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [] }),
+      });
+    });
 
-    // 4. Verify federated profile consent hint is rendered
-    await expect(
-      page.getByText(/For federated users \(@user@domain\), the remote user must have enabled 'Federated Profile'/i)
-    ).toBeVisible();
+    // 3. Navigate to /friends hub
+    await page.goto("/friends?tab=find");
 
-    // 5. Send friend request to remote federated handle
-    const handleInput = page.getByPlaceholder(/Username, email, or @user@domain handle/i);
-    await handleInput.fill("@alice@peer.iqoqo.cc");
+    // 4. Send direct friend request to remote federated handle (works even for Private accounts)
+    const handleInput = page.locator("#direct-invite-input");
+    const sendButton = page.getByRole("button", { name: /Send Invite/i });
+    await expect(handleInput).toBeVisible();
+    // Guard against filling SSR markup before React hydration attaches controlled input handlers
+    await expect(async () => {
+      await handleInput.fill("@alice@peer.iqoqo.cc");
+      await expect(sendButton).toBeEnabled({ timeout: 2000 });
+    }).toPass({ timeout: 10000 });
 
-    const sendButton = page.getByRole("button", { name: /Send Request/i });
     await sendButton.click();
 
-    // 6. Check Incoming tab -> must be empty
-    const incomingTab = page.getByRole("button", { name: /Incoming \(/i });
-    await incomingTab.click();
-    await expect(page.getByText(/No pending (?:incoming|friend) requests/i)).toBeVisible();
-    await expect(page.getByText("Alice Remote")).not.toBeVisible();
+    // 5. Switch to Requests tab -> Incoming must be empty, Outgoing must show Alice Remote + Cancel
+    const requestsTab = page.getByRole("tab", { name: /Requests|Zaproszenia/i });
+    await requestsTab.click();
 
-    // 7. Check Outgoing tab -> must show Alice Remote with Fediverse badge and Cancel action
-    const outgoingTab = page.getByRole("button", { name: /Outgoing \(/i });
-    await outgoingTab.click();
+    await expect(page.getByText(/No pending (?:incoming|friend) requests/i)).toBeVisible();
+
+    const outgoingHeading = page.getByRole("heading", { name: /Outgoing \(1\)/i });
+    await expect(outgoingHeading).toBeVisible();
     const outgoingItem = page.locator("li").filter({ hasText: "Alice Remote" });
     await expect(outgoingItem).toBeVisible();
-    await expect(outgoingItem.getByText("Fediverse", { exact: true })).toBeVisible();
-    await expect(outgoingItem.getByText("Pending", { exact: true })).toBeVisible();
+    await expect(outgoingItem.getByText("@alice@peer.iqoqo.cc")).toBeVisible();
 
     const cancelButton = outgoingItem.getByRole("button", { name: /Cancel/i });
     await expect(cancelButton).toBeVisible();
 
-    // 8. Cancel request
+    // 6. Cancel request
     await cancelButton.click();
     await expect(page.getByText(/No outgoing requests/i)).toBeVisible();
   });
@@ -334,14 +346,27 @@ test.describe("Federated Friend Request Direction and Cancellation (C87f)", () =
       });
     });
 
-    await page.goto("/profile");
+    await page.route("**/api/profile/friends/search**", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: [] }),
+      });
+    });
+
+    await page.goto("/friends?tab=find");
 
     // Submit friend request with double-@ handle
-    const handleInput = page.getByPlaceholder(/Username, email, or @user@domain handle/i);
-    await handleInput.fill("peer-admin@iqoqo.cc@peer.iqoqo.cc");
-    const sendButton = page.getByRole("button", { name: /Send Request/i });
+    const handleInput = page.locator("#direct-invite-input");
+    const sendButton = page.getByRole("button", { name: /Send Invite/i });
+    await expect(handleInput).toBeVisible();
+    // Guard against filling SSR markup before React hydration attaches controlled input handlers
+    await expect(async () => {
+      await handleInput.fill("peer-admin@iqoqo.cc@peer.iqoqo.cc");
+      await expect(sendButton).toBeEnabled({ timeout: 2000 });
+    }).toPass({ timeout: 10000 });
     await sendButton.click();
 
-    expect(requestedIdentifier).toBe("peer-admin@iqoqo.cc@peer.iqoqo.cc");
+    await expect.poll(() => requestedIdentifier).toBe("peer-admin@iqoqo.cc@peer.iqoqo.cc");
   });
 });

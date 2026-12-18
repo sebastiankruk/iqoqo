@@ -133,6 +133,10 @@ version = "0.7.8"
     frontend_package_json.parent.mkdir(parents=True, exist_ok=True)
     frontend_package_json.write_text('{"version": "0.7.8"}', encoding="utf-8")
 
+    cli_pyproject_file = tmp_path / "cli" / "pyproject.toml"
+    cli_pyproject_file.parent.mkdir(parents=True, exist_ok=True)
+    cli_pyproject_file.write_text('[project]\nversion = "0.7.8"\n', encoding="utf-8")
+
     with patch("scripts.validate_release.sys.argv", ["validate_release.py", "0.7.8"]):
         with patch("scripts.validate_release.REPO_ROOT", tmp_path):
             # Should not raise SystemExit
@@ -151,6 +155,21 @@ version = "0.7.7"
 
     package_json = tmp_path / "package.json"
     package_json.write_text('{"version": "0.7.8"}', encoding="utf-8")
+
+    with patch("scripts.validate_release.sys.argv", ["validate_release.py", "0.7.8"]):
+        with patch("scripts.validate_release.REPO_ROOT", tmp_path):
+            with pytest.raises(SystemExit) as excinfo:
+                validate_release_main()
+            assert excinfo.value.code == 1
+
+    # Also verify cli/pyproject.toml drift fails validation
+    pyproject_file.write_text('[project]\nversion = "0.7.8"\n', encoding="utf-8")
+    frontend_package_json = tmp_path / "frontend" / "package.json"
+    frontend_package_json.parent.mkdir(parents=True, exist_ok=True)
+    frontend_package_json.write_text('{"version": "0.7.8"}', encoding="utf-8")
+    cli_pyproject_file = tmp_path / "cli" / "pyproject.toml"
+    cli_pyproject_file.parent.mkdir(parents=True, exist_ok=True)
+    cli_pyproject_file.write_text('[project]\nversion = "0.7.0"\n', encoding="utf-8")
 
     with patch("scripts.validate_release.sys.argv", ["validate_release.py", "0.7.8"]):
         with patch("scripts.validate_release.REPO_ROOT", tmp_path):
@@ -542,3 +561,30 @@ def test_fix_alembic_database_connection_refused_tolerated():
     ):
         # Should not raise SystemExit
         fix_alembic_version()
+
+
+def test_bootstrap_pg_schemas_executes_canonical_schemas_and_unaccent() -> None:
+    """bootstrap_postgres_schemas creates all 6 canonical schemas and public.unaccent on PostgreSQL."""
+    from app.db.env import POSTGRES_SCHEMAS, bootstrap_postgres_schemas
+    from scripts import bootstrap_pg_schemas
+
+    executed_sql: list[str] = []
+    mock_conn = MagicMock()
+    mock_conn.execute.side_effect = lambda stmt: executed_sql.append(str(stmt))
+    mock_engine = MagicMock()
+    mock_engine.connect.return_value.__enter__.return_value = mock_conn
+
+    with patch("sqlalchemy.create_engine", return_value=mock_engine) as mock_create:
+        bootstrap_postgres_schemas("postgresql://u:p@localhost:5432/iqoqo_test")
+
+    mock_create.assert_called_once()
+    for schema_name in POSTGRES_SCHEMAS:
+        assert any(f"CREATE SCHEMA IF NOT EXISTS {schema_name}" in sql for sql in executed_sql)
+    assert any("CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public" in sql for sql in executed_sql)
+    mock_engine.dispose.assert_called_once()
+
+    # Empty or SQLite URL returns cleanly without creating PG engine
+    with patch("sqlalchemy.create_engine") as mock_create_noop:
+        bootstrap_postgres_schemas("sqlite:///:memory:")
+        assert bootstrap_pg_schemas.main(["--database-url", ""]) == 0
+    mock_create_noop.assert_not_called()

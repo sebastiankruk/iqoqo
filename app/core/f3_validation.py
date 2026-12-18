@@ -450,15 +450,6 @@ class PreflightReport:
             }
         )
 
-    def add_other_issue(self, issue_type: str, details: dict[str, Any]):
-        """Record any other preflight issue."""
-        self.other_issues.append(
-            {
-                "type": issue_type,
-                "details": details,
-            }
-        )
-
     @property
     def has_issues(self) -> bool:
         """Check if there are any preflight issues."""

@@ -54,7 +54,7 @@ def get_redis_pool(redis_url: str) -> Any:
         if _redis_pool is None or _redis_pool_url != redis_url:
             import redis
 
-            _redis_pool = redis.ConnectionPool.from_url(redis_url, max_connections=20, socket_connect_timeout=1)
+            _redis_pool = redis.ConnectionPool.from_url(redis_url, max_connections=20, socket_connect_timeout=2, socket_timeout=2)
             _redis_pool_url = redis_url
         return _redis_pool
 

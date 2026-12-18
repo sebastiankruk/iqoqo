@@ -347,9 +347,14 @@ def save_upload_image(file, subfolder: str = "gallery", filename: str | None = N
     """Saves an uploaded image file, optimizes it, and returns the public URL."""
     from werkzeug.utils import secure_filename
 
-    from app.utils.covers import COVERS_DIR, GALLERY_DIR
+    from app.utils.covers import COVERS_DIR, FEEDBACK_DIR, GALLERY_DIR
 
-    base_dir = COVERS_DIR if subfolder == "covers" else GALLERY_DIR
+    if subfolder == "covers":
+        base_dir = COVERS_DIR
+    elif subfolder == "feedback":
+        base_dir = FEEDBACK_DIR
+    else:
+        base_dir = GALLERY_DIR
     raw_filename = filename or file.filename
     target_filename = secure_filename(raw_filename)
 

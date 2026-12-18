@@ -211,4 +211,51 @@ describe("AdminLendingPage", () => {
     expect(screen.queryByRole("button", { name: "Approve Loan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject Loan" })).not.toBeInTheDocument();
   });
+
+  it("renders explicit error alert and retry when loading profile fails", () => {
+    const mockRefetchProfile = vi.fn();
+    vi.mocked(useProfile).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: new Error("Profile fetch failed"),
+      refetch: mockRefetchProfile,
+    } as unknown as ReturnType<typeof useProfile>);
+    vi.mocked(useLoanRequests).mockReturnValue({
+      data: [],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useLoanRequests>);
+
+    render(<AdminLendingPage />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load profile");
+    expect(alert).toHaveTextContent("Profile fetch failed");
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetchProfile).toHaveBeenCalled();
+  });
+
+  it("renders explicit error alert and retry when loading loan requests fails", () => {
+    const mockRefetchRequests = vi.fn();
+    vi.mocked(useProfile).mockReturnValue({
+      data: { id: "custodian-1", email: "custodian@iqoqo.cc" } as unknown as UserProfile,
+      isLoading: false,
+    } as unknown as ReturnType<typeof useProfile>);
+    vi.mocked(useLoanRequests).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: true,
+      error: new Error("Failed to fetch loans"),
+      refetch: mockRefetchRequests,
+    } as unknown as ReturnType<typeof useLoanRequests>);
+
+    render(<AdminLendingPage />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load loan requests");
+    expect(alert).toHaveTextContent("Failed to fetch loans");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetchRequests).toHaveBeenCalled();
+  });
 });

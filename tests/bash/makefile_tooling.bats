@@ -191,9 +191,27 @@
   [[ "$output" == *'eff_app_ver="${eff_app_ver:-'* ]]
 }
 
+@test "Makefile preview-reconcile preserves docker-compose.federation-preview.yml overlay when FEDERATION_PAIR=1" {
+  run make -n preview-reconcile FEDERATION_PAIR=1 DEPLOY_DIR="${BATS_TEST_TMPDIR}/nonexistent-deploy"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"docker-compose.federation-preview.yml"* ]]
+  run grep -F 'FEDERATION_PAIR="$FEDERATION_PAIR"' scripts/iqopretest.sh
+  [ "$status" -eq 0 ]
+}
+
 @test "Makefile monitoring-reset-auth resolves running web image APP_VERSION before recreate" {
   run make -n monitoring-reset-auth MODE=preview
   [ "$status" -eq 0 ]
   [[ "$output" == *'eff_app_ver="${eff_app_ver:-'* ]]
   [[ "$output" == *'APP_VERSION="$eff_app_ver" docker compose'* ]]
+}
+
+@test "Makefile avoids world-writable a+rwX and spurious touch rclone.conf" {
+  run make -n ensure-mount-perms
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"a+rwX"* ]]
+  run grep -n 'touch $(HOME)/.config/rclone/rclone.conf' Makefile
+  [ "$status" -ne 0 ]
+  run grep -n 'a+rwX' Makefile
+  [ "$status" -ne 0 ]
 }

@@ -20,6 +20,16 @@ services:
   peer-db:
     image: postgres:18-alpine
     restart: always
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     environment:
       - POSTGRES_USER=iqoqo_peer
       - POSTGRES_PASSWORD=iqoqo_peer_secret
@@ -37,6 +47,10 @@ services:
   peer-migration:
     image: ${IMAGE_PREFIX-ghcr.io/sebastiankruk/}iqoqo-backend:${APP_VERSION:-preview}
     restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       sh -c "env PYTHONPATH=. python scripts/fix_alembic.py && flask db upgrade && env PYTHONPATH=. python scripts/sync_db_permissions.py && env PYTHONPATH=. python scripts/init_auth.py"
     environment:
@@ -60,6 +74,10 @@ services:
   peer-web:
     image: ${IMAGE_PREFIX-ghcr.io/sebastiankruk/}iqoqo-backend:${APP_VERSION:-preview}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       gunicorn --bind 0.0.0.0:5000 --workers ${GUNICORN_WORKERS:-2} --worker-class sync --threads 1 --timeout 30 run:app
     environment:
@@ -88,11 +106,21 @@ services:
         condition: service_healthy
       peer-migration:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:5000/api/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   peer-worker:
     image: ${IMAGE_PREFIX-ghcr.io/sebastiankruk/}iqoqo-backend:${APP_VERSION:-preview}
     restart: always
-    command: celery -A app.core.celery_app:celery worker --loglevel=info -Q celery,federation -c 2
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: celery -A app.core.celery_app:celery worker --loglevel=info -Q celery,federation -c 2 --time-limit=600 --soft-time-limit=540
     environment:
       - DATABASE_URL=postgresql://iqoqo_peer:iqoqo_peer_secret@peer-db:5432/iqoqo_peer
       - ADMIN_EMAIL=${PEER_ADMIN_EMAIL:-peer-admin@iqoqo.cc}
@@ -111,11 +139,21 @@ services:
       peer-db:
         condition: service_healthy
       peer-web:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'from pathlib import Path; import sys; sys.exit(0 if any(\"celery\" in p.read_bytes().decode(\"utf-8\",\"ignore\") and \"worker\" in p.read_bytes().decode(\"utf-8\",\"ignore\") for p in Path(\"/proc\").glob(\"[0-9]*/cmdline\")) else 1)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   peer-frontend:
     image: ${IMAGE_PREFIX-ghcr.io/sebastiankruk/}iqoqo-frontend:${APP_VERSION:-preview}
     restart: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: >-
       sh -c "node -e '
         const fs = require(\"fs\");
@@ -137,7 +175,14 @@ services:
     ports:
       - "127.0.0.1:${PEER_FRONTEND_PORT:-3001}:3000"
     depends_on:
-      - peer-web
+      peer-web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 volumes:
   peer_postgres_data:

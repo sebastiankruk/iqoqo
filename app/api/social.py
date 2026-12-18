@@ -30,6 +30,7 @@ from sqlalchemy.orm import selectinload
 from app.api.core import api_bp
 from app.api.decorators import optional_auth, require_auth, require_permission
 from app.core.frbr_service import update_frbr_entity_type
+from app.core.item_access import can_read_item
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
 from app.db.models import EscalationRequest, Expression, Item, Manifestation, SocialFeedback, SocialNote, User, Work, db
@@ -63,8 +64,8 @@ def _validate_note_input(data: dict | None) -> tuple[str | None, str | None]:
     return note_text, None
 
 
-def _verify_target_exists(level: str, target_id: int) -> bool:
-    """Helper to verify that the target FRBR resource exists in the database."""
+def _verify_target_exists(level: str, target_id: int, viewer_id: Any = None) -> bool:
+    """Helper to verify that the target FRBR resource exists and is readable for item-level access."""
     if level == "work":
         return db.session.get(Work, target_id) is not None
     if level == "expression":
@@ -72,7 +73,10 @@ def _verify_target_exists(level: str, target_id: int) -> bool:
     if level == "manifestation":
         return db.session.get(Manifestation, target_id) is not None
     if level == "item":
-        return db.session.get(Item, target_id) is not None
+        item = db.session.get(Item, target_id)
+        if item is None:
+            return False
+        return can_read_item(viewer_id, item)
     return False
 
 
@@ -143,8 +147,17 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
     if level not in VALID_LEVELS:
         return jsonify({"error": f"Invalid level. Must be one of {list(VALID_LEVELS)}", "code": 400}), 400
 
-    if not _verify_target_exists(level, target_id):
+    if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
+
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 200)
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
 
     # Fetch feedbacks using SQLAlchemy 2.0 style syntax with selectinload to avoid N+1 queries
     column_name = f"{level}_id"
@@ -153,8 +166,16 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
         .options(selectinload(SocialFeedback.user))  # type: ignore[arg-type]
         .where(getattr(SocialFeedback, column_name) == target_id)
         .order_by(SocialFeedback.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
     feedbacks = db.session.execute(stmt).scalars().all()
+    total_count = int(
+        db.session.execute(
+            select(func.count(SocialFeedback.id)).where(getattr(SocialFeedback, column_name) == target_id)
+        ).scalar_one()  # pylint: disable=not-callable
+        or 0
+    )
 
     # Prefer GROUP BY aggregate queries to avoid N+1 count issues
     rating_stmt = (
@@ -185,11 +206,13 @@ def get_social_feedback(level: str, target_id: int) -> Response | tuple[Response
                 "feedbacks": [f.to_dict() for f in feedbacks],
                 "stats": {
                     "average_rating": average_rating,
-                    "total_count": len(feedbacks),
+                    "total_count": total_count,
                     "total_ratings": total_rating_count,
                     "rating_counts": rating_counts,
                 },
             },
+            "limit": limit,
+            "offset": offset,
         }
     )
 
@@ -231,7 +254,7 @@ def upsert_social_feedback(level: str, target_id: int) -> Response | tuple[Respo
     if level not in VALID_LEVELS:
         return jsonify({"error": f"Invalid level. Must be one of {list(VALID_LEVELS)}", "code": 400}), 400
 
-    if not _verify_target_exists(level, target_id):
+    if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
     data = request.get_json(silent=True)
@@ -296,17 +319,35 @@ def get_social_notes(level: str, target_id: int) -> Response | tuple[Response, i
     if level not in VALID_LEVELS:
         return jsonify({"error": f"Invalid level. Must be one of {list(VALID_LEVELS)}", "code": 400}), 400
 
-    if not _verify_target_exists(level, target_id):
+    if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
+    try:
+        limit = min(max(int(request.args.get("limit", 50)), 1), 200)
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (ValueError, TypeError):
+        offset = 0
+
     column_name = f"{level}_id"
-    stmt = select(SocialNote).where(getattr(SocialNote, column_name) == target_id).order_by(SocialNote.created_at.desc())
+    stmt = (
+        select(SocialNote)
+        .options(selectinload(SocialNote.user))
+        .where(getattr(SocialNote, column_name) == target_id)
+        .order_by(SocialNote.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     notes = db.session.execute(stmt).scalars().all()
 
     return jsonify(
         {
             "success": True,
             "data": [note.to_dict() for note in notes],
+            "limit": limit,
+            "offset": offset,
         }
     )
 
@@ -324,7 +365,7 @@ def create_social_note(level: str, target_id: int) -> Response | tuple[Response,
     if level not in VALID_LEVELS:
         return jsonify({"error": f"Invalid level. Must be one of {list(VALID_LEVELS)}", "code": 400}), 400
 
-    if not _verify_target_exists(level, target_id):
+    if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
     data = request.get_json(silent=True)
@@ -455,7 +496,7 @@ def create_escalation_request(level: str, target_id: int) -> Response | tuple[Re
     if level not in VALID_LEVELS:
         return jsonify({"error": f"Invalid level: '{level}'", "code": 400}), 400
 
-    if not _verify_target_exists(level, target_id):
+    if not _verify_target_exists(level, target_id, getattr(g, "user_id", None)):
         return jsonify({"error": f"{level.capitalize()} not found", "code": 404}), 404
 
     data = request.get_json(silent=True)
@@ -612,9 +653,9 @@ def create_general_escalation_request() -> Response | tuple[Response, int]:
     }
     escalation = EscalationRequest(**kwargs)
     db.session.add(escalation)
-    db.session.commit()
-
+    db.session.flush()
     _notify_custodians_of_new_media_type(escalation, payload_dict)
+    db.session.commit()
 
     return jsonify({"success": True, "data": {**escalation.to_dict(), "target_entity": _resolve_target_entity(escalation)}}), 201
 
@@ -884,8 +925,7 @@ def resolve_escalation_request(escalation_id: int) -> Response | tuple[Response,
         escalation.resolved_by = user_id
         escalation.resolved_at = datetime.now(UTC)
         escalation.resolution_note = resolution_note
-        resp_data = escalation.to_dict()
-        db.session.commit()
+        db.session.flush()
 
         try:
             from app.core.notifications import create_notification
@@ -910,6 +950,9 @@ def resolve_escalation_request(escalation_id: int) -> Response | tuple[Response,
                 )
         except Exception as notif_err:
             logger.warning("Failed to emit escalation resolution notification: %s", notif_err)
+
+        resp_data = escalation.to_dict()
+        db.session.commit()
 
         return jsonify({"success": True, "data": resp_data})
     except SQLAlchemyError:

@@ -115,6 +115,33 @@ else
     exit 1
 fi
 
+CRON_DIR="${IQOQO_CRON_DIR:-/etc/cron.d}"
+
+install_cron_file() {
+  local cron_name="$1"
+  local cron_line="$2"
+  local target_file="${CRON_DIR}/${cron_name}"
+  if [ ! -d "${CRON_DIR}" ] || [ ! -w "${CRON_DIR}" ]; then
+    echo "ERROR: ${CRON_DIR} is not writable. Re-run with sudo (e.g., sudo $0 ${CMD})." >&2
+    exit 1
+  fi
+  (
+    umask 022
+    printf '%s\n' "${cron_line}" > "${target_file}"
+    chmod 0644 "${target_file}"
+  )
+}
+
+remove_cron_file() {
+  local cron_name="$1"
+  local target_file="${CRON_DIR}/${cron_name}"
+  if [ ! -d "${CRON_DIR}" ] || [ ! -w "${CRON_DIR}" ]; then
+    echo "ERROR: ${CRON_DIR} is not writable. Re-run with sudo (e.g., sudo $0 ${CMD})." >&2
+    exit 1
+  fi
+  rm -f "${target_file}"
+}
+
 case "${CMD}" in
   install)
     # The remote is only passed through for the rclone backend. Under S3 the
@@ -128,8 +155,7 @@ case "${CMD}" in
     else
         echo "Installing daily 03:00 cron job (backend: s3, bucket: ${S3_BUCKET_BACKUP})..."
     fi
-    echo "0 3 * * * root cd ${PROJECT_DIR} && ${CRON_CMD} >> /var/log/iqoqo_backup.log 2>&1" | \
-      docker run --rm -i -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c 'cat > /etc/cron.d/iqoqo-backup'
+    install_cron_file "iqoqo-backup" "0 3 * * * root cd ${PROJECT_DIR} && ${CRON_CMD} >> /var/log/iqoqo_backup.log 2>&1"
     echo "Done. Next run: tonight at 03:00."
     ;;
   archive-install|install-archive)
@@ -142,18 +168,17 @@ case "${CMD}" in
     else
         echo "Installing monthly 04:00 cron job (backend: s3, bucket: ${TARGET_S3_BUCKET})..."
     fi
-    echo "0 4 1 * * root cd ${PROJECT_DIR} && ${CRON_CMD} >> /var/log/iqoqo_archive.log 2>&1" | \
-      docker run --rm -i -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c 'cat > /etc/cron.d/iqoqo-archive'
+    install_cron_file "iqoqo-archive" "0 4 1 * * root cd ${PROJECT_DIR} && ${CRON_CMD} >> /var/log/iqoqo_archive.log 2>&1"
     echo "Done. Next run: 1st of month at 04:00."
     ;;
   uninstall)
     echo "Removing iQoQo backup cron job..."
-    docker run --rm -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c 'rm -f /etc/cron.d/iqoqo-backup'
+    remove_cron_file "iqoqo-backup"
     echo "Done."
     ;;
   archive-uninstall|uninstall-archive)
     echo "Removing iQoQo archive cron job..."
-    docker run --rm -v /etc/cron.d:/etc/cron.d --entrypoint sh alpine -c 'rm -f /etc/cron.d/iqoqo-archive'
+    remove_cron_file "iqoqo-archive"
     echo "Done."
     ;;
   *)

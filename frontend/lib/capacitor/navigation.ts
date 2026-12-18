@@ -71,6 +71,13 @@ export function parseAppUrl(rawUrl: string): { path: string; token: string | nul
 }
 
 /**
+ * Return whether a relative navigation target is a safe same-origin route path.
+ */
+function isSafeRelativeRoute(path: string): boolean {
+  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\");
+}
+
+/**
  * Handle notification or internal route routing on native mobile.
  * Navigates directly if within app boundary, otherwise opens external browser.
  *
@@ -81,16 +88,24 @@ export function navigateDeepLink(targetUrl: string, router: NavigationRouter): v
   if (!targetUrl) return;
 
   if (targetUrl.startsWith("/")) {
+    if (!isSafeRelativeRoute(targetUrl)) {
+      return;
+    }
     router.push(targetUrl);
+    return;
+  }
+
+  if (targetUrl.includes("\\")) {
     return;
   }
 
   if (targetUrl.startsWith("iqoqo://") || targetUrl.startsWith("intent://")) {
     const { path } = parseAppUrl(targetUrl);
-    if (path && path !== "/") {
+    if (path && path !== "/" && isSafeRelativeRoute(path)) {
       router.push(path);
       return;
     }
+    return;
   }
 
   try {
@@ -98,14 +113,17 @@ export function navigateDeepLink(targetUrl: string, router: NavigationRouter): v
     // If destination matches current domain or local dummy host, route internally
     if (typeof window !== "undefined" && (parsed.host === window.location.host || parsed.host === "app.iqoqo.local")) {
       const internalPath = parsed.pathname + parsed.search + parsed.hash;
-      router.push(internalPath);
+      if (isSafeRelativeRoute(internalPath)) {
+        router.push(internalPath);
+      }
       return;
     }
-    // External link: open in system browser
-    openExternalUrl(targetUrl).catch(() => {});
+    // Only open external http/https links in system browser
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      openExternalUrl(targetUrl).catch(() => {});
+    }
   } catch {
-    // If not a valid URL, fallback to pushing path directly
-    router.push(targetUrl);
+    // Reject protocol-relative or ambiguous non-relative targets
   }
 }
 

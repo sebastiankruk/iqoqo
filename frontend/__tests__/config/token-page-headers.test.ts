@@ -68,4 +68,15 @@ describe("token-bearing route headers", () => {
     expect(accountHeadersRule()).toContain('key: "X-Robots-Tag"');
     expect(accountHeadersRule()).toContain('key: "X-Content-Type-Options", value: "nosniff"');
   });
+
+  it("secures /household/join/:path* invite tokens with Referrer-Policy: no-referrer and anti-framing", () => {
+    const source = readFileSync(configPath, "utf-8");
+    const start = source.indexOf('source: "/household/join/:path*"');
+    expect(start, "next.config.ts must declare headers for /household/join/:path*").toBeGreaterThan(-1);
+    const end = source.indexOf("]", start);
+    const block = source.slice(start, end === -1 ? undefined : end);
+    expect(block).toContain('key: "Referrer-Policy", value: "no-referrer"');
+    expect(block).toContain('key: "X-Frame-Options", value: "DENY"');
+    expect(block).toMatch(/key: "Cache-Control", value: "[^"]*no-store/);
+  });
 });

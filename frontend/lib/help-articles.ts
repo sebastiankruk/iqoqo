@@ -120,6 +120,7 @@ You don't need a degree in library science to use iqoqo—when you scan a barcod
 6. **Interactive FRBR Visual Relation Graph (\`/graph\`):** Click **Explore Graph** on any Work, Expression, Manifestation, Item, Contributor, or Series page—or switch to **Library Mode** (\`?mode=library\`) and search roots with **GraphRootPicker**—to traverse 1–6 hop connections (\`MAX_GRAPH_NODES_DEEP=220\`, \`MAX_GRAPH_EDGES_CEILING=800\`) across the WEMI hierarchy, multi-series memberships, sub-parts, board game expansions, cross-media derivatives (\`WorkRelation\`), contributors, attached maps, and deduplicated Linked Open Data (\`lod:{digest}\`) authorities, all strictly filtered by your visibility and \`FederationConsent\` permissions.
 7. **Reading Sessions, Edition Stats, Contributed Covers & Compact Shelves:** Track focused reading sessions (\`Log Session\`) directly on your physical Item (minutes read, pages covered, private session notes, elapsed days), while contributing anonymously to edition-level readership metrics and monthly timelines (**ManifestationStatsCard**) alongside multi-image contributed cover scans (**ManifestationCoversGallery**). On the Dashboard, Currently Reading and Wish List strips appear as clean, cover-first compact tiles (**CompactMediaTile**).
 8. **Physical Shelf Locations, Strict \`F2\`/\`F3\` RDF & Multi-Server Mobile Switching:** Record where your physical copy sits (\`physical_location\`) via the Taxonomy Editor, filter \`/collection?location=...\`, or update up to \`100\` items via Bulk Actions. Language (\`schema:inLanguage\`), topic tags (\`sioc:topic\`), and concert events live strictly on **Expression (\`F2\`)** rather than **Manifestation (\`F3\`)**, keeping SPARQL and JSON-LD exports semantically pure; on mobile Capacitor Android/iOS builds, switch cleanly between saved libraries (\`ServerProfile[]\`) from the Footer switcher with isolated tokens and offline caches.
+9. **Decimal Multi-Series Navigation & Ordered Series Shelves:** Works belonging to multiple series expose independent \`← Previous / Next →\` bars across \`/work/[id]\`, \`/manifestation/[id]\`, and \`/item/[id]\` using fractional positions (\`sequence_order\`, e.g. \`1.5\`) and scoped \`schema:ListItem\` triples (\`[series_uri]#entry-[work_id]\`), while series container Work pages show completion progress, ownership/read/wishlist badges, inline curation, and non-hallucinating Wikidata/TMDB/ISBN retrieval.
 `,
       pl: `Większość aplikacji do katalogowania powstała na prostym, płaskim założeniu: jeden kod kreskowy to jeden wiersz w bazie danych. Jeśli zeskanujesz wydanie kieszonkowe *Diuny* Franka Herberta, dostajesz wiersz w tabeli. Jeśli kupisz jubileuszowe wydanie w twardej oprawie, otrzymujesz drugi, całkowicie odrębny wpis. A gdy posiadasz jeszcze audiobook, film na Blu-ray z 2021 roku oraz grę planszową *Dune: Imperium*, tradycyjna aplikacja traktuje je jako pięć obcych sobie pozycji zaśmiecających wirtualną półkę.
 
@@ -207,6 +208,7 @@ Nie musisz mieć doktoratu z bibliotekoznawstwa, aby korzystać z iqoqo — podc
 6. **Interaktywny Graf Relacji FRBR (\`/graph\`):** Kliknij **Eksploruj graf** na stronie dowolnego Dzieła, Ekspresji, Manifestacji, Egzemplarza, Twórcy lub Serii — albo włącz tryb całej biblioteki (\`?mode=library\`) z wyszukiwarką **GraphRootPicker** — aby badać powiązania (1–6 skoków, adaptacyjne limity do \`220\` węzłów i \`800\` krawędzi) między poziomami WEMI, seriami, częściami, dodatkami do gier, relacjami między mediami (\`WorkRelation\`), twórcami, załącznikami mapowymi oraz zdeduplikowanymi powiązaniami LOD (\`lod:{digest}\`), zgodnie z uprawnieniami widoczności i \`FederationConsent\`.
 7. **Sesje czytania, statystyki wydania, galeria okładek i kompaktowe półki:** Rejestruj sesje czytania na karcie fizycznego Egzemplarza (czas, strony, prywatne notatki, dni czytania), anonimowo zasilając statystyki popularności wydania (**ManifestationStatsCard**), i przeglądaj dodane skany okładek w **ManifestationCoversGallery**. Na Pulpicie półki „Teraz czytane” i „Lista życzeń” prezentują zwarte, czytelne kafelki okładek (**CompactMediaTile**).
 8. **Lokalizacje na półkach, czystość RDF (\`F2\`/\`F3\`) i wiele serwerów w aplikacji mobilnej:** Przypisuj lokalizację fizyczną (\`physical_location\`) w Edytorze Taksonomii, filtruj \`/collection?location=...\`, i przenoś do \`100\` egzemplarzy naraz w akcjach grupowych. Język (\`schema:inLanguage\`), tagi tematyczne (\`sioc:topic\`) oraz koncerty są przypisane wyłącznie do **Ekspresji (\`F2\`)**, a nie **Manifestacji (\`F3\`)**; w aplikacji mobilnej Android/iOS przełączaj się między wieloma zapisanymi serwerami z izolacją tokenów i pamięci offline.
+9. **Wielokanałowa nawigacja po seriach z numeracją dziesiętną:** Dzieła należące do wielu serii jednocześnie wyświetlają niezależne paski \`← Poprzednia / Następna →\` na stronach \`/work/[id]\`, \`/manifestation/[id]\` i \`/item/[id]\` z pozycjami ułamkowymi (\`sequence_order\`, np. \`1.5\`) oraz węzłami \`schema:ListItem\` (\`[series_uri]#entry-[work_id]\`), a strony kontenerów serii prezentują pasek postępu kolekcji, edycję kolejności oraz wzbogacanie z Wikidanych, TMDB i MARC/OpenLibrary.
 `,
     },
   },
@@ -570,6 +572,19 @@ What do you do with items that never had a barcode in the first place—like a 1
 1. **Local Inventory Barcodes:** Every Item in iqoqo can be assigned a unique **Local Barcode / Inventory Tag** in the Item Editor.
 2. **Printable QR Labels:** Open any Item's detail page and click the **QR Code** button in the sidebar. iqoqo generates a high-contrast, printable QR label containing the item's canonical identifier and title.
 3. **Instant Scan-to-Item Resolution:** Stick that QR code inside the book cover or on the side of the board game box. Next time you open the Scanner and point your camera at that QR code, iqoqo bypasses external metadata lookups and jumps **directly to your exact physical copy**—ready for you to lend it out, mark it returned, or update its reading status!
+
+---
+
+## 6. Social Discovery Hub (\`/friends\`) & Per-Friend Shelf Filtering
+
+* **People & Collections Hub (\`/friends\`):** Open **Friends & Collections** from your user avatar menu to search discoverable \`public\` and \`friends_only\` local collectors without exposing private accounts or emails, resolve federated \`@user@domain\` handles via WebFinger, browse the Community Directory, and click straight into accepted friends' collections (\`/u/[username]\` or federated outboxes).
+* **One-Click Friend Requests & Filtering:** Visiting any public collector's \`/u/[username]\` page lets signed-in users send or accept friend requests inline and jump into \`/collection?scope=friends&owner_username=[friend]\`, where the friend selector filters shelves across all active facets!
+
+---
+
+## 7. Family / Home Shared Household Collections (\`/household\`)
+
+* **FRBR-Pure Home Library (\`/household\`):** Create a Household group from your user avatar menu (**Home / Household**) and invite family members via SHA-256 hashed single-use/multi-use invite links (\`/household/join/[token]\`, guarded by \`Referrer-Policy: no-referrer\` and explicit POST confirmation). Every copy keeps its individual owner provenance while gaining shared **Home / Family** browsing (\`/collection?scope=household\`), shared **Physical Location** shelf editing, household-aware duplicate warnings during \`/scan\`, and isolated **My Reading Status / Session** logs per household member.
 `,
       pl: `Na pierwszy rzut oka iqoqo wygląda jak spokojny, osobisty katalog Twoich zbiorów. Wystarczy jednak zajrzeć nieco głębiej, aby odkryć bogaty zestaw narzędzi ochrony prywatności, precyzyjne mechanizmy udostępniania oraz wielopoziomowe funkcje społecznościowe stworzone z myślą o rodzinach, klubach kolekcjonerskich i sieci znajomych w federacji.
 
@@ -663,6 +678,19 @@ Co zrobić z pozycjami, które nigdy nie miały fabrycznego kodu kreskowego — 
 1. **Lokalne kody kreskowe:** Każdemu Egzemplarzowi w iqoqo możesz nadać własny kod inwentarzowy w Edytorze egzemplarza.
 2. **Drukowalne etykiety QR:** Otwórz stronę Egzemplarza i kliknij przycisk **Kod QR** w panelu bocznym. iqoqo wygeneruje czytelną etykietę z kodem QR zawierającą tytuł i unikalny identyfikator.
 3. **Natychmiastowe rozpoznawanie w Skanerze:** Naklej kod QR wewnątrz okładki lub na pudełku z grą. Następnym razem, gdy skierujesz aparat Skanera na ten kod, iqoqo pominie przeszukiwanie zewnętrznych baz i otworzy **dokładnie Twój fizyczny egzemplarz** — gotowy do oznaczenia wypożyczenia lub zmiany statusu czytania!
+
+---
+
+## 6. Centrum znajomych (\`/friends\`) i filtrowanie półek konkretnego znajomego
+
+* **Centrum znajomych i kolekcji (\`/friends\`):** Otwórz **Znajomi i kolekcje** z menu awatara, aby wyszukiwać kolekcjonerów o widoczności \`public\` i \`friends_only\` (bez ujawniania kont prywatnych ani adresów e-mail), odpytywać zdalne konta \`@user@domena\` przez WebFinger, przeglądać Katalog społeczności oraz przechodzić wprost do półek zaakceptowanych znajomych (\`/u/[username]\` lub kolekcji federacyjnych).
+* **Zaproszenia z poziomu profilu i filtrowanie w kolekcji:** Na stronie \`/u/[username]\` zalogowani użytkownicy mogą jednym kliknięciem wysłać lub zaakceptować zaproszenie oraz przejść do widoku \`/collection?scope=friends&owner_username=[znajomy]\`, gdzie selektor znajomego zawęża wyniki we wszystkich aktywnych fasetkach!
+
+---
+
+## 7. Wspólna kolekcja domowa / rodzinna (\`/household\`)
+
+* **Domowa biblioteka zgodna z FRBR (\`/household\`):** Utwórz Gospodarstwo domowe z menu awatara (**Dom i rodzina**) i zapraszaj bliskich bezpiecznymi linkami haszowanymi SHA-256 (\`/household/join/[token]\`, z nagłówkiem \`Referrer-Policy: no-referrer\` i jawnym potwierdzeniem POST). Każdy egzemplarz zachowuje indywidualnego właściciela, zyskując wspólny widok **Dom / Rodzina** (\`/collection?scope=household\`), wspólną edycję **Lokalizacji fizycznej** na półkach, ostrzeżenia przed duplikatami podczas skanowania (\`/scan\`) oraz niezależne śledzenie statusu i sesji czytania (**Mój status czytania**) dla każdego domownika.
 `,
     },
   },
@@ -1115,6 +1143,15 @@ Before merging complex Works or untangling Series and Expansion links, click **E
 * **Recenter & Verify:** Highlight nodes by label, click any node to inspect metadata or **Recenter Graph on This Node**, and verify that expansions (\`is_expansion_of\`), cross-media adaptations (\`WorkRelation\`), multi-volume parts (\`WorkPart\`), and accepted \`SemanticLink\`s point to the intended FRBR tier.
 
 ![Interactive FRBR Visual Relation Graph Traversal and Visibility Engine](/images/help/08-frbr-visual-relation-graph.svg)
+
+---
+
+## 10. Multi-Series Decimal Ordering & Automated Enrichment
+
+Use inline curator tools on Work pages or the \`series\` C176 Nightly ETL plugin to manage multi-series continuity cleanly:
+
+* **Decimal Positions & Custom Labels:** Assign fractional values like \`0.5\` or \`1.5\` plus optional \`volume_label\` strings (e.g. \`Novella 1.5\`, \`Tom 4\`) via \`POST /api/works/[id]/series\` or the Series Shelf **Curate Order** (\`PATCH /api/works/[series_id]/series-entries/reorder\`) editor.
+* **Manual Precedence Over Automation:** Triggering **Fetch Series Info** (\`POST /api/works/[id]/series/fetch\`) queries Wikidata (\`P179\` / \`P1545\`), TMDB collections, OpenLibrary, and BN MARC \`490\`/\`830\` fields while staging payloads in the Metadata Lake—never overwriting \`source="manual"\` curator entries.
 `,
       pl: `Witaj w zespole Kustoszy! Choć automatyczny potok pobierania danych w iqoqo bez trudu radzi sobie z 90% codziennych skanów kodów kreskowych, odpytując OpenLibrary, Google Books, Discogs, MusicBrainz, BoardGameGeek (BGG), IGDB i TMDB, prawdziwa siła katalogu semantycznego tkwi w modelowaniu **nietrywialnych 10%**.
 
@@ -1287,6 +1324,15 @@ Przed scalaniem złożonych Dzieł lub porządkowaniem relacji serii i dodatków
 * **Wyśrodkowanie i weryfikacja:** Wyróżniaj węzły po nazwie, przełączaj centrum grafu na wybrany węzeł i sprawdzaj poprawność powiązań zanim zatwierdzisz scalenie lub edycję.
 
 ![Interaktywny Graf Relacji FRBR (/graph): silnik trawersowania BFS i kontrola widoczności](/images/help/08-frbr-visual-relation-graph.svg)
+
+---
+
+## 10. Kolejność dziesiętna w seriach i automatyczne pobieranie
+
+Zarządzaj seriami bezpośrednio ze strony Dzieła lub za pomocą wtyczki nocnego ETL \`series\` (C176):
+
+* **Pozycje ułamkowe i etykiety tomów:** Przypisuj wartości dziesiętne jak \`0.5\` czy \`1.5\` oraz własne \`volume_label\` (np. \`Nowela 1.5\`, \`Tom 4\`) przez \`POST /api/works/[id]/series\` albo przycisk **Edytuj kolejność** na Półce Serii (\`PATCH /api/works/[series_id]/series-entries/reorder\`).
+* **Ochrona ręcznej kurateli:** Uruchomienie **Pobierz info o serii** (\`POST /api/works/[id]/series/fetch\`) odpytuje Wikidane (\`P179\` / \`P1545\`), kolekcje TMDB, OpenLibrary i pola MARC \`490\`/\`830\` BN z zapisem do Metadata Lake — nigdy nie nadpisując ręcznych wpisów kustosza (\`source="manual"\`).
 `,
     },
   },

@@ -1,24 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
- Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
+  Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
 
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU Affero General Public License as published
- by the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
 
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU Affero General Public License for more details.
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
 
- You should have received a copy of the GNU Affero General Public License
- along with this program.  If not, see <https://www.gnu.org/licenses/>
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.3.3 Architecture Blueprint -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1060" width="1600" height="1060" role="img" aria-labelledby="bp2-title bp2-desc">
-  <title id="bp2-title">Blueprint 2 — FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions (iqoqo v1.3.3)</title>
-  <desc id="bp2-desc">Domain class and conceptual ER diagram showing the four-tier WEMI backbone (F1 Work, F2 Expression, F3 Manifestation, F5 Item), left-side domain extensions, and right-side contributions, SemanticLink across 4 tiers, and rollups.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1080" width="1600" height="1080" role="img" aria-labelledby="bp2-title bp2-desc">
+  <title id="bp2-title">Blueprint 2 — FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions (iqoqo v1.4.0)</title>
+  <desc id="bp2-desc">Domain class and conceptual ER diagram showing the four-tier WEMI backbone (F1 Work, F2 Expression, F3 Manifestation, F5 Item with Household and UserItemReadingState), WorkSeriesMembership decimal sequence and scoped schema:CreativeWorkSeries/ListItem, and 4-tier Linked Open Data.</desc>
   <defs>
     <pattern id="grid2" width="24" height="24" patternUnits="userSpaceOnUse">
       <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#efeae1" stroke-width="1"/>
@@ -51,274 +50,284 @@
   </style>
 
   <!-- Canvas Background -->
-  <rect width="1600" height="1060" fill="#fbf9f5"/>
-  <rect width="1600" height="1060" fill="url(#grid2)"/>
+  <rect width="1600" height="1080" fill="#fbf9f5"/>
+  <rect width="1600" height="1080" fill="url(#grid2)"/>
 
   <!-- Header -->
   <text x="36" y="42" class="font-sans title-main">Blueprint 2 — FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions</text>
-  <text x="36" y="62" class="font-sans subtitle">WEMI Backbone (F1 Work -&gt; F2 Expression -&gt; F3 Manifestation -&gt; F5 Item) • Serials, Containers, Cross-Media Links &amp; 4-Tier Linked Open Data</text>
+  <text x="36" y="62" class="font-sans subtitle">WEMI Backbone (F1 Work -&gt; F2 Expression -&gt; F3 Manifestation -&gt; F5 Item) • Decimal Multi-Series (C189), Household Reading States (C190) &amp; 4-Tier LOD</text>
   <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
   <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
-  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.3.3</text>
+  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.4.0</text>
 
   <!-- LEFT ZONE: DOMAIN EXTENSIONS -->
-  <rect x="36" y="84" width="404" height="894" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="36" y="84" width="404" height="914" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
   <rect x="52" y="96" width="40" height="18" rx="4" fill="#c2410c"/>
   <text x="72" y="109" text-anchor="middle" class="font-sans badge-text">EXT</text>
   <text x="102" y="109" class="font-sans zone-title">Specialized Domain Extensions</text>
 
   <!-- Card 1: WorkRelation & WorkLinkCandidate -->
-  <rect x="52" y="128" width="372" height="156" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="66" y="139" width="76" height="18" rx="4" fill="#c2410c"/>
-  <text x="104" y="152" text-anchor="middle" class="font-sans badge-text">DERIVATIVE</text>
-  <text x="150" y="152" class="font-sans card-title">WorkRelation &amp; WorkLinkCandidate</text>
-  <text x="66" y="173" class="font-sans card-tech">frbroo:R2_is_derivative_of / schema:isBasedOn</text>
-  <text x="66" y="191" class="font-sans card-body">• Work -&gt; Work links: adaptation_of, based_on,</text>
-  <text x="74" y="207" class="font-sans card-body">sequel_to, prequel_to, spin_off_of, remake_of</text>
-  <text x="66" y="225" class="font-sans card-body">• Heuristic discovery + optional Ollama tie-breaker</text>
-  <text x="66" y="243" class="font-sans card-body">• Triage queue in /admin/work-links</text>
+  <rect x="52" y="124" width="372" height="148" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="66" y="135" width="76" height="18" rx="4" fill="#c2410c"/>
+  <text x="104" y="148" text-anchor="middle" class="font-sans badge-text">DERIVATIVE</text>
+  <text x="150" y="148" class="font-sans card-title">WorkRelation &amp; WorkLinkCandidate</text>
+  <text x="66" y="168" class="font-sans card-tech">frbroo:R2_is_derivative_of / schema:isBasedOn</text>
+  <text x="66" y="186" class="font-sans card-body">• Work -&gt; Work: adaptation_of, based_on, sequel_to,</text>
+  <text x="74" y="202" class="font-sans card-body">prequel_to, spin_off_of, remake_of</text>
+  <text x="66" y="220" class="font-sans card-body">• Heuristic discovery + optional Ollama tie-breaker</text>
+  <text x="66" y="238" class="font-sans card-body">• Triage queue in /admin/work-links</text>
 
   <!-- Card 2: F18_Serial_Work -->
-  <rect x="52" y="298" width="372" height="132" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow2)"/>
-  <rect x="66" y="309" width="36" height="18" rx="4" fill="#1e293b"/>
-  <text x="84" y="322" text-anchor="middle" class="font-sans badge-text">F18</text>
-  <text x="110" y="322" class="font-sans card-title">F18_Serial_Work (Periodicals)</text>
-  <text x="66" y="343" class="font-sans card-tech">Work.work_kind="serial" • iqoqo:SerialWork</text>
-  <text x="66" y="361" class="font-sans card-body">• Groups magazine/journal issues under issn / eissn</text>
-  <text x="66" y="379" class="font-sans card-body">• Manifestation issues: issue_number, volume,</text>
-  <text x="74" y="395" class="font-sans card-body">cumulative_issue_number, ean_addon, full_barcode</text>
+  <rect x="52" y="284" width="372" height="128" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow2)"/>
+  <rect x="66" y="295" width="36" height="18" rx="4" fill="#1e293b"/>
+  <text x="84" y="308" text-anchor="middle" class="font-sans badge-text">F18</text>
+  <text x="110" y="308" class="font-sans card-title">F18_Serial_Work (Periodicals)</text>
+  <text x="66" y="328" class="font-sans card-tech">Work.work_kind="serial" • iqoqo:SerialWork</text>
+  <text x="66" y="346" class="font-sans card-body">• Groups magazine/journal issues under issn / eissn</text>
+  <text x="66" y="364" class="font-sans card-body">• Manifestation issues: issue_number, volume,</text>
+  <text x="74" y="380" class="font-sans card-body">cumulative_issue_number, ean_addon, full_barcode</text>
 
-  <!-- Card 3: WorkPart & WorkSeriesMembership -->
-  <rect x="52" y="444" width="372" height="132" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow2)"/>
-  <rect x="66" y="455" width="44" height="18" rx="4" fill="#1e293b"/>
-  <text x="88" y="468" text-anchor="middle" class="font-sans badge-text">PART</text>
-  <text x="118" y="468" class="font-sans card-title">WorkPart &amp; WorkSeriesMembership</text>
-  <text x="66" y="489" class="font-sans card-tech">schema:hasPart &amp; Ordered Multi-Series</text>
-  <text x="66" y="507" class="font-sans card-body">• Whole-part anthology links (Container -&gt; Part Work)</text>
-  <text x="66" y="525" class="font-sans card-body">• Multi-series memberships with decimal sequence</text>
-  <text x="74" y="541" class="font-sans card-body">numbers (e.g. 1.5, 8) and series Work navigation</text>
+  <!-- Card 3: WorkPart & WorkSeriesMembership (C189 UPDATED) -->
+  <rect x="52" y="424" width="372" height="182" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" filter="url(#shadow2)"/>
+  <rect x="66" y="435" width="52" height="18" rx="4" fill="#c2410c"/>
+  <text x="92" y="448" text-anchor="middle" class="font-sans badge-text">C189</text>
+  <text x="126" y="448" class="font-sans card-title">WorkPart &amp; WorkSeriesMembership</text>
+  <text x="66" y="468" class="font-sans card-tech">schema:hasPart • schema:CreativeWorkSeries</text>
+  <text x="66" y="486" class="font-sans card-body">• Whole-part anthology links (Container -&gt; Part Work)</text>
+  <text x="66" y="504" class="font-sans card-body">• Columns: sequence_order Numeric(10,3), volume_label,</text>
+  <text x="74" y="520" class="font-sans card-body">source, external_series_id (Wikidata/TMDB/OL/BN)</text>
+  <rect x="66" y="532" width="344" height="60" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="76" y="549" class="font-sans card-title" font-size="10.5" fill="#9a3412">Scoped Series RDF (v1.4.0)</text>
+  <text x="76" y="566" class="font-sans card-body" font-size="10">Emits schema:CreativeWorkSeries + scoped</text>
+  <text x="76" y="581" class="font-sans card-body" font-size="10">schema:ListItem (&lt;series_uri&gt;#entry-&lt;work_id&gt;)</text>
 
   <!-- Card 4: F16_Container_Work & SHACL -->
-  <rect x="52" y="590" width="372" height="172" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow2)"/>
-  <rect x="66" y="601" width="36" height="18" rx="4" fill="#1e293b"/>
-  <text x="84" y="614" text-anchor="middle" class="font-sans badge-text">F16</text>
-  <text x="110" y="614" class="font-sans card-title">F16_Container_Work &amp; Aggregations</text>
-  <text x="66" y="635" class="font-sans card-tech">LEGO Sets (10318-1) &amp; Board Game Boxes</text>
-  <text x="66" y="653" class="font-sans card-body">• ContainerAggregation: rulebooks, pieces, stored items</text>
-  <rect x="66" y="676" width="344" height="68" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.2" stroke-dasharray="4 3"/>
-  <rect x="76" y="685" width="96" height="16" rx="4" fill="#b91c1c"/>
-  <text x="124" y="696" text-anchor="middle" class="font-sans badge-text" font-size="9">SHACL GUARD</text>
-  <text x="180" y="697" class="font-sans card-title" font-size="11" fill="#991b1b">WorkExpansionLink (F15)</text>
-  <text x="76" y="715" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Expansion Work -&gt; Base Game (is_expansion_of)</text>
-  <text x="76" y="731" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Blocks simultaneous ContainerAggregation cycles</text>
+  <rect x="52" y="618" width="372" height="172" rx="8" fill="#ffffff" stroke="#e2dcd0" filter="url(#shadow2)"/>
+  <rect x="66" y="629" width="36" height="18" rx="4" fill="#1e293b"/>
+  <text x="84" y="642" text-anchor="middle" class="font-sans badge-text">F16</text>
+  <text x="110" y="642" class="font-sans card-title">F16_Container_Work &amp; Aggregations</text>
+  <text x="66" y="663" class="font-sans card-tech">LEGO Sets (10318-1) &amp; Board Game Boxes</text>
+  <text x="66" y="681" class="font-sans card-body">• ContainerAggregation: rulebooks, pieces, stored items</text>
+  <rect x="66" y="704" width="344" height="68" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <rect x="76" y="713" width="96" height="16" rx="4" fill="#b91c1c"/>
+  <text x="124" y="724" text-anchor="middle" class="font-sans badge-text" font-size="9">SHACL GUARD</text>
+  <text x="180" y="725" class="font-sans card-title" font-size="11" fill="#991b1b">WorkExpansionLink (F15)</text>
+  <text x="76" y="743" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Expansion Work -&gt; Base Game (is_expansion_of)</text>
+  <text x="76" y="759" class="font-sans card-body" font-size="10" fill="#7f1d1d">• Blocks simultaneous ContainerAggregation cycles</text>
 
   <!-- Card 5: UserWorkIntent -->
-  <rect x="52" y="776" width="372" height="184" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="66" y="787" width="48" height="18" rx="4" fill="#0f766e"/>
-  <text x="90" y="800" text-anchor="middle" class="font-sans badge-text">INTENT</text>
-  <text x="122" y="800" class="font-sans card-title">UserWorkIntent (Wishlist)</text>
-  <text x="66" y="821" class="font-sans card-tech">User -&gt; Work / Manifestation (Optional)</text>
-  <text x="66" y="841" class="font-sans card-body">• Virtual wishlist items (negative IDs -1, -2 in UI)</text>
-  <text x="66" y="861" class="font-sans card-body">• Statuses: PROGRESS_STATUSES + fulfilled</text>
-  <text x="66" y="881" class="font-sans card-body">• Auto-fulfilled on physical Item acquisition</text>
-  <text x="66" y="901" class="font-sans card-body">• Contributes to per-user Work Reading Rollup</text>
+  <rect x="52" y="802" width="372" height="178" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="66" y="813" width="48" height="18" rx="4" fill="#0f766e"/>
+  <text x="90" y="826" text-anchor="middle" class="font-sans badge-text">INTENT</text>
+  <text x="122" y="826" class="font-sans card-title">UserWorkIntent (Wishlist)</text>
+  <text x="66" y="847" class="font-sans card-tech">User -&gt; Work / Manifestation (Optional)</text>
+  <text x="66" y="866" class="font-sans card-body">• Virtual wishlist items (negative IDs -1, -2 in UI)</text>
+  <text x="66" y="885" class="font-sans card-body">• Statuses: PROGRESS_STATUSES + fulfilled</text>
+  <text x="66" y="904" class="font-sans card-body">• Auto-fulfilled on physical Item acquisition</text>
+  <text x="66" y="923" class="font-sans card-body">• Contributes to per-user Work Reading Rollup</text>
 
   <!-- CENTER ZONE: CORE WEMI BACKBONE -->
-  <rect x="484" y="84" width="572" height="894" rx="14" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="484" y="84" width="572" height="914" rx="14" fill="#eef3f8" stroke="#9fb3c8" stroke-width="1.2" stroke-dasharray="5 3"/>
   <rect x="500" y="96" width="48" height="18" rx="4" fill="#1e293b"/>
   <text x="524" y="109" text-anchor="middle" class="font-sans badge-text">WEMI</text>
   <text x="556" y="109" class="font-sans zone-title">Core FRBR / FRBRoo Four-Tier Backbone</text>
 
   <!-- F1 Work -->
-  <rect x="500" y="128" width="540" height="156" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
-  <rect x="514" y="139" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="530" y="152" text-anchor="middle" class="font-sans badge-text">F1</text>
-  <text x="554" y="152" class="font-sans card-title">Work (efrbroo:F1_Work)</text>
-  <rect x="750" y="139" width="136" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="818" y="151" text-anchor="middle" class="font-sans pill-text">catalog.works</text>
-  <rect x="894" y="139" width="134" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="961" y="151" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/works/{id}</text>
-  <text x="514" y="173" class="font-sans card-tech">Abstract Intellectual or Artistic Creation</text>
-  <text x="514" y="191" class="font-sans card-body">• Columns: title, sort_title, issn, eissn, work_kind (serial | container)</text>
-  <text x="514" y="209" class="font-sans card-body">• JSONB meta: authors, categories, raw_payload • GIN index: fts_simple</text>
-  <text x="514" y="227" class="font-sans card-body">• Merge survivor re-points 19 FKs across 13 tables + SemanticLink (20 total)</text>
+  <rect x="500" y="124" width="540" height="150" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
+  <rect x="514" y="135" width="32" height="18" rx="4" fill="#1e293b"/>
+  <text x="530" y="148" text-anchor="middle" class="font-sans badge-text">F1</text>
+  <text x="554" y="148" class="font-sans card-title">Work (efrbroo:F1_Work)</text>
+  <rect x="750" y="135" width="136" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="818" y="147" text-anchor="middle" class="font-sans pill-text">catalog.works</text>
+  <rect x="894" y="135" width="134" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="961" y="147" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/works/{id}</text>
+  <text x="514" y="169" class="font-sans card-tech">Abstract Intellectual or Artistic Creation</text>
+  <text x="514" y="187" class="font-sans card-body">• Columns: title, sort_title, issn, eissn, work_kind (serial | container)</text>
+  <text x="514" y="205" class="font-sans card-body">• JSONB meta: authors, categories, raw_payload • GIN index: fts_simple</text>
+  <text x="514" y="223" class="font-sans card-body">• Merge survivor re-points 19 FKs across 13 tables + SemanticLink (20 total)</text>
 
   <!-- F2 Expression -->
-  <rect x="500" y="330" width="540" height="136" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
-  <rect x="514" y="341" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="530" y="354" text-anchor="middle" class="font-sans badge-text">F2</text>
-  <text x="554" y="354" class="font-sans card-title">Expression (efrbroo:F2_Expression)</text>
-  <rect x="716" y="341" width="160" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="796" y="353" text-anchor="middle" class="font-sans pill-text">catalog.expressions</text>
-  <rect x="884" y="341" width="144" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="956" y="353" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/expressions/{id}</text>
-  <text x="514" y="375" class="font-sans card-tech">Specific Realization (C170 Strict RDF Property Ownership)</text>
-  <text x="514" y="393" class="font-sans card-body">• Columns: work_id, content_type, language (schema:inLanguage),</text>
-  <text x="522" y="409" class="font-sans card-body">kind (live_performance -&gt; schema:MusicEvent), tags (sioc:topic)</text>
-  <text x="514" y="427" class="font-sans card-body">• Strictly separated from F3 Manifestation carrier attributes</text>
+  <rect x="500" y="318" width="540" height="132" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
+  <rect x="514" y="329" width="32" height="18" rx="4" fill="#1e293b"/>
+  <text x="530" y="342" text-anchor="middle" class="font-sans badge-text">F2</text>
+  <text x="554" y="342" class="font-sans card-title">Expression (efrbroo:F2_Expression)</text>
+  <rect x="716" y="329" width="160" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="796" y="341" text-anchor="middle" class="font-sans pill-text">catalog.expressions</text>
+  <rect x="884" y="329" width="144" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="956" y="341" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/expressions/{id}</text>
+  <text x="514" y="363" class="font-sans card-tech">Specific Realization (C170 Strict RDF Property Ownership)</text>
+  <text x="514" y="381" class="font-sans card-body">• Columns: work_id, content_type, language (schema:inLanguage),</text>
+  <text x="522" y="397" class="font-sans card-body">kind (live_performance -&gt; schema:MusicEvent), tags (sioc:topic)</text>
+  <text x="514" y="415" class="font-sans card-body">• Strictly separated from F3 Manifestation carrier attributes</text>
 
   <!-- F3 Manifestation -->
-  <rect x="500" y="512" width="540" height="202" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
-  <rect x="514" y="523" width="32" height="18" rx="4" fill="#1e293b"/>
-  <text x="530" y="536" text-anchor="middle" class="font-sans badge-text">F3</text>
-  <text x="554" y="536" class="font-sans card-title">Manifestation (F3_Manifestation_Product_Type)</text>
-  <rect x="704" y="523" width="170" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="789" y="535" text-anchor="middle" class="font-sans pill-text">catalog.manifestations</text>
-  <rect x="880" y="523" width="148" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="954" y="535" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/manifestations/{id}</text>
-  <text x="514" y="557" class="font-sans card-tech">Published Embodiment &amp; Carrier (C179 Type Sync, frbrer:embodimentOf)</text>
-  <text x="514" y="575" class="font-sans card-body">• Identifiers: isbn13, ean, upc, barcode, full_barcode, ean_addon</text>
-  <text x="514" y="593" class="font-sans card-body">• Carrier &amp; Issue: publisher, format (incl. vcd, cd_dvd_combo), format_type,</text>
-  <text x="522" y="609" class="font-sans card-body">issue_number, cumulative_issue_number, volume, publication_year/month</text>
-  <text x="514" y="627" class="font-sans card-body">• Media &amp; Stats: cover_url, ImageScan gallery, anonymized GROUP BY /stats</text>
-  <rect x="514" y="644" width="512" height="54" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
-  <text x="526" y="663" class="font-sans card-title" font-size="11">MapAttachment &amp; map_insert_present (iqoqo:hasMapAttachment)</text>
-  <text x="526" y="681" class="font-sans card-body" font-size="10">Standalone cartographic_map / atlas metadata + attached cloth/fold-out map scans on Books/Games</text>
+  <rect x="500" y="494" width="540" height="196" rx="8" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" filter="url(#shadow2)"/>
+  <rect x="514" y="505" width="32" height="18" rx="4" fill="#1e293b"/>
+  <text x="530" y="518" text-anchor="middle" class="font-sans badge-text">F3</text>
+  <text x="554" y="518" class="font-sans card-title">Manifestation (F3_Manifestation_Product_Type)</text>
+  <rect x="704" y="505" width="170" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="789" y="517" text-anchor="middle" class="font-sans pill-text">catalog.manifestations</text>
+  <rect x="880" y="505" width="148" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="954" y="517" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/manifestations/{id}</text>
+  <text x="514" y="539" class="font-sans card-tech">Published Embodiment &amp; Carrier (C179 Type Sync, frbrer:embodimentOf)</text>
+  <text x="514" y="557" class="font-sans card-body">• Identifiers: isbn13, ean, upc, barcode, full_barcode, ean_addon</text>
+  <text x="514" y="575" class="font-sans card-body">• Carrier &amp; Issue: publisher, format (incl. vcd, cd_dvd_combo), format_type,</text>
+  <text x="522" y="591" class="font-sans card-body">issue_number, cumulative_issue_number, volume, publication_year/month</text>
+  <text x="514" y="609" class="font-sans card-body">• Media &amp; Stats: cover_url, ImageScan gallery, anonymized GROUP BY /stats</text>
+  <rect x="514" y="624" width="512" height="52" rx="6" fill="#f3efe6" stroke="#d6cfc2"/>
+  <text x="526" y="642" class="font-sans card-title" font-size="11">MapAttachment &amp; map_insert_present (iqoqo:hasMapAttachment)</text>
+  <text x="526" y="659" class="font-sans card-body" font-size="10">Standalone cartographic_map / atlas metadata + attached cloth/fold-out map scans on Books/Games</text>
 
-  <!-- F4/F5 Item -->
-  <rect x="500" y="760" width="540" height="200" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5" filter="url(#shadow2)"/>
-  <rect x="514" y="771" width="44" height="18" rx="4" fill="#c2410c"/>
-  <text x="536" y="784" text-anchor="middle" class="font-sans badge-text">F4/F5</text>
-  <text x="566" y="784" class="font-sans card-title">Item (efrbroo:F5_Item)</text>
-  <rect x="742" y="771" width="134" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
-  <text x="809" y="783" text-anchor="middle" class="font-sans pill-text">inventory.items</text>
-  <rect x="884" y="771" width="144" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="956" y="783" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/items/{id}</text>
-  <text x="514" y="805" class="font-sans card-tech">Tenant-Owned Physical Exemplar &amp; Custody Ledger</text>
-  <text x="514" y="823" class="font-sans card-body">• First-Class Columns: manifestation_id, owner_id, status, collection_status,</text>
-  <text x="522" y="839" class="font-sans card-body">condition, visibility, is_hidden, local_barcode, lent_to_user_id</text>
-  <text x="514" y="857" class="font-sans card-body">• Structured Column: physical_location (iqoqo:physicalLocation, owner-gated)</text>
-  <rect x="514" y="874" width="512" height="68" rx="6" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="526" y="893" class="font-sans card-title" font-size="11" fill="#9a3412">C170 Item Activity &amp; Exemplar State</text>
-  <text x="526" y="911" class="font-sans card-body" font-size="10">• Append-only ledgers: iqoqo:ItemStatusLog &amp; ItemCustodyEvent</text>
-  <text x="526" y="927" class="font-sans card-body" font-size="10">• JSONB meta: iqoqo:ReadingSession, build_status, map_insert_present, notes</text>
+  <!-- F4/F5 Item (C190 UPDATED with Household & UserItemReadingState) -->
+  <rect x="500" y="734" width="540" height="246" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow2)"/>
+  <rect x="514" y="745" width="44" height="18" rx="4" fill="#c2410c"/>
+  <text x="536" y="758" text-anchor="middle" class="font-sans badge-text">F4/F5</text>
+  <text x="566" y="758" class="font-sans card-title">Item (efrbroo:F5_Item)</text>
+  <rect x="742" y="745" width="134" height="18" rx="4" fill="#eff6ff" stroke="#cbd5e1"/>
+  <text x="809" y="757" text-anchor="middle" class="font-sans pill-text">inventory.items</text>
+  <rect x="884" y="745" width="144" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="956" y="757" text-anchor="middle" class="font-sans pill-text" fill="#9a3412">{BASE}/items/{id}</text>
+  <text x="514" y="779" class="font-sans card-tech">Tenant-Owned Physical Exemplar, Household Shelf &amp; Personal Reading State</text>
+  <text x="514" y="797" class="font-sans card-body">• First-Class Columns: manifestation_id, owner_id, household_id, status,</text>
+  <text x="522" y="813" class="font-sans card-body">collection_status, condition, visibility, is_hidden, local_barcode, lent_to_user_id</text>
+  <text x="514" y="831" class="font-sans card-body">• Structured Column: physical_location (iqoqo:physicalLocation, owner/household-gated)</text>
+  <rect x="514" y="844" width="512" height="58" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="526" y="862" class="font-sans card-title" font-size="11" fill="#9a3412">C170 Item Activity &amp; Exemplar State</text>
+  <text x="526" y="879" class="font-sans card-body" font-size="10">• Append-only ledgers: iqoqo:ItemStatusLog &amp; ItemCustodyEvent</text>
+  <text x="526" y="894" class="font-sans card-body" font-size="10">• JSONB meta: iqoqo:ReadingSession, build_status, map_insert_present, notes</text>
+  <rect x="514" y="908" width="512" height="58" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+  <text x="526" y="925" class="font-sans card-title" font-size="11" fill="#0f766e">C190 UserItemReadingState &amp; Household Shared Library</text>
+  <text x="526" y="942" class="font-sans card-body" font-size="10">• inventory.user_item_reading_states isolates per-member status &amp; reading sessions</text>
+  <text x="526" y="957" class="font-sans card-body" font-size="10">• Household / HouseholdMember share shelf physical_location while preserving owner_id</text>
 
   <!-- RIGHT ZONE: ROLES, 4-TIER LOD & ROLLUPS -->
-  <rect x="1100" y="84" width="464" height="894" rx="14" fill="#eef7f6" stroke="#8ec5be" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <rect x="1100" y="84" width="464" height="914" rx="14" fill="#eef7f6" stroke="#8ec5be" stroke-width="1.2" stroke-dasharray="5 3"/>
   <rect x="1116" y="96" width="44" height="18" rx="4" fill="#0f766e"/>
   <text x="1138" y="109" text-anchor="middle" class="font-sans badge-text">ROLES</text>
   <text x="1168" y="109" class="font-sans zone-title">Contributions, 4-Tier LOD &amp; Rollups</text>
 
   <!-- Card R1: FRBRoo Contribution Events -->
-  <rect x="1116" y="128" width="432" height="232" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="1130" y="139" width="56" height="18" rx="4" fill="#0f766e"/>
-  <text x="1158" y="152" text-anchor="middle" class="font-sans badge-text">AGENTS</text>
-  <text x="1194" y="152" class="font-sans card-title">FRBRoo Contribution Events</text>
-  <rect x="1394" y="138" width="142" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1465" y="150" text-anchor="middle" class="font-sans pill-text" fill="#0f766e">/contributors/{id}</text>
+  <rect x="1116" y="124" width="432" height="232" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="1130" y="135" width="56" height="18" rx="4" fill="#0f766e"/>
+  <text x="1158" y="148" text-anchor="middle" class="font-sans badge-text">AGENTS</text>
+  <text x="1194" y="148" class="font-sans card-title">FRBRoo Contribution Events</text>
+  <rect x="1394" y="134" width="142" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="1465" y="146" text-anchor="middle" class="font-sans pill-text" fill="#0f766e">/contributors/{id}</text>
 
-  <rect x="1130" y="168" width="404" height="54" rx="6" fill="#f3efe6"/>
-  <text x="1142" y="186" class="font-sans card-title" font-size="11">WorkContribution (F1 Conception)</text>
-  <text x="1142" y="203" class="font-sans card-body" font-size="10">composer, author, director, designer, creator</text>
+  <rect x="1130" y="164" width="404" height="54" rx="6" fill="#f3efe6"/>
+  <text x="1142" y="182" class="font-sans card-title" font-size="11">WorkContribution (F1 Conception)</text>
+  <text x="1142" y="199" class="font-sans card-body" font-size="10">composer, author, director, designer, creator</text>
 
-  <rect x="1130" y="230" width="404" height="54" rx="6" fill="#f3efe6"/>
-  <text x="1142" y="248" class="font-sans card-title" font-size="11">ExpressionContribution (F2 Realization)</text>
-  <text x="1142" y="265" class="font-sans card-body" font-size="10">translator, narrator, performer, conductor, editor</text>
+  <rect x="1130" y="226" width="404" height="54" rx="6" fill="#f3efe6"/>
+  <text x="1142" y="244" class="font-sans card-title" font-size="11">ExpressionContribution (F2 Realization)</text>
+  <text x="1142" y="261" class="font-sans card-body" font-size="10">translator, narrator, performer, conductor, editor</text>
 
-  <rect x="1130" y="292" width="404" height="54" rx="6" fill="#f3efe6"/>
-  <text x="1142" y="310" class="font-sans card-title" font-size="11">ManifestationContribution (F3 Production)</text>
-  <text x="1142" y="327" class="font-sans card-body" font-size="10">studio, distributor, publisher, producer, manufacturer</text>
+  <rect x="1130" y="288" width="404" height="54" rx="6" fill="#f3efe6"/>
+  <text x="1142" y="306" class="font-sans card-title" font-size="11">ManifestationContribution (F3 Production)</text>
+  <text x="1142" y="323" class="font-sans card-body" font-size="10">studio, distributor, publisher, producer, manufacturer</text>
 
   <!-- Card R2: SemanticLink (4-Tier LOD) -->
-  <rect x="1116" y="374" width="432" height="214" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="1130" y="385" width="44" height="18" rx="4" fill="#0f766e"/>
-  <text x="1152" y="398" text-anchor="middle" class="font-sans badge-text">LOD</text>
-  <text x="1182" y="398" class="font-sans card-title">SemanticLink (4-Tier External LOD)</text>
-  <text x="1130" y="419" class="font-sans card-tech">Polymorphic (entity_type, entity_id) -&gt; External URI (C166)</text>
-  <text x="1130" y="438" class="font-sans card-body">• 4 Curated Tiers: Work, Expression, Manifestation,</text>
-  <text x="1138" y="454" class="font-sans card-body">and Contributor (author LOD strictly on Contributor)</text>
-  <text x="1130" y="473" class="font-sans card-body">• 9 Formal Authorities (Wikidata, VIAF, DBpedia, GeoNames,</text>
-  <text x="1138" y="489" class="font-sans card-body">WordNet, MusicBrainz, Discogs, OpenCollections, BGG)</text>
-  <text x="1138" y="505" class="font-sans card-body">-&gt; Emits owl:sameAs + schema:sameAs</text>
-  <text x="1130" y="524" class="font-sans card-body">• Simple URL (custom_url) -&gt; rdfs:seeAlso + schema:sameAs</text>
-  <text x="1130" y="542" class="font-sans card-body">• Status lifecycle: suggested / accepted / rejected</text>
+  <rect x="1116" y="370" width="432" height="214" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="1130" y="381" width="44" height="18" rx="4" fill="#0f766e"/>
+  <text x="1152" y="394" text-anchor="middle" class="font-sans badge-text">LOD</text>
+  <text x="1182" y="394" class="font-sans card-title">SemanticLink (4-Tier External LOD)</text>
+  <text x="1130" y="415" class="font-sans card-tech">Polymorphic (entity_type, entity_id) -&gt; External URI (C166)</text>
+  <text x="1130" y="434" class="font-sans card-body">• 4 Curated Tiers: Work, Expression, Manifestation,</text>
+  <text x="1138" y="450" class="font-sans card-body">and Contributor (author LOD strictly on Contributor)</text>
+  <text x="1130" y="469" class="font-sans card-body">• 9 Formal Authorities (Wikidata, VIAF, DBpedia, GeoNames,</text>
+  <text x="1138" y="485" class="font-sans card-body">WordNet, MusicBrainz, Discogs, OpenCollections, BGG)</text>
+  <text x="1138" y="501" class="font-sans card-body">-&gt; Emits owl:sameAs + schema:sameAs</text>
+  <text x="1130" y="520" class="font-sans card-body">• Simple URL (custom_url) -&gt; rdfs:seeAlso + schema:sameAs</text>
+  <text x="1130" y="538" class="font-sans card-body">• Status lifecycle: suggested / accepted / rejected</text>
 
   <!-- Card R3: ImageScan Gallery & Stats -->
-  <rect x="1116" y="602" width="432" height="118" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="1130" y="613" width="56" height="18" rx="4" fill="#0f766e"/>
-  <text x="1158" y="626" text-anchor="middle" class="font-sans badge-text">MEDIA</text>
-  <text x="1194" y="626" class="font-sans card-title">ImageScan Gallery &amp; Stats</text>
-  <text x="1130" y="647" class="font-sans card-tech">catalog.image_scans -&gt; Manifestation</text>
-  <text x="1130" y="665" class="font-sans card-body">• Contributed cover, inlay, disc, map &amp; box scans</text>
-  <text x="1130" y="683" class="font-sans card-body">• ManifestationCoversGallery + /stats GROUP BY</text>
+  <rect x="1116" y="598" width="432" height="114" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="1130" y="609" width="56" height="18" rx="4" fill="#0f766e"/>
+  <text x="1158" y="622" text-anchor="middle" class="font-sans badge-text">MEDIA</text>
+  <text x="1194" y="622" class="font-sans card-title">ImageScan Gallery &amp; Stats</text>
+  <text x="1130" y="643" class="font-sans card-tech">catalog.image_scans -&gt; Manifestation</text>
+  <text x="1130" y="661" class="font-sans card-body">• Contributed cover, inlay, disc, map &amp; box scans</text>
+  <text x="1130" y="679" class="font-sans card-body">• ManifestationCoversGallery + /stats GROUP BY</text>
 
   <!-- Card R4: Work Reading Rollup -->
-  <rect x="1116" y="734" width="432" height="114" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow2)"/>
-  <rect x="1130" y="745" width="56" height="18" rx="4" fill="#c2410c"/>
-  <text x="1158" y="758" text-anchor="middle" class="font-sans badge-text">ROLLUP</text>
-  <text x="1194" y="758" class="font-sans card-title">Work Reading Rollup</text>
-  <text x="1130" y="779" class="font-sans card-tech">compute_work_reading_rollup() (Batched GROUP BY)</text>
-  <text x="1130" y="797" class="font-sans card-body">• Precedence: completed &gt; in_progress &gt; intent &gt; dnf</text>
-  <text x="1130" y="815" class="font-sans card-body">• Powers &lt;WorkRollupBadge /&gt; &amp; /works/shelf filter</text>
+  <rect x="1116" y="726" width="432" height="122" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#shadow2)"/>
+  <rect x="1130" y="737" width="56" height="18" rx="4" fill="#c2410c"/>
+  <text x="1158" y="750" text-anchor="middle" class="font-sans badge-text">ROLLUP</text>
+  <text x="1194" y="750" class="font-sans card-title">Work Reading Rollup</text>
+  <text x="1130" y="771" class="font-sans card-tech">compute_work_reading_rollup() (Batched GROUP BY)</text>
+  <text x="1130" y="789" class="font-sans card-body">• Precedence: completed &gt; in_progress &gt; intent &gt; dnf</text>
+  <text x="1130" y="807" class="font-sans card-body">• Honors per-member UserItemReadingState (C190)</text>
+  <text x="1130" y="825" class="font-sans card-body">• Powers &lt;WorkRollupBadge /&gt; &amp; /works/shelf filter</text>
 
-  <!-- Card R5: Item Custody & Lending -->
-  <rect x="1116" y="862" width="432" height="98" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
+  <!-- Card R5: Item Custody & Household Lending -->
+  <rect x="1116" y="862" width="432" height="118" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.4" filter="url(#shadow2)"/>
   <rect x="1130" y="873" width="66" height="18" rx="4" fill="#0f766e"/>
   <text x="1163" y="886" text-anchor="middle" class="font-sans badge-text">CUSTODY</text>
-  <text x="1204" y="886" class="font-sans card-title">Item Custody &amp; Loan Lifecycle</text>
-  <text x="1130" y="907" class="font-sans card-tech">cidoc-crm:E10_Transfer_of_Custody</text>
+  <text x="1204" y="886" class="font-sans card-title">Custody, Lending &amp; Households</text>
+  <text x="1130" y="907" class="font-sans card-tech">cidoc-crm:E10_Transfer_of_Custody • C190</text>
   <text x="1130" y="925" class="font-sans card-body">• Local &amp; cross-instance LoanRequest -&gt; ItemCustodyEvent</text>
+  <text x="1130" y="943" class="font-sans card-body">• Household shared shelf preserves owner_id &amp; delete rights</text>
 
   <!-- DIRECTED EDGES -->
   <!-- WEMI Vertical Spine -->
-  <path d="M 770 284 L 770 328" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
-  <rect x="688" y="297" width="164" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="770" y="309" text-anchor="middle" class="font-sans edge-label">R3_is_realised_in (1:N)</text>
+  <path d="M 770 274 L 770 316" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
+  <rect x="688" y="286" width="164" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="770" y="298" text-anchor="middle" class="font-sans edge-label">R3_is_realised_in (1:N)</text>
 
-  <path d="M 770 466 L 770 510" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
-  <rect x="686" y="479" width="168" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="770" y="491" text-anchor="middle" class="font-sans edge-label">R4_embodies / embodimentOf</text>
+  <path d="M 770 450 L 770 492" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
+  <rect x="686" y="462" width="168" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="770" y="474" text-anchor="middle" class="font-sans edge-label">R4_embodies / embodimentOf</text>
 
-  <path d="M 770 714 L 770 758" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
-  <rect x="692" y="727" width="156" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="770" y="739" text-anchor="middle" class="font-sans edge-label">R7_is_exemplified_by (1:N)</text>
+  <path d="M 770 690 L 770 732" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr2-navy)"/>
+  <rect x="692" y="702" width="156" height="18" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="770" y="714" text-anchor="middle" class="font-sans edge-label">R7_is_exemplified_by (1:N)</text>
 
   <!-- Left Extensions -> WEMI -->
-  <path d="M 424 186 L 498 186" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr2-orange)"/>
-  <rect x="428" y="164" width="66" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
-  <text x="461" y="176" text-anchor="middle" class="font-sans edge-label" fill="#9a3412">Work&lt;-&gt;Work</text>
+  <path d="M 424 182 L 498 182" fill="none" stroke="#c2410c" stroke-width="1.6" marker-end="url(#arr2-orange)"/>
+  <rect x="428" y="160" width="66" height="18" rx="4" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="461" y="172" text-anchor="middle" class="font-sans edge-label" fill="#9a3412">Work&lt;-&gt;Work</text>
 
-  <path d="M 424 352 L 456 352 L 456 210 L 498 210" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
-  <path d="M 424 390 L 468 390 L 468 566 L 498 566" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
+  <path d="M 424 338 L 456 338 L 456 206 L 498 206" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
+  <path d="M 424 374 L 468 374 L 468 552 L 498 552" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
 
-  <path d="M 424 500 L 462 500 L 462 228 L 498 228" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
-  <path d="M 424 646 L 474 646 L 474 246 L 498 246" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
-  <path d="M 424 662 L 452 662 L 452 820 L 498 820" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
+  <path d="M 424 494 L 462 494 L 462 224 L 498 224" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
+  <path d="M 424 670 L 474 670 L 474 242 L 498 242" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
+  <path d="M 424 686 L 452 686 L 452 804 L 498 804" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
 
-  <path d="M 424 850 L 480 850 L 480 264 L 498 264" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr2-teal)"/>
+  <path d="M 424 872 L 480 872 L 480 260 L 498 260" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#arr2-teal)"/>
 
   <!-- Right Contributions & LOD -> WEMI -->
-  <path d="M 1116 195 L 1042 195" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
-  <path d="M 1116 257 L 1076 257 L 1076 385 L 1042 385" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
-  <path d="M 1116 319 L 1068 319 L 1068 552 L 1042 552" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
+  <path d="M 1116 191 L 1042 191" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
+  <path d="M 1116 253 L 1076 253 L 1076 374 L 1042 374" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
+  <path d="M 1116 315 L 1068 315 L 1068 536 L 1042 536" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
 
   <!-- SemanticLink -> 4 Tiers -->
-  <path d="M 1116 446 L 1084 446 L 1084 234 L 1042 234" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
-  <path d="M 1116 468 L 1060 468 L 1060 412 L 1042 412" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
-  <path d="M 1116 490 L 1054 490 L 1054 578 L 1042 578" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
-  <rect x="1044" y="514" width="60" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1074" y="526" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">4-Tier LOD</text>
+  <path d="M 1116 442 L 1084 442 L 1084 228 L 1042 228" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arr2-orange)"/>
+  <path d="M 1116 464 L 1060 464 L 1060 400 L 1042 400" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
+  <path d="M 1116 486 L 1054 486 L 1054 562 L 1042 562" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
+  <rect x="1044" y="502" width="60" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="1074" y="514" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">4-Tier LOD</text>
 
   <!-- ImageScan -> Manifestation -->
-  <path d="M 1116 654 L 1042 654" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
+  <path d="M 1116 646 L 1042 646" fill="none" stroke="#0f766e" stroke-width="1.5" marker-end="url(#arr2-teal)"/>
 
   <!-- Rollup & Custody -> Item -->
-  <path d="M 1116 792 L 1042 792" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
-  <path d="M 1116 908 L 1042 908" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
-  <rect x="1044" y="886" width="60" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
-  <text x="1074" y="898" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">Exemplar</text>
+  <path d="M 1116 784 L 1042 784" fill="none" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-orange)"/>
+  <path d="M 1116 920 L 1042 920" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr2-teal)"/>
+  <rect x="1044" y="896" width="60" height="18" rx="4" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="1074" y="908" text-anchor="middle" class="font-sans edge-label" fill="#0f766e">Exemplar</text>
 
   <!-- LEGEND FOOTER -->
-  <rect x="36" y="994" width="1528" height="44" rx="10" fill="#f3efe6" stroke="#d6cfc2"/>
-  <line x1="120" y1="1016" x2="166" y2="1016" stroke="#1e293b" stroke-width="2" marker-end="url(#arr2-navy)"/>
-  <text x="178" y="1020" class="font-sans edge-label">Core WEMI Realization &amp; Embodiment Hierarchy</text>
+  <rect x="36" y="1014" width="1528" height="44" rx="10" fill="#f3efe6" stroke="#d6cfc2"/>
+  <line x1="120" y1="1036" x2="166" y2="1036" stroke="#1e293b" stroke-width="2" marker-end="url(#arr2-navy)"/>
+  <text x="178" y="1040" class="font-sans edge-label">Core WEMI Realization &amp; Embodiment Hierarchy</text>
 
-  <line x1="470" y1="1016" x2="516" y2="1016" stroke="#c2410c" stroke-width="2" marker-end="url(#arr2-orange)"/>
-  <text x="528" y="1020" class="font-sans edge-label">Work-Level Domain Extensions &amp; LOD</text>
+  <line x1="470" y1="1036" x2="516" y2="1036" stroke="#c2410c" stroke-width="2" marker-end="url(#arr2-orange)"/>
+  <text x="528" y="1040" class="font-sans edge-label">Work-Level Domain Extensions, Series &amp; LOD</text>
 
-  <line x1="790" y1="1016" x2="836" y2="1016" stroke="#0f766e" stroke-width="2" marker-end="url(#arr2-teal)"/>
-  <text x="848" y="1020" class="font-sans edge-label">Tier-Accurate Contributions, Gallery &amp; Intents</text>
+  <line x1="800" y1="1036" x2="846" y2="1036" stroke="#0f766e" stroke-width="2" marker-end="url(#arr2-teal)"/>
+  <text x="858" y="1040" class="font-sans edge-label">Tier-Accurate Contributions, Gallery &amp; Intents</text>
 
-  <line x1="1140" y1="1016" x2="1186" y2="1016" stroke="#0f766e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr2-teal)"/>
-  <text x="1198" y="1020" class="font-sans edge-label">Polymorphic / Computed Rollup &amp; Custody Links</text>
+  <line x1="1150" y1="1036" x2="1196" y2="1036" stroke="#0f766e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr2-teal)"/>
+  <text x="1208" y="1040" class="font-sans edge-label">Polymorphic / Rollup, Household &amp; Custody Links</text>
 </svg>

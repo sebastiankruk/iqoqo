@@ -14,7 +14,9 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
 
+import axios from "axios";
 import { toast } from "sonner";
+import { apiClient } from "./client";
 
 export type ExportFormat = "json-ld" | "turtle" | "json";
 
@@ -48,40 +50,39 @@ export const EXPORT_FORMAT_OPTIONS: ExportFormatOption[] = [
 
 /**
  * Downloads the user's personal collection in the specified format.
- * Handles authenticated streaming fetch, parses Content-Disposition header
- * for filename, creates a download blob, and displays toast notifications.
+ * Uses `apiClient` so Capacitor native shells route via `instanceUrl` with Bearer auth.
  *
  * @param format - Export format ('json-ld' | 'turtle' | 'json')
  * @returns {Promise<void>} A promise that resolves when download triggers
  */
 export async function downloadCollectionExport(format: ExportFormat = "json-ld"): Promise<void> {
   const ext = format === "json-ld" ? "jsonld" : format === "turtle" ? "ttl" : "json";
+  const accept =
+    format === "json-ld" ? "application/ld+json" : format === "turtle" ? "text/turtle" : "application/json";
   let fallbackFilename = `iqoqo-export.${ext}`;
 
   try {
-    const response = await fetch(`/api/v1/items/export?format=${encodeURIComponent(format)}`, {
-      method: "GET",
+    const response = await apiClient.get<Blob>("/v1/items/export", {
+      params: { format },
       headers: {
-        Accept: format === "json-ld" ? "application/ld+json" : format === "turtle" ? "text/turtle" : "application/json",
+        Accept: accept,
       },
-      credentials: "same-origin",
+      responseType: "blob",
     });
 
-    if (!response.ok) {
-      let errorMessage = `Export failed with HTTP ${response.status}`;
-      try {
-        const errJson = await response.json();
-        if (errJson?.error) {
-          errorMessage = errJson.error;
-        }
-      } catch {
-        // use default error message
+    const rawHeaders = response.headers;
+    let disposition: string | undefined;
+    if (rawHeaders && typeof rawHeaders === "object") {
+      if ("get" in rawHeaders && typeof rawHeaders.get === "function") {
+        const val = rawHeaders.get("Content-Disposition");
+        if (typeof val === "string") disposition = val;
       }
-      toast.error(errorMessage);
-      throw new Error(errorMessage);
+      if (!disposition) {
+        const recordHeaders = rawHeaders as Record<string, unknown>;
+        const candidate = recordHeaders["content-disposition"] ?? recordHeaders["Content-Disposition"];
+        if (typeof candidate === "string") disposition = candidate;
+      }
     }
-
-    const disposition = response.headers.get("Content-Disposition");
     if (disposition) {
       const filenameMatch = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/.exec(disposition);
       if (filenameMatch && filenameMatch[1]) {
@@ -89,7 +90,7 @@ export async function downloadCollectionExport(format: ExportFormat = "json-ld")
       }
     }
 
-    const blob = await response.blob();
+    const blob = response.data instanceof Blob ? response.data : new Blob([response.data], { type: accept });
     const blobUrl = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = blobUrl;
@@ -101,11 +102,28 @@ export async function downloadCollectionExport(format: ExportFormat = "json-ld")
 
     toast.success(`Export downloaded: ${fallbackFilename}`);
   } catch (error) {
-    if (error instanceof Error && error.message) {
-      // Toast already shown for API errors
-    } else {
-      toast.error("Failed to export collection");
+    let errorMessage = "Failed to export collection";
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      errorMessage = status ? `Export failed with HTTP ${status}` : error.message || errorMessage;
+      const errData = error.response?.data as { error?: string } | Blob | undefined;
+      if (errData instanceof Blob && typeof errData.text === "function") {
+        try {
+          const parsed = JSON.parse(await errData.text()) as { error?: string };
+          if (parsed?.error) errorMessage = parsed.error;
+        } catch {
+          // keep HTTP status fallback
+        }
+      } else if (errData && typeof errData === "object" && "error" in errData && typeof errData.error === "string") {
+        errorMessage = errData.error;
+      }
+      toast.error(errorMessage);
+      throw new Error(errorMessage);
     }
+    if (error instanceof Error && error.message) {
+      errorMessage = error.message;
+    }
+    toast.error(errorMessage);
     throw error;
   }
 }

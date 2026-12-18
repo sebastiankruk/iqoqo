@@ -879,3 +879,52 @@ def test_update_expression_non_text_types_round_trip(client, admin_headers, app)
     assert updated_tree.status_code == 200
     assert updated_tree.json["data"]["expression"]["content_type"] == "movie"
     assert updated_tree.json["data"]["expression"]["language"] == "ja"
+
+
+def test_admin_frbr_read_only_user_blocked_and_no_email_or_private_item_leak(client, custodian_headers, app):
+    """Standard user with read:metadata gets 403; non-admin custodian sees no private items or owner emails."""
+    from app.api.auth import generate_internal_jwt
+    from app.core.permissions import PermissionName
+    from app.db.models import Permission, Role, User
+
+    with app.app_context():
+        work = frbr_service.create_work(title="Confidential FRBR Work")
+        expr = frbr_service.create_expression(work_id=work.id, content_type="text", language="en")
+        manif = frbr_service.create_manifestation(expression_id=expr.id, isbn13="9780000000999")
+
+        read_perm = Permission.query.filter_by(name=PermissionName.READ_METADATA).first()
+        if not read_perm:
+            read_perm = Permission(name=PermissionName.READ_METADATA)
+            db.session.add(read_perm)
+        std_role = Role(name="frbr_std_user_role")
+        std_role.permissions.append(read_perm)
+        db.session.add(std_role)
+
+        std_user = User(email="std_frbr@iqoqo.local", display_name="Standard User")
+        std_user.roles.append(std_role)
+        owner = User(email="secret_owner_email@iqoqo.local", display_name=None, public_username=None)
+        db.session.add_all([std_user, owner])
+        db.session.flush()
+
+        pub_item = Item(manifestation_id=manif.id, owner_id=owner.id, status="read", visibility="public", is_hidden=False)
+        priv_item = Item(manifestation_id=manif.id, owner_id=owner.id, status="read", visibility="private", is_hidden=True)
+        db.session.add_all([pub_item, priv_item])
+        db.session.commit()
+
+        manif_id = manif.id
+        pub_id = pub_item.id
+        priv_id = priv_item.id
+        std_headers = {"Authorization": f"Bearer {generate_internal_jwt(std_user)}"}
+
+    assert client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=std_headers).status_code == 403
+    assert client.get("/api/v1/admin/frbr/search?q=Confidential", headers=std_headers).status_code == 403
+    assert client.get("/api/v1/admin/duplicates", headers=std_headers).status_code == 403
+    assert client.get("/api/v1/admin/work-links", headers=std_headers).status_code == 403
+
+    tree_res = client.get(f"/api/v1/admin/frbr/tree/manifestation/{manif_id}", headers=custodian_headers)
+    assert tree_res.status_code == 200
+    items_out = tree_res.json["data"]["items"]
+    assert [it["id"] for it in items_out] == [pub_id]
+    assert priv_id not in [it["id"] for it in items_out]
+    assert "secret_owner_email@iqoqo.local" not in str(tree_res.json)
+    assert items_out[0]["owner_name"] == "Collector"

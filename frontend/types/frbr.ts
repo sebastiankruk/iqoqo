@@ -27,11 +27,88 @@ export interface WorkMeta {
   [key: string]: unknown;
 }
 
+export interface SeriesNeighborWork {
+  id: number;
+  title: string;
+  cover_url?: string | null;
+  manifestation_id?: number | null;
+  sequence?: number;
+  sequence_order?: number;
+  volume_label?: string | null;
+}
+
+export interface RelatedSequenceLink {
+  id: number;
+  title: string;
+  cover_url?: string | null;
+}
+
+export interface RelatedSequenceLinks {
+  predecessors: RelatedSequenceLink[];
+  successors: RelatedSequenceLink[];
+}
+
 export interface WorkSeriesMembership {
   id?: number;
   series_work_id: number;
   title?: string;
   sequence: number;
+  sequence_order?: number;
+  volume_label?: string | null;
+  source?: string;
+  external_series_id?: string | null;
+  total_entries?: number;
+  previous_work?: SeriesNeighborWork | null;
+  next_work?: SeriesNeighborWork | null;
+}
+
+export interface SeriesShelfEntry {
+  id: number;
+  work_id: number;
+  series_work_id: number;
+  title: string;
+  authors: string[];
+  cover_url?: string | null;
+  manifestation_id?: number | null;
+  content_type?: string | null;
+  sequence: number;
+  sequence_order: number;
+  volume_label?: string | null;
+  source: string;
+  external_series_id?: string | null;
+  user_owns: boolean;
+  owned_item_id?: number | null;
+  work_reading_status?: string | null;
+  in_wishlist: boolean;
+}
+
+export interface SeriesShelfPayload {
+  series: {
+    id: number;
+    title: string;
+    work_kind?: string | null;
+    meta?: Record<string, unknown>;
+  };
+  entries: SeriesShelfEntry[];
+  summary: {
+    total_entries: number;
+    owned_count: number;
+    read_count: number;
+    wishlist_count: number;
+  };
+  pagination: {
+    total: number;
+    limit: number;
+    offset: number;
+    has_more: boolean;
+  };
+}
+
+export interface SeriesFetchResult {
+  work_id: number;
+  attached: WorkSeriesMembership[];
+  skipped_manual: number;
+  providers_checked: string[];
 }
 
 /**
@@ -119,6 +196,7 @@ export interface WorkDetail {
   contributions?: Record<string, unknown>;
   expressions: WorkDetailExpression[];
   series_memberships?: WorkSeriesMembership[];
+  related_sequence_links?: RelatedSequenceLinks;
   work_reading_status?: string | null;
   completed_manifestation_ids?: number[];
 }
@@ -254,6 +332,94 @@ export interface ReadingDurationSummary {
   elapsed_days?: number | null;
 }
 
+/** Per-member isolated reading session entry on an accessible/household Item (C190). */
+export interface PersonalReadingSessionEntry {
+  duration_minutes: number;
+  pages_read?: number | null;
+  note?: string | null;
+  logged_at?: string | null;
+}
+
+/** Per-member personal reading progress summary on a shared/owned Item (C190). */
+export interface MyReadingSummary extends ReadingDurationSummary {
+  user_id?: string;
+  item_id?: number;
+  status?: ProgressStatus | string | null;
+  reading_sessions?: PersonalReadingSessionEntry[];
+  completed_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Household membership entry (C190). */
+export interface HouseholdMemberEntry {
+  id: number;
+  household_id: number;
+  user_id: string;
+  username?: string | null;
+  public_username?: string | null;
+  display_name?: string | null;
+  role: "owner" | "member";
+  auto_share_items: boolean;
+  joined_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Household invite link summary (C190). */
+export interface HouseholdInviteEntry {
+  id: number;
+  household_id: number;
+  role: "owner" | "member";
+  max_uses: number;
+  uses_count: number;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  created_at?: string | null;
+  is_active: boolean;
+  invite_path?: string;
+  invite_url?: string;
+}
+
+/** First-class Family / Home library group (C190). */
+export interface Household {
+  id: number;
+  name: string;
+  description?: string | null;
+  created_by?: string | null;
+  member_count: number;
+  shared_item_count: number;
+  my_role?: "owner" | "member" | null;
+  auto_share_items: boolean;
+  members: HouseholdMemberEntry[];
+  invites: HouseholdInviteEntry[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** Non-mutating invite preview metadata for `/household/join/[token]` (C190). */
+export interface HouseholdInvitePreview {
+  household_id: number;
+  household_name: string;
+  household_description?: string | null;
+  member_count: number;
+  role: "owner" | "member";
+  expires_at?: string | null;
+  already_member: boolean;
+}
+
+/** Existing copy owned by a household member returned during `/scan` check (C190). */
+export interface HouseholdScanMatch {
+  item_id: number;
+  manifestation_id: number;
+  household_id: number;
+  owner_id: string;
+  owner_display_name: string;
+  owner_username?: string | null;
+  physical_location?: string | null;
+  status?: string | null;
+  collection_status?: string | null;
+  exact_manifestation: boolean;
+}
+
 /**
  * A single exemplar of a manifestation.
  * E.g., The specific dog-eared copy of the 2004 paperback sitting on *your* bookshelf.
@@ -264,6 +430,8 @@ export interface Item {
   owner_id: string;
   is_owner?: boolean;
   owner_name?: string | null;
+  owner_username?: string | null;
+  owner_display_name?: string | null;
   owner_count?: number;
   status: ProgressStatus;
   collection_status: CollectionStatus;
@@ -274,6 +442,9 @@ export interface Item {
   lent_to_name?: string | null;
   is_borrowed?: boolean;
   is_friend?: boolean;
+  household_id?: number | null;
+  household_name?: string | null;
+  is_household_member?: boolean;
   is_hidden?: boolean;
   visibility?: "private" | "friends_only" | "shared" | "public";
   meta: Record<string, unknown>;
@@ -311,6 +482,7 @@ export interface Item {
   expression?: Pick<Expression, "id" | "content_type" | "language" | "kind">;
   work?: Pick<Work, "id" | "title" | "authors" | "meta" | "container_work_id" | "series_memberships">;
   reading_duration_summary?: ReadingDurationSummary;
+  my_reading_summary?: MyReadingSummary | null;
 }
 
 /**
@@ -497,20 +669,37 @@ export interface IsbnMeta {
   };
 }
 
+/** Visibility tier for user profiles and default items. */
+export type ProfileVisibility = "public" | "friends_only" | "private";
+
+/** User GDPR and privacy consent state. */
+export interface ConsentRecord {
+  consent_type?: string;
+  is_granted?: boolean;
+  policy_version?: string;
+  timestamp?: string;
+  telemetry?: boolean;
+  federation?: boolean;
+  [key: string]: boolean | string | undefined;
+}
+
 /** User profile */
 export interface UserProfile {
   id: string;
   email: string;
-  display_name?: string;
-  public_username?: string;
-  bio?: string;
-  avatar_url?: string;
-  visibility?: string;
-  default_item_visibility?: "public" | "private";
-  consents?: Record<string, boolean>;
+  display_name?: string | null;
+  public_username?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  visibility?: ProfileVisibility;
+  default_item_visibility?: ProfileVisibility;
+  consents?: ConsentRecord;
   roles?: string[];
   permissions?: string[];
+  email_verified?: boolean;
+  email_verified_source?: string | null;
   totp_enabled?: boolean;
+  deletion?: { pending: boolean; expires_at: string | null };
   created_at?: string;
 }
 
@@ -689,14 +878,6 @@ export interface FrbrSplitPayload {
   source_id: number;
   child_ids: number[];
   new_entity_attrs: Record<string, unknown>;
-}
-
-/** Preview of the impact of a relation management operation. */
-export interface FrbrImpactPreview {
-  entity_type: string;
-  entity_id: number;
-  children_count: number;
-  children: Array<{ id: number; label: string }>;
 }
 
 export type SemanticLinkEntityType = "work" | "expression" | "manifestation" | "contributor";

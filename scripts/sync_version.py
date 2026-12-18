@@ -43,6 +43,12 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT_PATH = REPO_ROOT / "pyproject.toml"
+CLI_PYPROJECT_PATH = REPO_ROOT / "cli" / "pyproject.toml"
+CLI_INIT_PATH = REPO_ROOT / "cli" / "iqoqo_cli" / "__init__.py"
+PYPROJECT_PATHS: list[Path] = [
+    PYPROJECT_PATH,
+    CLI_PYPROJECT_PATH,
+]
 PACKAGE_JSON_PATHS: list[Path] = [
     REPO_ROOT / "package.json",
     REPO_ROOT / "frontend" / "package.json",
@@ -95,9 +101,9 @@ def bump_version(current: str, part: str) -> str:
     sys.exit(1)
 
 
-def write_pyproject_version(new_version: str) -> None:
-    """Replace the version field in pyproject.toml in-place."""
-    text = PYPROJECT_PATH.read_text(encoding="utf-8")
+def write_pyproject_version(new_version: str, path: Path = PYPROJECT_PATH) -> None:
+    """Replace the version field in a pyproject.toml file in-place."""
+    text = path.read_text(encoding="utf-8")
     # Match 'version = "..."' inside [project] section only (first occurrence).
     updated, count = re.subn(
         r'(?m)^(version\s*=\s*")[^"]+(")',
@@ -106,10 +112,14 @@ def write_pyproject_version(new_version: str) -> None:
         count=1,
     )
     if count == 0:
-        print("ERROR: Could not locate version field in pyproject.toml.", file=sys.stderr)
+        print(f"ERROR: Could not locate version field in {path}.", file=sys.stderr)
         sys.exit(1)
-    PYPROJECT_PATH.write_text(updated, encoding="utf-8")
-    print(f"  ✓ {PYPROJECT_PATH.relative_to(REPO_ROOT)}")
+    path.write_text(updated, encoding="utf-8")
+    try:
+        rel_path = path.relative_to(REPO_ROOT)
+    except ValueError:
+        rel_path = path
+    print(f"  ✓ {rel_path}")
 
 
 def write_package_json_version(path: Path, new_version: str) -> None:
@@ -263,7 +273,15 @@ def main() -> None:
     if new_version != current:
         print(f"New version:     {new_version}")
     print("Syncing version to:")
-    write_pyproject_version(new_version)
+    for pyproject_path in PYPROJECT_PATHS:
+        if pyproject_path == PYPROJECT_PATH or pyproject_path.exists():
+            write_pyproject_version(new_version, pyproject_path)
+    if CLI_INIT_PATH.exists():
+        init_text = CLI_INIT_PATH.read_text(encoding="utf-8")
+        init_updated, _ = re.subn(r'(?m)^(__version__\s*=\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>", init_text, count=1)
+        if init_updated != init_text:
+            CLI_INIT_PATH.write_text(init_updated, encoding="utf-8")
+            print(f"  ✓ {CLI_INIT_PATH.relative_to(REPO_ROOT)}")
     for pkg_path in PACKAGE_JSON_PATHS:
         write_package_json_version(pkg_path, new_version)
     for lock_path in PACKAGE_LOCK_JSON_PATHS:
@@ -282,6 +300,8 @@ def main() -> None:
         print("Remember to commit all changed files and tag the release:")
         git_add_files = [
             "pyproject.toml",
+            "cli/pyproject.toml",
+            "cli/iqoqo_cli/__init__.py",
             "package.json",
             "package-lock.json",
             "frontend/package.json",

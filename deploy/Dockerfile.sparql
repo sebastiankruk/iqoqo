@@ -25,8 +25,9 @@ FROM python:3.14-slim AS builder
 WORKDIR /usr/src/app
 
 COPY requirements.txt ./
-RUN sed -i '/# Testing/,$d' requirements.txt && \
-    pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
+RUN sed -i -E '/# Testing/,$d; /^[^#]/s/\[[^]]*\]//g' requirements.txt && \
+    pip wheel --no-cache-dir --wheel-dir /wheels -c requirements.txt \
+        flask gunicorn rdflib pyparsing opentelemetry-api
 
 # Stage 2: runtime
 FROM python:3.14-slim
@@ -38,8 +39,9 @@ WORKDIR /usr/src/app
 
 COPY requirements.txt ./
 RUN --mount=type=bind,from=builder,source=/wheels,target=/mnt/wheels \
-    sed -i '/# Testing/,$d' requirements.txt && \
+    sed -i -E '/# Testing/,$d; /^[^#]/s/\[[^]]*\]//g' requirements.txt && \
     pip install --no-cache-dir --no-index --find-links=/mnt/wheels \
+        -c requirements.txt \
         flask gunicorn rdflib pyparsing opentelemetry-api && \
     rm -f requirements.txt && \
     find /usr/local/lib/python3.14 -name '__pycache__' -type d -prune -exec rm -rf {} + && \
@@ -63,4 +65,4 @@ EXPOSE 5050
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5050/healthz')"
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5050", "--workers", "2", "--threads", "4", "--timeout", "35", "--no-control-socket", "--access-logfile", "-", "--error-logfile", "-", "app.services.sparql.server:create_service_app()"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5050", "--workers", "1", "--threads", "4", "--timeout", "28", "--no-control-socket", "--access-logfile", "-", "--error-logfile", "-", "app.services.sparql.server:create_service_app()"]

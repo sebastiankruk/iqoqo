@@ -37,6 +37,7 @@ from app.api.public_items import (
 )
 from app.api.public_profile import (
     check_inventory,
+    get_public_collectors_directory,
     get_public_profile,
 )
 from app.api.public_rdf import (
@@ -77,6 +78,7 @@ __all__ = [
     "fetch_user_public_collection",
     "generate_rss_xml",
     "generate_sitemap_xml",
+    "get_public_collectors_directory",
     "get_public_expression",
     "get_public_item",
     "get_public_items",

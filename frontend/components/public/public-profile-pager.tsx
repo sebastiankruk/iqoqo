@@ -58,6 +58,8 @@ export interface PublicProfilePagerProps {
   shown: number;
   /** Total items across all pages, when the API reported it. */
   total?: number;
+  /** Optional callback for client-side pagination in static export mode. */
+  onPageChange?: (page: number) => void;
 }
 
 /**
@@ -78,12 +80,26 @@ export interface PublicProfilePagerProps {
  * @param props.total - Total items across all pages, when reported.
  * @returns The pager, or null when there is only one page.
  */
-export function PublicProfilePager({ username, currentPage, totalPages, shown, total }: PublicProfilePagerProps) {
+export function PublicProfilePager({
+  username,
+  currentPage,
+  totalPages,
+  shown,
+  total,
+  onPageChange,
+}: PublicProfilePagerProps) {
   if (totalPages <= 1) {
     return null;
   }
 
   const href = (page: number) => `/u/${encodeURIComponent(username)}${page > 1 ? `?page=${page}` : ""}`;
+  const handleLinkClick = (page: number) =>
+    onPageChange
+      ? (e: React.MouseEvent<HTMLAnchorElement>) => {
+          e.preventDefault();
+          onPageChange(page);
+        }
+      : undefined;
   const window = pageWindow(currentPage, totalPages);
 
   return (
@@ -96,7 +112,7 @@ export function PublicProfilePager({ username, currentPage, totalPages, shown, t
       <div className="flex items-center gap-1">
         {currentPage > 1 ? (
           <Button asChild variant="outline" size="sm" aria-label="Previous page">
-            <Link href={href(currentPage - 1)}>
+            <Link href={href(currentPage - 1)} onClick={handleLinkClick(currentPage - 1)}>
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
               <span className="sr-only">Previous page</span>
             </Link>
@@ -122,14 +138,16 @@ export function PublicProfilePager({ username, currentPage, totalPages, shown, t
               aria-current={page === currentPage ? "page" : undefined}
               className={cn("min-w-9", page === currentPage && "font-semibold")}
             >
-              <Link href={href(page)}>{page}</Link>
+              <Link href={href(page)} onClick={handleLinkClick(page)}>
+                {page}
+              </Link>
             </Button>
           )
         )}
 
         {currentPage < totalPages ? (
           <Button asChild variant="outline" size="sm" aria-label="Next page">
-            <Link href={href(currentPage + 1)}>
+            <Link href={href(currentPage + 1)} onClick={handleLinkClick(currentPage + 1)}>
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
               <span className="sr-only">Next page</span>
             </Link>

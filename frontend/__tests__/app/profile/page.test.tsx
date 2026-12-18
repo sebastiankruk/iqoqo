@@ -82,6 +82,8 @@ import ProfilePage from "@/app/profile/page";
 import { apiClient, apiFetch } from "@/lib/api/client";
 import { downloadCollectionExport } from "@/lib/api/export";
 import { useAppConfig } from "@/lib/api/hooks";
+import * as platform from "@/lib/capacitor/platform";
+import * as storage from "@/lib/capacitor/storage";
 
 describe("ProfilePage", () => {
   const mockProfileData = {
@@ -309,5 +311,44 @@ describe("ProfilePage", () => {
     await waitFor(() => {
       expect(screen.getByText("Federation Privacy")).toBeInTheDocument();
     });
+  });
+
+  it("renders an explicit error alert and retry control when loading profile fails", async () => {
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error("Server error 500"));
+
+    render(<ProfilePage />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Failed to load profile");
+    expect(alert).toHaveTextContent("Server error 500");
+
+    vi.mocked(apiFetch).mockResolvedValueOnce(mockProfileData as never);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Test User")).toBeInTheDocument();
+    });
+  });
+
+  it("logs out through apiClient and removes auth token on native mobile", async () => {
+    vi.spyOn(platform, "isNativeApp").mockReturnValue(true);
+    const removeSpy = vi.spyOn(storage, "removeAuthToken").mockResolvedValue();
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { success: true } } as never);
+
+    render(<ProfilePage />);
+    const logoutBtn = await screen.findByRole("button", { name: "Log Out" });
+    fireEvent.click(logoutBtn);
+
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith("/auth/logout");
+      expect(removeSpy).toHaveBeenCalled();
+    });
+  });
+
+  it("does not embed redundant FriendsCard connections UI inside /profile", async () => {
+    render(<ProfilePage />);
+
+    await screen.findByDisplayValue("Test User");
+    expect(screen.queryByTestId("friends-card")).not.toBeInTheDocument();
   });
 });

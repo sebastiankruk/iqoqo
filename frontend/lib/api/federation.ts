@@ -205,11 +205,20 @@ export interface RemoteFollowResult {
  */
 export async function lookupRemoteActor(handle: string): Promise<RemoteActorLookupResult> {
   const params = new URLSearchParams({ handle });
-  const res = await apiClient.get<ApiResponse<RemoteActorLookupResult>>(`/federation/lookup?${params.toString()}`);
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error ?? "Failed to lookup remote actor");
+  const res = await apiClient.get<
+    (RemoteActorLookupResult & { error?: string }) | ApiResponse<RemoteActorLookupResult>
+  >(`/federation/lookup?${params.toString()}`);
+  const body = res.data;
+  if (!body || body.success === false) {
+    throw new Error((body as { error?: string } | undefined)?.error ?? "Failed to lookup remote actor");
   }
-  return res.data.data;
+  if ("data" in body && body.data) {
+    return body.data;
+  }
+  if ("actor_uri" in body && "actor" in body) {
+    return body;
+  }
+  throw new Error("Failed to lookup remote actor");
 }
 
 /**
@@ -224,11 +233,21 @@ export async function followRemoteActor(params: {
   actor_uri?: string;
   inbox_url?: string;
 }): Promise<RemoteFollowResult> {
-  const res = await apiClient.post<ApiResponse<RemoteFollowResult>>("/federation/follow", params);
-  if (!res.data.success || !res.data.data) {
-    throw new Error(res.data.error ?? "Failed to follow remote actor");
+  const res = await apiClient.post<(RemoteFollowResult & { error?: string }) | ApiResponse<RemoteFollowResult>>(
+    "/federation/follow",
+    params
+  );
+  const body = res.data;
+  if (!body || body.success === false) {
+    throw new Error((body as { error?: string } | undefined)?.error ?? "Failed to follow remote actor");
   }
-  return res.data.data;
+  if ("data" in body && body.data) {
+    return body.data;
+  }
+  if ("status" in body && "activity" in body && "remote_actor" in body) {
+    return body;
+  }
+  throw new Error("Failed to follow remote actor");
 }
 
 /**

@@ -70,6 +70,7 @@ covers.tar.gz
 app/static/uploads/raw_covers/*
 app/static/uploads/covers/*
 app/static/gallery*
+app/static/feedback_screenshots/*
 
 # Backup
 backups/*

@@ -2248,7 +2248,6 @@ def resolve_manifestation_links(
                 select(SemanticLink).where(
                     SemanticLink.entity_type == "work",
                     SemanticLink.entity_id == work.id,
-                    SemanticLink.authority == "dbpedia",
                     SemanticLink.external_uri == work_match["uri"],
                 )
             ).scalar_one_or_none()
@@ -2354,7 +2353,6 @@ def resolve_manifestation_links(
                     select(SemanticLink).where(
                         SemanticLink.entity_type == "contributor",
                         SemanticLink.entity_id == contributor.id,
-                        SemanticLink.authority == "dbpedia",
                         SemanticLink.external_uri == author_match["uri"],
                     )
                 ).scalar_one_or_none()
@@ -2398,7 +2396,6 @@ def resolve_manifestation_links(
                     select(SemanticLink).where(
                         SemanticLink.entity_type == "work",
                         SemanticLink.entity_id == work.id,
-                        SemanticLink.authority == authority,
                         SemanticLink.external_uri == wn_match["uri"],
                     )
                 ).scalar_one_or_none()
@@ -2468,7 +2465,6 @@ def resolve_manifestation_links(
                 select(SemanticLink).where(
                     SemanticLink.entity_type == "work",
                     SemanticLink.entity_id == work.id,
-                    SemanticLink.authority == "geonames",
                     SemanticLink.external_uri == geo_match["uri"],
                 )
             ).scalar_one_or_none()
@@ -2519,7 +2515,6 @@ def resolve_manifestation_links(
                 select(SemanticLink).where(
                     SemanticLink.entity_type == "manifestation",
                     SemanticLink.entity_id == manifestation.id,
-                    SemanticLink.authority == "geonames",
                     SemanticLink.external_uri == geo_match["uri"],
                 )
             ).scalar_one_or_none()
@@ -2558,7 +2553,6 @@ def resolve_manifestation_links(
                 select(SemanticLink).where(
                     SemanticLink.entity_type == "manifestation",
                     SemanticLink.entity_id == manifestation.id,
-                    SemanticLink.authority == "geonames",
                     SemanticLink.external_uri == pub_match["uri"],
                 )
             ).scalar_one_or_none()
@@ -2591,7 +2585,6 @@ def resolve_manifestation_links(
                 select(SemanticLink).where(
                     SemanticLink.entity_type == "manifestation",
                     SemanticLink.entity_id == manifestation.id,
-                    SemanticLink.authority == "geonames",
                     SemanticLink.external_uri == t_match["uri"],
                 )
             ).scalar_one_or_none()

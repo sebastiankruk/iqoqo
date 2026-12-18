@@ -323,15 +323,21 @@ ensure-secrets: ## Ensure required secrets exist in environment file (ENV_FILE d
 		python3 scripts/ensure_env_secrets.py --env-file $(if $(ENV_FILE),$(ENV_FILE),$(COMPOSE_ENV_FILE)); \
 	fi
 
-ensure-mount-perms: ## Ensure host bind-mount paths exist and have permissive write access for unprivileged container user
+ensure-mount-perms: ## Ensure host bind-mount paths exist with container-safe permissions
 	@mkdir -p app/static/covers app/static/gallery app/static/uploads/raw_covers exports data/keys
-	@chmod -R a+rwX app/static/covers app/static/gallery app/static/uploads/raw_covers exports data 2>/dev/null || true
-	@if [ -d data/keys ]; then chmod 1777 data/keys 2>/dev/null || true; chmod 600 data/keys/*.pem 2>/dev/null || true; fi
+	@chmod 0755 app/static app/static/uploads 2>/dev/null || true
+	@find app/static/covers app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true
+	@find app/static/covers app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true
+	@find app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true
+	@find app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true
+	@chmod 0750 exports data 2>/dev/null || true
+	@if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 app/static/covers app/static/gallery app/static/uploads/raw_covers exports data 2>/dev/null || true; fi
+	@if [ -d data/federation_keys ]; then chmod 0700 data/federation_keys 2>/dev/null || true; find data/federation_keys -type f -exec chmod 0600 {} + 2>/dev/null || true; fi
+	@if [ -d data/keys ]; then if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 data/keys 2>/dev/null || true; chmod 0700 data/keys 2>/dev/null || true; else chmod 1777 data/keys 2>/dev/null || true; fi; chmod 0600 data/keys/*.pem 2>/dev/null || true; fi
 
 ifeq ($(filter prebuilt,$(MAKECMDGOALS)),prebuilt)
 ABS_COMPOSE_ENV_FILE = $(if $(filter /%,$(COMPOSE_ENV_FILE)),$(COMPOSE_ENV_FILE),$(CURDIR)/$(COMPOSE_ENV_FILE))
 start: ensure-mount-perms
-	@mkdir -p $(HOME)/.config/rclone && touch $(HOME)/.config/rclone/rclone.conf
 	@echo "Deploying $(COMPOSE_PROJECT) (prebuilt)..."
 	@echo "Project version: $(IQOQO_VERSION)"
 	@echo "Prebuilt tag: $(PREBUILT_TAG)"
@@ -396,7 +402,6 @@ start: ensure-mount-perms
 	fi
 else
 start: ensure-mount-perms
-	@mkdir -p $(HOME)/.config/rclone && touch $(HOME)/.config/rclone/rclone.conf
 	@if command -v python3 >/dev/null 2>&1 && [ -f scripts/ensure_env_secrets.py ]; then \
 		python3 scripts/ensure_env_secrets.py --env-file $(if $(wildcard $(COMPOSE_ENV_FILE)),$(COMPOSE_ENV_FILE),.env); \
 	fi
@@ -405,11 +410,17 @@ start: ensure-mount-perms
 endif
 
 preview-up: ensure-mount-perms ## Start preview stack in DEPLOY_DIR (/opt/pre.iqoqo) using local preview images
-	@mkdir -p $(HOME)/.config/rclone && touch $(HOME)/.config/rclone/rclone.conf
 	@if [ -d "$(DEPLOY_DIR)" ]; then \
 		mkdir -p $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data/keys; \
-		chmod -R a+rwX $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; \
-		if [ -d "$(DEPLOY_DIR)/data/keys" ]; then chmod 1777 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; chmod 600 $(DEPLOY_DIR)/data/keys/*.pem 2>/dev/null || true; fi; \
+		chmod 0755 $(DEPLOY_DIR)/app/static $(DEPLOY_DIR)/app/static/uploads 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true; \
+		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true; \
+		chmod 0750 $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; \
+		if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; fi; \
+		if [ -d "$(DEPLOY_DIR)/data/federation_keys" ]; then chmod 0700 "$(DEPLOY_DIR)/data/federation_keys" 2>/dev/null || true; find "$(DEPLOY_DIR)/data/federation_keys" -type f -exec chmod 0600 {} + 2>/dev/null || true; fi; \
+		if [ -d "$(DEPLOY_DIR)/data/keys" ]; then if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; chmod 0700 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; else chmod 1777 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; fi; chmod 0600 $(DEPLOY_DIR)/data/keys/*.pem 2>/dev/null || true; fi; \
 	fi
 	@if command -v python3 >/dev/null 2>&1 && [ -f scripts/sync_deploy_dir.py ]; then \
 		python3 scripts/sync_deploy_dir.py $(CURDIR) $(DEPLOY_DIR); \
@@ -496,8 +507,16 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 		src_secret="$${src_secret#\'}"; src_secret="$${src_secret%\'}"; \
 	 fi; \
 	 eff_app_ver="$${APP_VERSION:-}"; \
+	 fed_overlay=""; \
+	 fed_overlay_path="$(DEPLOY_DIR)/docker-compose.federation-preview.yml"; \
+	 [ -f "$$fed_overlay_path" ] || fed_overlay_path="docker-compose.federation-preview.yml"; \
+	 if [ -n "$(FEDERATION_PAIR)" ] && [ "$(FEDERATION_PAIR)" != "0" ]; then \
+		fed_overlay="-f $${fed_overlay_path}"; \
+	 elif [ -f "$(DEPLOY_DIR)/docker-compose.federation-preview.yml" ] && [ -n "$$(docker ps -q --filter label=com.docker.compose.project=iqoqo-preview --filter label=com.docker.compose.service=peer-web 2>/dev/null || true)" ]; then \
+		fed_overlay="-f $(DEPLOY_DIR)/docker-compose.federation-preview.yml"; \
+	 fi; \
 	 if [ -z "$$eff_app_ver" ] && [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
-		web_cid=$$(COMPOSE_PROJECT_NAME=iqoqo-preview docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ps -q web 2>/dev/null | head -n1 || true); \
+		web_cid=$$(COMPOSE_PROJECT_NAME=iqoqo-preview docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay ps -q web 2>/dev/null | head -n1 || true); \
 		if [ -n "$$web_cid" ]; then \
 			web_img=$$(docker inspect --format '{{.Config.Image}}' "$$web_cid" 2>/dev/null || true); \
 			img_no_digest="$${web_img%%@*}"; \
@@ -511,7 +530,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 	 if [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
 		echo "🔐 Reconciling encrypted InstanceSettings & preview overrides from $(DEPLOY_ENV_FILE)..."; \
 		{ printf '__IQOQO_SRC_SECRET_KEY__=%s\n' "$$src_secret"; cat "$(DEPLOY_ENV_FILE)"; } \
-		| COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/reconcile_preview_settings.py --dotenv-stdin; \
+		| COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/reconcile_preview_settings.py --dotenv-stdin; \
 	 fi; \
 	 unset src_secret SRC_SECRET_KEY; \
 	 export MODE="$${MODE:-preview}"; \
@@ -525,7 +544,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 	 elif [ -n "$$oo_rum_site" ]; then \
 		export OPENOBSERVE_RUM_SITE="$$oo_rum_site"; \
 	 fi; \
-	 rum_out="$$(COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/provision_rum_token.py --mgmt-host openobserve 2>/dev/null || true)"; \
+	 rum_out="$$(COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay exec -T web env PYTHONPATH=/usr/src/app python3 /usr/src/app/scripts/provision_rum_token.py --mgmt-host openobserve 2>/dev/null || true)"; \
 	 rum_token="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_CLIENT_TOKEN=//p')"; \
 	 rum_site="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_SITE=//p')"; \
 	 rum_insecure="$$(printf '%s\n' "$$rum_out" | sed -n 's/^RUM_INSECURE_HTTP=//p')"; \
@@ -535,7 +554,7 @@ preview-reconcile: ## Reconcile preview OpenObserve auth, cloned InstanceSetting
 		export OPENOBSERVE_RUM_INSECURE_HTTP="$$rum_insecure"; \
 	 fi; \
 	 if [ -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" ]; then \
-		COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" up -d --force-recreate --no-deps web worker frontend; \
+		COMPOSE_PROJECT_NAME=iqoqo-preview APP_VERSION="$$eff_app_ver" docker compose --project-directory "$(DEPLOY_DIR)" --env-file "$(DEPLOY_ENV_FILE)" -f "$(DEPLOY_DIR)/docker-compose.prebuilt.yml" $$fed_overlay up -d --force-recreate --no-deps web worker frontend; \
 	 fi
 
 preview-down: ## Stop preview stack in DEPLOY_DIR (/opt/pre.iqoqo) cleanly
@@ -743,12 +762,12 @@ status: ## Show health status of all iQoQo services
 # Linting targets
 lint-python: .venv/bin/activate
 	$(AI_ECHO) "Running ruff..."
-	.venv/bin/ruff check $(RUFF_FLAGS) app/ tests/ scripts/
+	.venv/bin/ruff check $(RUFF_FLAGS) app/ tests/ scripts/ cli/
 	$(AI_ECHO) "Running mypy..."
 	rm -rf .mypy_cache || true
-	.venv/bin/mypy $(MYPY_FLAGS) app/ tests/
+	.venv/bin/mypy $(MYPY_FLAGS) app/ tests/ cli/iqoqo_cli/
 	$(AI_ECHO) "Running pylint..."
-	.venv/bin/pylint $(PYLINT_FLAGS) app/ scripts/
+	.venv/bin/pylint $(PYLINT_FLAGS) app/ scripts/ cli/iqoqo_cli/
 	$(AI_ECHO) "Running pylint on tests (docstring rules relaxed)..."
 	# Docstring rules are not applied to tests. A test's name is its
 	# documentation -- `test_rejects_non_positive_item_id` says what the test
@@ -760,8 +779,8 @@ lint-python: .venv/bin/activate
 
 lint-format: .venv/bin/activate
 	$(AI_ECHO) "Checking Python formatting..."
-	.venv/bin/black --check app/ tests/ scripts/
-	.venv/bin/isort --check-only app/ tests/ scripts/
+	.venv/bin/black --check app/ tests/ scripts/ cli/
+	.venv/bin/isort --check-only app/ tests/ scripts/ cli/
 
 # shellcheck is a system package, so it is absent from the Docker image and
 # from most dev machines. `pytest tests/test_linting.py` skips its gate when
@@ -778,7 +797,7 @@ lint-shell:
 		exit 1; \
 	}
 	@status=0; \
-	for f in $$(find scripts -name '*.sh') $$(ls *.sh 2>/dev/null); do \
+	for f in $$(find scripts deploy -name '*.sh') $$(ls *.sh 2>/dev/null); do \
 		shellcheck "$$f" || status=1; \
 	done; \
 	if [ $$status -ne 0 ]; then \
@@ -866,15 +885,13 @@ validate-yaml: .venv/bin/activate
 	$(AI_ECHO) "Checking YAML configuration files..."
 	@.venv/bin/python scripts/validate_yaml.py
 
-validate-nginx: .venv/bin/activate ## Validate deploy/nginx.conf.example with a real nginx
-	$(AI_ECHO) "Checking production nginx reference config..."
-	@.venv/bin/python scripts/validate_nginx_example.py
+validate-nginx: .venv/bin/activate ## Validate deploy/nginx.conf.example and deploy/nginx.conf with a real nginx
+	$(AI_ECHO) "Checking production nginx reference and runtime configs..."
+	@.venv/bin/python scripts/validate_nginx_example.py --config deploy/nginx.conf.example
+	@.venv/bin/python scripts/validate_nginx_example.py --config deploy/nginx.conf
 
 # OpenSpec spec validation. SCOPE=... restricts it, mirroring `openspec validate
 # --specs` (everything) versus `openspec validate <capability> --strict` (one).
-# Not wired into CI: no workflow runs it today, and wiring it in would fail on the
-# pre-existing failures listed in docs/OPENSPEC_VALIDATION.md rather than on
-# anything this change introduced. See that file before adding a CI step.
 validate-openspec: ## Validate OpenSpec main specs (SCOPE=all|<capability>)
 	$(AI_ECHO) "Validating OpenSpec specs..."
 	@if [ -n "$(SCOPE)" ] && [ "$(SCOPE)" != "all" ]; then \
@@ -987,13 +1004,9 @@ test-scripts-python: .venv/bin/activate
 # Helper: ensure PostgreSQL schemas exist before db.create_all() runs.
 # Safe to call on SQLite (psql not installed; the app creates public only).
 pg-create-schemas:
-	@if command -v psql > /dev/null 2>&1 && echo "$$DATABASE_URL" | grep -q 'postgresql'; then \
-		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Creating PostgreSQL schemas (auth, catalog, inventory, social, federation) if missing..."; \
-		psql "$$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS auth;" 2>&1 | grep -v 'already exists' || true; \
-		psql "$$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS catalog;" 2>&1 | grep -v 'already exists' || true; \
-		psql "$$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS inventory;" 2>&1 | grep -v 'already exists' || true; \
-		psql "$$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS social;" 2>&1 | grep -v 'already exists' || true; \
-		psql "$$DATABASE_URL" -c "CREATE SCHEMA IF NOT EXISTS federation;" 2>&1 | grep -v 'already exists' || true; \
+	@if echo "$$DATABASE_URL" | grep -q 'postgresql'; then \
+		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Bootstrapping PostgreSQL schemas and unaccent extension..."; \
+		$(PYTHON_CMD) scripts/bootstrap_pg_schemas.py --database-url "$$DATABASE_URL"; \
 	fi
 
 # This dedicated Compose file/project has its own PostgreSQL service, port, and
@@ -1024,19 +1037,30 @@ test-e2e-federation: ## Orchestrate live dual-origin federation E2E suite agains
 	[ "$(IQOQO_AI_MODE)" = "1" ] || echo "🚀 Orchestrating live federation pair test run..."; \
 	REPO_ROOT="$$(pwd)"; \
 	PREVIEW_STARTED=0; \
-	if ! docker ps --format '{{.Names}}' | grep -q 'iqoqo-preview-peer-web-1'; then \
-		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Starting paired federation preview stack..."; \
-		if FEDERATION_PAIR=1 make preview-up; then \
-			PREVIEW_STARTED=1; \
-			trap 'if [ "$$PREVIEW_STARTED" -eq 1 ]; then make -C "$$REPO_ROOT" preview-down; fi' EXIT; \
-		else \
-			[ "$(IQOQO_AI_MODE)" = "1" ] || echo "⚠️ Paired preview stack could not be launched; proceeding with local fallback verification."; \
+	PRIMARY_URL="$${PRIMARY_FRONTEND_URL:-http://localhost:8000}"; \
+	PEER_URL="$${PEER_FRONTEND_URL:-http://localhost:3001}"; \
+	_pair_endpoints_ready() { curl -fsS --max-time 2 "$${PRIMARY_URL}/api/health" >/dev/null 2>&1 && curl -fsS --max-time 2 "$${PEER_URL}/api/health" >/dev/null 2>&1; }; \
+	if ! docker ps --format '{{.Names}}' | grep -q 'iqoqo-preview-peer-web-1' && ! _pair_endpoints_ready; then \
+		if [ "$${CI:-}" != "true" ]; then \
+			[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Starting paired federation preview stack..."; \
+			if FEDERATION_PAIR=1 make preview-up; then \
+				PREVIEW_STARTED=1; \
+				trap 'if [ "$$PREVIEW_STARTED" -eq 1 ]; then make -C "$$REPO_ROOT" preview-down; fi' EXIT; \
+			else \
+				[ "$(IQOQO_AI_MODE)" = "1" ] || echo "⚠️ Paired preview stack could not be launched; proceeding with local fallback verification."; \
+			fi; \
 		fi; \
 	fi; \
 	if docker ps --format '{{.Names}}' | grep -q 'iqoqo-preview-peer-web-1'; then \
 		bash scripts/verify_federation_preview.sh; \
 		(cd frontend && FEDERATION_PAIR_LIVE=1 $(NPX) playwright test --project=chromium __tests__/e2e/federation_pair_live.spec.ts __tests__/e2e/federation_matrix_workflows.spec.ts $(args)); \
+	elif _pair_endpoints_ready; then \
+		(cd frontend && FEDERATION_PAIR_LIVE=1 $(NPX) playwright test --project=chromium __tests__/e2e/federation_pair_live.spec.ts __tests__/e2e/federation_matrix_workflows.spec.ts $(args)); \
 	else \
+		if [ "$${CI:-}" = "true" ]; then \
+			echo "ERROR: Paired federation E2E targets are unreachable in CI ($${PRIMARY_URL}, $${PEER_URL}); failing closed." >&2; \
+			exit 1; \
+		fi; \
 		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "⚠️ Paired preview containers could not be started in this environment; verifying preflight scripts and standalone test contracts."; \
 		if [ "$(IQOQO_AI_MODE)" = "1" ]; then \
 			npx bats --formatter tap tests/bash/verify_federation_preview.bats | .venv/bin/python scripts/format_bats_ai.py; \
@@ -1069,12 +1093,7 @@ test-merge-integrity-pg: .venv/bin/activate
 		psql "$$admin" -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS iqoqo_merge_integrity' >/dev/null; \
 		psql "$$admin" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE iqoqo_merge_integrity' >/dev/null; \
 		trap 'psql "$$admin" -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '"'"'iqoqo_merge_integrity'"'"'" >/dev/null 2>&1 || true; psql "$$admin" -c "DROP DATABASE IF EXISTS iqoqo_merge_integrity" >/dev/null 2>&1 || true' EXIT; \
-		psql "$$probe" -v ON_ERROR_STOP=1 \
-			-c 'CREATE SCHEMA IF NOT EXISTS auth' \
-			-c 'CREATE SCHEMA IF NOT EXISTS catalog' \
-			-c 'CREATE SCHEMA IF NOT EXISTS inventory' \
-			-c 'CREATE SCHEMA IF NOT EXISTS social' \
-			-c 'CREATE SCHEMA IF NOT EXISTS config' >/dev/null; \
+		.venv/bin/python scripts/bootstrap_pg_schemas.py --database-url "$$probe"; \
 		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Running FRBR merge integrity suite against PostgreSQL..."; \
 		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "(ENABLE_FTS_TESTS=true stops conftest forcing sqlite:///:memory:; the"; \
 		[ "$(IQOQO_AI_MODE)" = "1" ] || echo " app fixture then runs db.create_all() against PostgreSQL, which is the"; \
@@ -1097,7 +1116,7 @@ _test-e2e-run:
 		.venv/bin/python scripts/e2e_db_guard.py verify-running --database-url "$$E2E_SELECTED_DATABASE_URL" --compose-project iqoqo-e2e-test --compose-file docker-compose.e2e.yml; \
 		if [ -z '$(NO_RESET)' ]; then \
 			[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Resetting the verified dedicated E2E database..."; \
-			DATABASE_URL="$$E2E_SELECTED_DATABASE_URL" psql "$$E2E_SELECTED_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS auth' -c 'CREATE SCHEMA IF NOT EXISTS catalog' -c 'CREATE SCHEMA IF NOT EXISTS inventory' -c 'CREATE SCHEMA IF NOT EXISTS social' -c 'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public'; \
+			.venv/bin/python scripts/bootstrap_pg_schemas.py --database-url "$$E2E_SELECTED_DATABASE_URL"; \
 			DATABASE_URL="$$E2E_SELECTED_DATABASE_URL" ADMIN_EMAIL=ci-admin@iqoqo.cc ADMIN_PASSWORD=E2EBootstrapPassword123! PYTHONPATH=. .venv/bin/python scripts/init_db.py --seed-file data/seed_example.json --reset --force; \
 			DATABASE_URL="$$E2E_SELECTED_DATABASE_URL" SECRET_KEY=test-secret-key-not-for-production ADMIN_EMAIL=ci-admin@iqoqo.cc ADMIN_PASSWORD=E2EBootstrapPassword123! PYTHONPATH=. .venv/bin/python scripts/init_auth.py; \
 			DATABASE_URL="$$E2E_SELECTED_DATABASE_URL" PYTHONPATH=. .venv/bin/python tests/e2e/scripts/seed_e2e.py; \
@@ -1105,7 +1124,7 @@ _test-e2e-run:
 		.venv/bin/python scripts/e2e_db_guard.py verify-running --database-url "$$E2E_SELECTED_DATABASE_URL" --compose-project iqoqo-e2e-test --compose-file docker-compose.e2e.yml; \
 		IQOQO_E2E_NEXT_DIST_DIR=".next-e2e-$${UID}-$$"; export IQOQO_E2E_NEXT_DIST_DIR; \
 		[ "$(IQOQO_AI_MODE)" = "1" ] || echo "Running Playwright against the verified isolated E2E database..."; \
-		cd frontend; FEDERATION_ENABLED=true FEDERATION_ALLOW_LOOPBACK=true FLASK_API_URL=http://127.0.0.1:5002/api DATABASE_URL_TEST="$$E2E_SELECTED_DATABASE_URL" CI=true E2E_RESET_SECRET=e2e-reset-shared-secret ADMIN_EMAIL=ci-admin@iqoqo.cc ADMIN_PASSWORD=E2EBootstrapPassword123! SECRET_KEY=test-secret-key-not-for-production $(NPX) playwright test --project=chromium $(args)
+		cd frontend; FEDERATION_ENABLED=true FEDERATION_ALLOW_LOOPBACK=true FLASK_API_URL=http://127.0.0.1:5002/api DATABASE_URL_TEST="$$E2E_SELECTED_DATABASE_URL" CI=true E2E_RESET_SECRET="$${E2E_RESET_SECRET:-e2e-reset-shared-secret}" ADMIN_EMAIL=ci-admin@iqoqo.cc ADMIN_PASSWORD=E2EBootstrapPassword123! SECRET_KEY=test-secret-key-not-for-production $(NPX) playwright test --project=chromium $(args)
 
 
 test: test-backend test-frontend test-scripts-bash test-scripts-python test-e2e

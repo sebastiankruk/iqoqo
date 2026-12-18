@@ -16,6 +16,7 @@
 """Tests for API security and payload validation."""
 
 import uuid
+from unittest.mock import patch
 
 import pytest
 
@@ -235,7 +236,12 @@ def test_scan_barcode_dynamic_status(client, normal_user_headers, app):
     """
     barcode = "9780141036146"
 
-    accepted = client.post("/api/scan", json={"barcode": barcode, "collection_status": "wish_list"}, headers=normal_user_headers)
+    with (
+        patch("app.core.ingest.fetch_isbn_metadata", return_value=None),
+        patch("app.core.ingest.fetch_discogs_metadata", return_value=None),
+        patch("app.core.ingest.fetch_audio_metadata", return_value=None),
+    ):
+        accepted = client.post("/api/scan", json={"barcode": barcode, "collection_status": "wish_list"}, headers=normal_user_headers)
     assert accepted.status_code in (
         200,
         201,

@@ -487,3 +487,107 @@ def test_repoint_semantic_links_deduplicates_colliding_links():
         .all()
     )
     assert len(source_links) == 0
+
+
+def test_repoint_semantic_links_deduplicates_across_authorities():
+    """SemanticLink rows sharing (entity_type, external_uri) collapse across authorities on merge."""
+    source = Work(title="Source Work Cross Authority")
+    target = Work(title="Target Work Cross Authority")
+    db.session.add_all([source, target])
+    db.session.commit()
+    source_id, target_id = source.id, target.id
+
+    db.session.add_all(
+        [
+            SemanticLink(
+                entity_type="work",
+                entity_id=target_id,
+                authority="wikidata",
+                external_uri="http://www.wikidata.org/entity/Q55555",
+                pref_label="Target Label",
+            ),
+            SemanticLink(
+                entity_type="work",
+                entity_id=source_id,
+                authority="openlibrary",
+                external_uri="http://www.wikidata.org/entity/Q55555",
+                pref_label="Source Label",
+            ),
+        ]
+    )
+    db.session.commit()
+
+    repoint_references("work", source_id, target_id)
+    db.session.commit()
+    db.session.expire_all()
+
+    target_links = (
+        db.session.execute(db.select(SemanticLink).where(SemanticLink.entity_type == "work", SemanticLink.entity_id == target_id))
+        .scalars()
+        .all()
+    )
+    source_links = (
+        db.session.execute(db.select(SemanticLink).where(SemanticLink.entity_type == "work", SemanticLink.entity_id == source_id))
+        .scalars()
+        .all()
+    )
+    assert len(target_links) == 1
+    assert target_links[0].authority == "wikidata"
+    assert len(source_links) == 0
+
+
+def test_merge_frbr_entities_tombstones_pending_candidates():
+    """Merging through merge_frbr_entities closes pending DuplicateCandidates referencing source."""
+    from app.db.core import DUPLICATE_STATUS_DISMISSED, DUPLICATE_STATUS_MERGED, DUPLICATE_STATUS_PENDING, DuplicateCandidate
+
+    source = Work(title="Source Work Candidate")
+    target = Work(title="Target Work Candidate")
+    bystander = Work(title="Bystander Work Candidate")
+    db.session.add_all([source, target, bystander])
+    db.session.commit()
+    source_id, target_id, bystander_id = source.id, target.id, bystander.id
+
+    pair_cand = DuplicateCandidate(entity_tier="work", source_id=source_id, target_id=target_id, status=DUPLICATE_STATUS_PENDING)
+    other_cand = DuplicateCandidate(entity_tier="work", source_id=bystander_id, target_id=source_id, status=DUPLICATE_STATUS_PENDING)
+    db.session.add_all([pair_cand, other_cand])
+    db.session.commit()
+    pair_id, other_id = pair_cand.id, other_cand.id
+
+    merge_frbr_entities("work", source_id, target_id)
+    db.session.expire_all()
+
+    assert db.session.get(DuplicateCandidate, pair_id).status == DUPLICATE_STATUS_MERGED
+    assert db.session.get(DuplicateCandidate, other_id).status == DUPLICATE_STATUS_DISMISSED
+
+
+def test_expression_merge_repoints_and_deduplicates_user_work_intent():
+    """Expression merge collapses overlapping UserWorkIntent and migrates source-only intent."""
+    from app.db.auth import User
+    from app.db.core import UserWorkIntent
+
+    work = Work(title="Intent Work")
+    db.session.add(work)
+    db.session.flush()
+    target = Expression(work_id=work.id, language="en", content_type="text", meta={})
+    source = Expression(work_id=work.id, language="en", content_type="text", meta={})
+    user_shared = User(email="intent_shared@iqoqo.local", display_name="Shared")
+    user_source_only = User(email="intent_source@iqoqo.local", display_name="SourceOnly")
+    db.session.add_all([target, source, user_shared, user_source_only])
+    db.session.flush()
+
+    db.session.add_all(
+        [
+            UserWorkIntent(user_id=user_shared.id, work_id=work.id, expression_id=target.id, status="want_to_read"),
+            UserWorkIntent(user_id=user_shared.id, work_id=work.id, expression_id=source.id, status="want_to_read"),
+            UserWorkIntent(user_id=user_source_only.id, work_id=work.id, expression_id=source.id, status="want_to_read"),
+        ]
+    )
+    db.session.commit()
+    target_id, source_id = target.id, source.id
+
+    merge_frbr_entities("expression", source_id, target_id)
+    db.session.expire_all()
+
+    intents = db.session.execute(db.select(UserWorkIntent).where(UserWorkIntent.work_id == work.id)).scalars().all()
+    assert len(intents) == 2
+    assert {intent.expression_id for intent in intents} == {target_id}

@@ -28,14 +28,16 @@ from functools import wraps
 from typing import Any
 
 from flask import Blueprint, Response, current_app, g, jsonify, request
+from kombu.exceptions import KombuError
 from pydantic import ValidationError
+from redis.exceptions import RedisError
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 
 from app.api.core import api_bp
 from app.api.decorators import admin_or_custodian_required, admin_required, require_auth, require_permission
-from app.api.federation_guard import FEDERATION_HEAD_READONLY_MESSAGE
+from app.api.federation_guard import FEDERATION_HEAD_READONLY_MESSAGE, reject_if_federation_head_item_write
 from app.api.filters import escape_ilike_term
 from app.api.schemas import (
     FrbrMergeSchema,
@@ -48,6 +50,7 @@ from app.api.schemas import (
 from app.core import duplicate_service, frbr_service, work_linking_service
 from app.core.celery_app import celery
 from app.core.config_service import is_federation_head_mode
+from app.core.item_access import public_item_filter
 from app.core.limiter import limiter
 from app.core.permissions import PROTECTED_ROLE_NAMES, PermissionName
 from app.core.search_service import build_ilike_search_clause
@@ -585,8 +588,8 @@ def get_frbr_tree(manif_id):
     """Fetches the full FRBR lineage upward from a Manifestation."""
     user = _get_current_user()
 
-    if not _has_permission(user, PermissionName.READ_METADATA):
-        return jsonify({"success": False, "error": f"Permission denied: {PermissionName.READ_METADATA} required"}), 403
+    if not _has_permission(user, PermissionName.WRITE_METADATA):
+        return jsonify({"success": False, "error": f"Permission denied: {PermissionName.WRITE_METADATA} required"}), 403
 
     manif = db.session.get(Manifestation, manif_id)
     if manif is None:
@@ -595,12 +598,16 @@ def get_frbr_tree(manif_id):
     expr = db.session.get(Expression, manif.expression_id) if manif.expression_id else None
     work = db.session.get(Work, expr.work_id) if expr and expr.work_id else None
 
-    items = db.session.execute(db.select(Item).filter_by(manifestation_id=manif.id).order_by(Item.id)).scalars().all()
+    is_admin = bool(user and any(role.name == "admin" for role in getattr(user, "roles", [])))
+    items_stmt = db.select(Item).filter_by(manifestation_id=manif.id)
+    if not is_admin and user is not None:
+        items_stmt = items_stmt.filter(or_(Item.owner_id == user.id, public_item_filter()))
+    items = db.session.execute(items_stmt.order_by(Item.id)).scalars().all()
 
     items_data = []
     for i in items:
         owner = db.session.get(AuthUser, i.owner_id) if i.owner_id else None
-        owner_name = owner.display_name if owner and owner.display_name else (owner.email if owner else None)
+        owner_name = (owner.display_name or getattr(owner, "public_username", None) or "Collector") if owner else None
         items_data.append(
             {
                 "id": i.id,
@@ -719,6 +726,10 @@ def search_works():
 @require_permission(PermissionName.WRITE_METADATA)
 def update_work(work_id):
     """Update a Work entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     data = request.json or {}
     try:
         raw_contributions = data.get("contributions")
@@ -742,6 +753,10 @@ def update_work(work_id):
 @require_permission(PermissionName.WRITE_METADATA)
 def update_expression(expr_id):
     """Update an Expression entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     data = request.json or {}
     # NOTE: ExpressionUpdateSchema available in app.api.schemas for stricter validation.
     # Current endpoint is admin-gated via @require_permission(WRITE_METADATA).
@@ -772,6 +787,10 @@ def update_expression(expr_id):
 @require_permission(PermissionName.WRITE_METADATA)
 def update_manifestation(manif_id):
     """Update a Manifestation entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     data = request.json or {}
     # NOTE: ManifestationFrbrUpdateSchema available in app.api.schemas for stricter validation.
     # Current endpoint is admin-gated via @require_permission(WRITE_METADATA).
@@ -809,6 +828,10 @@ def update_manifestation(manif_id):
 @require_permission(PermissionName.WRITE_METADATA)
 def custodian_provider_merge(manif_id: int):
     """Atomically merge custodian-selected provider fragments across FRBR tiers."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     payload = request.get_json(silent=True) or {}
     selections = payload.get("selections") if "selections" in payload else payload
@@ -837,6 +860,10 @@ def custodian_provider_merge(manif_id: int):
 @require_permission(PermissionName.WRITE_METADATA)
 def update_item(item_id):
     """Update an Item entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     data = request.json or {}
     try:
         item = frbr_service.update_item(
@@ -856,6 +883,10 @@ def update_item(item_id):
 @require_permission(PermissionName.WRITE_METADATA)
 def delete_frbr_entity(entity_type: str, entity_id: int) -> tuple[Response, int]:
     """Delete a FRBR entity (work, expression, manifestation, item)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     entity_type = entity_type.lower()
     model_map = {
         "work": Work,
@@ -870,6 +901,23 @@ def delete_frbr_entity(entity_type: str, entity_id: int) -> tuple[Response, int]
     entity = db.session.get(model, entity_id)
     if not entity:
         return jsonify({"success": False, "error": f"{entity_type.capitalize()} not found", "code": 404}), 404
+
+    from app.db.roadmap import RoadmapItem
+
+    fk_col = getattr(RoadmapItem, f"{entity_type}_id")
+    referenced = db.session.execute(select(RoadmapItem.id).where(fk_col == entity_id).limit(1)).scalar_one_or_none()
+    if referenced is not None:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": f"{entity_type.capitalize()} cannot be deleted because it is referenced by a reading roadmap. Remove the roadmap entry first.",
+                    "code": 409,
+                }
+            ),
+            409,
+        )
 
     try:
         db.session.delete(entity)
@@ -890,17 +938,18 @@ def delete_frbr_entity(entity_type: str, entity_id: int) -> tuple[Response, int]
                 ),
                 409,
             )
-        return jsonify({"success": False, "error": str(e), "code": 500}), 500
+        current_app.logger.exception("Failed deleting FRBR %s %s: %s", entity_type, entity_id, e)
+        return jsonify({"success": False, "error": "An internal database error occurred while deleting the entity.", "code": 500}), 500
 
 
 @admin_bp.route("/frbr/search", methods=["GET"])
 @require_auth
-@require_permission(PermissionName.READ_METADATA)
+@require_permission(PermissionName.WRITE_METADATA)
 def search_frbr_entities():
     """Search for FRBR entities (Works, Expressions, Manifestations) by title or identifier."""
     query = request.args.get("q", "").strip()
     entity_type = request.args.get("type", "manifestation")  # work, expression, manifestation
-    limit = request.args.get("limit", 20, type=int)
+    limit = max(1, min(request.args.get("limit", 20, type=int) or 20, 100))
 
     if not query:
         return jsonify({"success": True, "data": [], "meta": {"total": 0}})
@@ -986,6 +1035,10 @@ def search_frbr_entities():
 @require_permission(PermissionName.WRITE_METADATA)
 def reassign_frbr_parent_endpoint():
     """Reassign an entity's parent to a new parent at the adjacent FRBR level."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     data = request.json or {}
     try:
@@ -1011,6 +1064,10 @@ def reassign_frbr_parent_endpoint():
 @limiter.limit("10 per minute")
 def merge_frbr_entities_endpoint():
     """Merge two entities at the same FRBR level, reparenting children and contributions."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     data = request.json or {}
     try:
@@ -1035,6 +1092,10 @@ def merge_frbr_entities_endpoint():
 @require_permission(PermissionName.WRITE_METADATA)
 def split_frbr_entity_endpoint():
     """Split selected children from an entity into a newly created sibling entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     data = request.json or {}
     try:
@@ -1080,6 +1141,9 @@ def _discard_saved_cover(filepath: str | None) -> None:
 @require_permission(PermissionName.UPLOAD_COVER)
 def upload_cover():
     """Accepts a client-side processed image blob, saves it, and binds it to an entity."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
 
     file = request.files.get("file")
     entity_type = request.form.get("entity_type")
@@ -1101,7 +1165,8 @@ def upload_cover():
 
         public_url = save_upload_image(file, subfolder="covers", filename=filename)
     except (OSError, ValueError, AttributeError, RuntimeError) as e:
-        return jsonify({"success": False, "error": f"Image processing failed: {str(e)}"}), 500
+        current_app.logger.warning("Image processing failed for cover upload: %s", e)
+        return jsonify({"success": False, "error": "Image processing failed"}), 500
 
     saved_filepath = None
     try:
@@ -1131,7 +1196,8 @@ def upload_cover():
     except (SQLAlchemyError, OSError, ValueError, KeyError, AttributeError, RuntimeError) as e:
         db.session.rollback()
         _discard_saved_cover(saved_filepath)
-        return jsonify({"success": False, "error": f"Database binding failed: {str(e)}"}), 500
+        current_app.logger.exception("Cover database binding failed: %s", e)
+        return jsonify({"success": False, "error": "Database binding failed"}), 500
 
 
 def curator_or_admin_required(f):
@@ -1167,6 +1233,10 @@ def curator_or_admin_required(f):
 @curator_or_admin_required
 def trigger_lod_reconciliation():
     """Trigger background batch reconciliation of Linked Open Data links across the catalog."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from celery.result import AsyncResult
 
     from app.core.cache import cache
@@ -1284,7 +1354,7 @@ def trigger_lod_reconciliation():
         )
         task_id = str(task.id)
         record_lod_task_dispatched(task_id)
-    except Exception as exc:  # pylint: disable=broad-except
+    except (KombuError, RedisError, OSError, RuntimeError, ValueError, ConnectionError) as exc:
         current_app.logger.warning("Failed to dispatch batch LOD task: %s", exc)
         return (
             jsonify(
@@ -1419,6 +1489,10 @@ def get_active_lod_task():
 @curator_or_admin_required
 def cancel_lod_reconciliation_task(task_id: str | None = None):
     """Cancel or reset the active/stale batch LOD reconciliation task."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.core.cache import cache
     from app.core.tasks import LOD_ACTIVE_TASK_CACHE_KEY, clear_lod_active_task
 
@@ -1442,6 +1516,10 @@ def cancel_lod_reconciliation_task(task_id: str | None = None):
 @curator_or_admin_required
 def trigger_repair_authors():
     """Trigger one-click FRBR author repair across the catalog."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from scripts.repair_frbr_authors import repair_work_authors
 
     payload = request.get_json(silent=True) or {}
@@ -1456,7 +1534,7 @@ def trigger_repair_authors():
         audit = EntityAuditLog(
             entity_type="work",
             entity_id=0,
-            actor_id=g.current_user.id if hasattr(g, "current_user") and g.current_user else None,
+            actor_id=getattr(g, "user_id", None),
             change_type="maintenance_repair_authors",
             diff={
                 "inspected": inspected,
@@ -1569,11 +1647,11 @@ def get_lod_reconciliation_task(task_id: str):
         )
 
     if state == "FAILURE":
-        err_msg = "Task failed"
         try:
-            err_msg = str(task.result)
+            current_app.logger.warning("LOD task %s failed: %s", task_id, task.result)
         except Exception:  # pylint: disable=broad-except
             pass
+        err_msg = "Task failed"
         return (
             jsonify(
                 {
@@ -1758,13 +1836,29 @@ def get_lod_stats():
 @curator_or_admin_required
 def trigger_lod_cleanup():
     """Trigger dry-run or applied cleanup of low-confidence or disambiguation LOD links."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.core.tasks import cleanup_lod_links_task
 
-    body = request.get_json(silent=True) or {}
+    raw_body = request.get_json(silent=True)
+    if raw_body is not None and not isinstance(raw_body, dict):
+        return jsonify({"success": False, "error": "Request body must be a JSON object", "data": None}), 400
+    body = raw_body or {}
     dry_run = bool(body.get("dry_run", True))
-    batch_size = int(body.get("batch_size", 100))
+    raw_batch = body.get("batch_size", 100)
+    if isinstance(raw_batch, bool):
+        return jsonify({"success": False, "error": "batch_size must be an integer between 1 and 500", "data": None}), 400
+    try:
+        batch_size = int(raw_batch)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "batch_size must be an integer between 1 and 500", "data": None}), 400
+    if batch_size < 1 or batch_size > 500:
+        return jsonify({"success": False, "error": "batch_size must be between 1 and 500", "data": None}), 400
 
-    result = cleanup_lod_links_task(dry_run=dry_run, batch_size=batch_size)
+    actor_id = getattr(g, "user_id", None)
+    result = cleanup_lod_links_task(dry_run=dry_run, batch_size=batch_size, actor_id=actor_id)
     return jsonify({"success": True, "data": result, "error": None}), 200
 
 
@@ -1780,7 +1874,7 @@ def trigger_lod_cleanup():
 #: as permissive as the other custodian metadata surfaces (``frbr/search`` and the
 #: SPARQL endpoints use ``read:metadata``), while every state change -- and only
 #: a human decision may change state -- demands ``write:metadata``.
-_DUPLICATE_READ_PERMISSION = PermissionName.READ_METADATA
+_DUPLICATE_READ_PERMISSION = PermissionName.WRITE_METADATA
 _DUPLICATE_WRITE_PERMISSION = PermissionName.WRITE_METADATA
 
 
@@ -1838,6 +1932,10 @@ def list_duplicate_candidates_endpoint():
 @require_permission(_DUPLICATE_WRITE_PERMISSION)
 def dismiss_duplicate_candidate_endpoint(candidate_id: int):
     """Dismiss a candidate as a false positive so it is never re-queued."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     candidate, error = _duplicate_candidate_or_404(candidate_id)
     if error is not None:
@@ -1863,6 +1961,10 @@ def run_duplicate_scan_endpoint():
     needs no inference service, so the Ollama health probe only runs when the
     caller explicitly asks for the ``llama`` engine.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     data = request.get_json(silent=True) or {}
 
     engine = data.get("engine") or duplicate_service.DEFAULT_ENGINE
@@ -1918,6 +2020,10 @@ def merge_duplicate_candidate_endpoint(candidate_id: int):
     The merge is transactional: any failure rolls the whole consolidation back,
     so a half-merged pair can never be left behind.
     """
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     candidate, error = _duplicate_candidate_or_404(candidate_id)
     if error is not None:
@@ -1954,6 +2060,10 @@ def merge_duplicate_candidate_endpoint(candidate_id: int):
 @require_permission(_DUPLICATE_WRITE_PERMISSION)
 def bulk_dismiss_duplicate_candidates_endpoint():
     """Bulk-dismiss up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
@@ -2010,6 +2120,10 @@ def bulk_dismiss_duplicate_candidates_endpoint():
 @require_permission(_DUPLICATE_WRITE_PERMISSION)
 def bulk_merge_duplicate_candidates_endpoint():
     """Bulk-merge up to 50 pending duplicate candidates with per-item rollback isolation (C177)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"success": False, "error": "Request body must be a JSON object"}), 400
@@ -2261,6 +2375,10 @@ def preview_item_reassignment():
 @admin_or_custodian_required
 def execute_item_reassignment():
     """Confirm and execute an item ownership reassignment operation with atomic rollback."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     user = _get_current_user()
     if not _has_permission(user, PermissionName.TRANSFER_ITEM):
         return jsonify({"success": False, "error": "Permission denied: transfer:item required"}), 403
@@ -2910,6 +3028,10 @@ def list_metadata_lake_snapshots() -> tuple[Response, int]:
 @require_permission(PermissionName.WRITE_METADATA)
 def replay_metadata_lake_snapshot(snapshot_id: int) -> tuple[Response, int]:
     """Re-normalize a staged Metadata Lake snapshot offline without outbound HTTP requests (C160)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.core.metadata_lake_service import MetadataLakeService
 
     body = request.get_json(silent=True) or {}
@@ -2962,6 +3084,10 @@ def list_etl_plugins() -> tuple[Response, int]:
 @admin_required
 def update_etl_plugin(plugin_name: str) -> tuple[Response, int]:
     """Update per-plugin enabled flag, daily budget_minutes (1..240), or cooldown_days (C176)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.core.etl_orchestrator import update_plugin_config
 
     body = request.get_json(silent=True)
@@ -2989,6 +3115,10 @@ def update_etl_plugin(plugin_name: str) -> tuple[Response, int]:
 @admin_required
 def trigger_etl_plugin(plugin_name: str) -> tuple[Response, int]:
     """Trigger an individual ETL plugin run asynchronously via Celery (C176)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     from app.core.etl_orchestrator import etl_registry
     from app.core.tasks import run_etl_plugin_task
 
@@ -3025,7 +3155,7 @@ def trigger_etl_plugin(plugin_name: str) -> tuple[Response, int]:
             ),
             202,
         )
-    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+    except (KombuError, RedisError, OSError, RuntimeError, ValueError, ConnectionError) as exc:
         current_app.logger.warning("Failed to enqueue ETL plugin %s: %s", plugin_name, exc)
         return jsonify({"success": False, "data": None, "error": "Failed to enqueue ETL plugin"}), 503
 
@@ -3099,7 +3229,7 @@ def trigger_batch_cover_recheck() -> tuple[Response, int]:
         )
         cache.set(f"cover_recheck:task:{task.id}", True, timeout=86400)
         return jsonify({"success": True, "data": {"task_id": task.id, "status": "queued"}, "error": None}), 202
-    except (OSError, RuntimeError, ValueError, ConnectionError) as exc:
+    except (KombuError, RedisError, OSError, RuntimeError, ValueError, ConnectionError) as exc:
         current_app.logger.warning("Failed to enqueue cover recheck: %s", exc)
         return jsonify({"success": False, "data": None, "error": "Failed to enqueue cover recheck"}), 503
 
@@ -3118,10 +3248,15 @@ def get_batch_cover_recheck_status(task_id: str) -> tuple[Response, int]:
         return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
 
     res = AsyncResult(task_id, app=celery)
-    state = res.state
+    try:
+        state = res.state
+        result_val = res.result
+    except (KombuError, RedisError, OSError, RuntimeError):
+        return jsonify({"success": False, "data": None, "error": "Task queue unavailable"}), 503
+
     payload: dict[str, Any] = {"task_id": task_id, "status": state}
-    if state == "SUCCESS" and isinstance(res.result, dict):
-        payload["result"] = res.result
+    if state == "SUCCESS" and isinstance(result_val, dict):
+        payload["result"] = result_val
     elif state == "FAILURE":
         payload["error"] = "Cover recheck job failed"
     return jsonify({"success": True, "data": payload, "error": None}), 200
@@ -3138,5 +3273,8 @@ def cancel_batch_cover_recheck(task_id: str) -> tuple[Response, int]:
     if not cache.get(f"cover_recheck:task:{task_id}"):
         return jsonify({"success": False, "data": None, "error": "Cover recheck task not found"}), 404
 
-    celery.control.revoke(task_id, terminate=False)
+    try:
+        celery.control.revoke(task_id, terminate=False)
+    except (KombuError, RedisError, OSError, RuntimeError):
+        return jsonify({"success": False, "data": None, "error": "Task queue unavailable"}), 503
     return jsonify({"success": True, "data": {"task_id": task_id, "status": "revoked"}, "error": None}), 200

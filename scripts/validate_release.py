@@ -16,7 +16,7 @@
 """Validate release branch version consistency.
 
 Checks that:
-  1. pyproject.toml version matches the expected release version
+  1. pyproject.toml and cli/pyproject.toml versions match the expected release version
   2. package.json and frontend/package.json versions match
   3. docs/CHANGELOG.md has an entry for the expected version
   4. docs/RELEASE_PROCESS.md quotes the same container image size figures as the
@@ -123,9 +123,10 @@ def get_version_from_branch() -> str:
     return match.group(1)
 
 
-def read_pyproject_version() -> str:
-    """Read the version declared in pyproject.toml."""
-    with open(REPO_ROOT / "pyproject.toml", "rb") as fh:
+def read_pyproject_version(path: Path | None = None) -> str:
+    """Read the version declared in a pyproject.toml file (defaults to root pyproject.toml)."""
+    target = path or (REPO_ROOT / "pyproject.toml")
+    with open(target, "rb") as fh:
         data = tomllib.load(fh)
     return str(data["project"]["version"])
 
@@ -170,6 +171,14 @@ def main() -> None:
     pyproject_version = read_pyproject_version()
     if pyproject_version != version:
         errors.append(f"pyproject.toml has version '{pyproject_version}', expected '{version}'")
+
+    cli_pyproject = REPO_ROOT / "cli" / "pyproject.toml"
+    if not cli_pyproject.exists():
+        errors.append("cli/pyproject.toml is missing")
+    else:
+        cli_version = read_pyproject_version(cli_pyproject)
+        if cli_version != version:
+            errors.append(f"cli/pyproject.toml has version '{cli_version}', expected '{version}'")
 
     for pkg_path in [REPO_ROOT / "package.json", REPO_ROOT / "frontend" / "package.json"]:
         if not pkg_path.exists():

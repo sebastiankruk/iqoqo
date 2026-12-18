@@ -23,10 +23,11 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.api.core import api_bp, invalid_json_payload_response
 from app.api.decorators import optional_auth, require_auth, require_permission
+from app.api.federation_guard import reject_if_federation_head_item_write
 from app.api.filters import apply_genre_filter, apply_statuses_filter, parse_csv_param
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
-from app.db.models import Expression, Item, Manifestation, UserWorkIntent, Work, WorkPart, WorkSeriesMembership, db
+from app.db.models import Expression, Item, Manifestation, UserWorkIntent, Work, WorkPart, db
 
 
 @api_bp.route("/works/shelf", methods=["GET"])
@@ -62,10 +63,8 @@ def get_works_catalog() -> Response:
     raw_ownership = parse_csv_param(ownership_filter)
     ownership_list = [v for v in raw_ownership if v in {"owned", "not_owned"}] if raw_ownership is not None else None
 
-    limit_arg = request.args.get("limit")
-    limit = int(limit_arg) if limit_arg is not None else 1000
-    if limit_arg is not None:
-        limit = min(max(limit, 1), 100)
+    limit_arg = request.args.get("limit", type=int)
+    limit = 50 if limit_arg is None else min(max(limit_arg, 1), 100)
 
     offset = request.args.get("offset", 0, type=int)
     offset = max(offset, 0)
@@ -99,7 +98,10 @@ def get_works_catalog() -> Response:
             if user_id:
                 base_query = base_query.join(Item, db.and_(Manifestation.id == Item.manifestation_id, Item.owner_id == user_id))
             else:
-                base_query = base_query.join(Item, Manifestation.id == Item.manifestation_id)
+                base_query = base_query.join(
+                    Item,
+                    db.and_(Manifestation.id == Item.manifestation_id, Item.is_hidden.is_(False), Item.visibility == "public"),
+                )
             has_item_joined = True
         base_query = base_query.join(ItemTag, Item.id == ItemTag.item_id).join(Tag, ItemTag.tag_id == Tag.id)
         tags_conditions = [Tag.name.ilike(f.strip()) for f in tags_list]
@@ -334,10 +336,8 @@ def get_expressions_catalog() -> Response:
     raw_ownership = parse_csv_param(ownership_filter)
     ownership_list = [v for v in raw_ownership if v in {"owned", "not_owned"}] if raw_ownership is not None else None
 
-    limit_arg = request.args.get("limit")
-    limit = int(limit_arg) if limit_arg is not None else 1000
-    if limit_arg is not None:
-        limit = min(max(limit, 1), 100)
+    limit_arg = request.args.get("limit", type=int)
+    limit = 50 if limit_arg is None else min(max(limit_arg, 1), 100)
 
     offset = request.args.get("offset", 0, type=int)
     offset = max(offset, 0)
@@ -371,7 +371,10 @@ def get_expressions_catalog() -> Response:
             if user_id:
                 base_query = base_query.join(Item, db.and_(Manifestation.id == Item.manifestation_id, Item.owner_id == user_id))
             else:
-                base_query = base_query.join(Item, Manifestation.id == Item.manifestation_id)
+                base_query = base_query.join(
+                    Item,
+                    db.and_(Manifestation.id == Item.manifestation_id, Item.is_hidden.is_(False), Item.visibility == "public"),
+                )
             has_item_joined = True
         base_query = base_query.join(ItemTag, Item.id == ItemTag.item_id).join(Tag, ItemTag.tag_id == Tag.id)
         tags_conditions = [Tag.name.ilike(f.strip()) for f in tags_list]
@@ -540,11 +543,22 @@ def get_work_parts(work_id: int) -> Response | tuple[Response, int]:
         return jsonify({"error": "Work not found", "code": 404}), 404
 
     user_id = getattr(g, "user_id", None)
-    owned_items_map = {}
-    if user_id:
-        items = Item.query.filter_by(owner_id=user_id).all()
-        for item in items:
-            owned_items_map[item.manifestation_id] = item.id
+    part_manif_ids = [
+        manif.id
+        for wp in getattr(work, "parts", [])
+        for expr in getattr(wp.part, "expressions", [])
+        for manif in getattr(expr, "manifestations", [])
+    ]
+    owned_items_map: dict[int, int] = {}
+    if user_id and part_manif_ids:
+        owned_rows = db.session.execute(
+            select(Item.manifestation_id, Item.id).where(
+                Item.owner_id == user_id,
+                Item.manifestation_id.in_(part_manif_ids),
+            )
+        ).all()
+        for manif_id, owned_item_id in owned_rows:
+            owned_items_map[manif_id] = owned_item_id
 
     parts = []
     for wp in work.parts:  # type: ignore[attr-defined]
@@ -585,16 +599,25 @@ def get_work_parts(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/parts", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def add_work_part(work_id: int) -> Response | tuple[Response, int]:
     """Add a part to a complex work (series/anthology)."""
-    data = request.get_json()
-    if not data or "part_work_id" not in data:
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "part_work_id" not in data:
         return invalid_json_payload_response()
 
     part_id = data["part_work_id"]
+    if isinstance(part_id, bool) or not isinstance(part_id, int) or part_id <= 0:
+        return jsonify({"error": "part_work_id must be a positive integer", "code": 400}), 400
     seq = data.get("sequence", 0)
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        return jsonify({"error": "sequence must be an integer", "code": 400}), 400
 
     if work_id == part_id:
         return jsonify({"error": "A work cannot be its own part", "code": 400}), 400
@@ -617,10 +640,15 @@ def add_work_part(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/parts/<int:part_id>", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def remove_work_part(work_id: int, part_id: int) -> Response | tuple[Response, int]:
     """Remove a part from a complex work."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
     wp = WorkPart.query.filter_by(container_work_id=work_id, part_work_id=part_id).first()
     if wp:
         db.session.delete(wp)
@@ -631,84 +659,166 @@ def remove_work_part(work_id: int, part_id: int) -> Response | tuple[Response, i
 @api_bp.route("/works/<int:work_id>/series", methods=["GET"])
 @optional_auth
 def get_work_series(work_id: int) -> Response | tuple[Response, int]:
-    """Get all series memberships for a given work."""
+    """Get all ordered series memberships with per-series Prev/Next neighbors for a given work."""
     work = db.session.get(Work, work_id)
     if not work:
         return jsonify({"error": "Work not found", "code": 404}), 404
 
-    memberships = (
-        WorkSeriesMembership.query.filter_by(work_id=work_id)
-        .join(Work, WorkSeriesMembership.series_work_id == Work.id)
-        .order_by(WorkSeriesMembership.sequence.asc())
-        .all()
-    )
-    data = [
+    from app.core.series_service import get_work_series_navigation
+
+    nav = get_work_series_navigation(work_id)
+    return jsonify(
         {
-            "id": m.id,
-            "series_work_id": m.series_work_id,
-            "title": m.series.title,
-            "sequence": m.sequence,
+            "success": True,
+            "data": nav["series_memberships"],
+            "related_sequence_links": nav["related_sequence_links"],
         }
-        for m in memberships
-    ]
-    return jsonify({"success": True, "data": data})
+    )
 
 
 @api_bp.route("/works/<int:work_id>/series", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def add_work_series(work_id: int) -> Response | tuple[Response, int]:
-    """Attach a work to a series container."""
-    data = request.get_json()
-    if not data or "series_work_id" not in data:
+    """Attach a work to a series container (with optional decimal order and volume label)."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or ("series_work_id" not in data and "series_title" not in data):
         return invalid_json_payload_response()
 
-    series_work_id = data["series_work_id"]
-    sequence = data.get("sequence", 0)
+    series_work_id = data.get("series_work_id")
+    if series_work_id is not None and (isinstance(series_work_id, bool) or not isinstance(series_work_id, int) or series_work_id <= 0):
+        return jsonify({"error": "series_work_id must be a positive integer", "code": 400}), 400
 
-    if work_id == series_work_id:
-        return jsonify({"error": "A work cannot be its own series container", "code": 400}), 400
+    series_title = data.get("series_title")
+    if series_work_id is None and (not isinstance(series_title, str) or not series_title.strip()):
+        return jsonify({"error": "series_title must be a non-empty string", "code": 400}), 400
 
-    work = db.session.get(Work, work_id)
-    series_work = db.session.get(Work, series_work_id)
-    if not work or not series_work:
-        return jsonify({"error": "Work not found", "code": 404}), 404
+    raw_seq_order = data.get("sequence_order")
+    raw_seq = data.get("sequence")
+    if raw_seq_order is None and raw_seq is not None and (isinstance(raw_seq, bool) or not isinstance(raw_seq, (int, float, str))):
+        return jsonify({"error": "sequence must be numeric", "code": 400}), 400
 
-    membership = WorkSeriesMembership.query.filter_by(work_id=work_id, series_work_id=series_work_id).first()
-    if not membership:
-        membership = WorkSeriesMembership(work_id=work_id, series_work_id=series_work_id, sequence=sequence)
-        db.session.add(membership)
-    else:
-        membership.sequence = sequence
+    from app.core.series_service import upsert_work_series_membership
 
-    # Also keep legacy WorkPart in sync for backwards compatibility
-    wp = WorkPart.query.filter_by(container_work_id=series_work_id, part_work_id=work_id).first()
-    if not wp:
-        wp = WorkPart(container_work_id=series_work_id, part_work_id=work_id, sequence=sequence)
-        db.session.add(wp)
-    else:
-        wp.sequence = sequence
+    try:
+        result = upsert_work_series_membership(
+            work_id,
+            series_work_id=series_work_id,
+            series_title=series_title if isinstance(series_title, str) else None,
+            sequence_order=raw_seq_order,
+            sequence=raw_seq if raw_seq is not None else 0,
+            volume_label=data.get("volume_label") if isinstance(data.get("volume_label"), str) else None,
+            source=data.get("source") if isinstance(data.get("source"), str) else "manual",
+            external_series_id=data.get("external_series_id") if isinstance(data.get("external_series_id"), str) else None,
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": 400}), 400
 
-    db.session.commit()
-    return jsonify({"success": True, "data": {"id": membership.id, "series_work_id": series_work_id, "sequence": membership.sequence}})
+    return jsonify({"success": True, "data": result})
 
 
 @api_bp.route("/works/<int:work_id>/series/<int:series_work_id>", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 @require_permission(PermissionName.WRITE_METADATA)
 def remove_work_series(work_id: int, series_work_id: int) -> Response | tuple[Response, int]:
     """Detach a work from a series container."""
-    membership = WorkSeriesMembership.query.filter_by(work_id=work_id, series_work_id=series_work_id).first()
-    if membership:
-        db.session.delete(membership)
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
 
-    # Also delete legacy WorkPart link if present
-    wp = WorkPart.query.filter_by(container_work_id=series_work_id, part_work_id=work_id).first()
-    if wp:
-        db.session.delete(wp)
+    from app.core.series_service import remove_work_series_membership
 
-    db.session.commit()
+    remove_work_series_membership(work_id, series_work_id, actor_id=getattr(g, "user_id", None))
     return jsonify({"success": True})
+
+
+@api_bp.route("/works/<int:series_id>/series-entries", methods=["GET"])
+@optional_auth
+def get_series_entries_route(series_id: int) -> Response | tuple[Response, int]:
+    """List paginated works belonging to a series container with collector progress badges."""
+    raw_limit = request.args.get("limit", default="24")
+    raw_offset = request.args.get("offset", default="0")
+    try:
+        limit = int(raw_limit)
+        offset = int(raw_offset)
+    except ValueError:
+        return jsonify({"error": "limit and offset must be integers", "code": 400}), 400
+
+    from app.core.series_service import get_series_entries
+
+    payload = get_series_entries(
+        series_id,
+        user_id=getattr(g, "user_id", None),
+        limit=limit,
+        offset=offset,
+    )
+    if payload is None:
+        return jsonify({"error": "Series work not found", "code": 404}), 404
+    return jsonify({"success": True, "data": payload}), 200
+
+
+@api_bp.route("/works/<int:series_id>/series-entries/reorder", methods=["PATCH"])
+@limiter.limit("60 per minute")
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def reorder_series_entries_route(series_id: int) -> Response | tuple[Response, int]:
+    """Atomically reorder decimal positions and volume labels within a series shelf."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        return invalid_json_payload_response()
+    if len(data["entries"]) > 200:
+        return jsonify({"error": "entries list exceeds maximum batch size of 200", "code": 400}), 400
+
+    from app.core.series_service import reorder_series_entries
+
+    try:
+        updated = reorder_series_entries(
+            series_id,
+            data["entries"],
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "code": 400}), 400
+
+    return jsonify({"success": True, "data": updated}), 200
+
+
+@api_bp.route("/works/<int:work_id>/series/fetch", methods=["POST"])
+@limiter.limit("20 per minute")
+@require_auth
+@require_permission(PermissionName.WRITE_METADATA)
+def fetch_work_series_route(work_id: int) -> Response | tuple[Response, int]:
+    """Fetch external series memberships for a Work across Wikidata, TMDB, and ISBN/MARC."""
+    head_guard = reject_if_federation_head_item_write()
+    if head_guard is not None:
+        return head_guard
+
+    from app.core.series_enrichment_service import enrich_work_series_from_providers
+
+    try:
+        summary = enrich_work_series_from_providers(
+            work_id,
+            actor_id=getattr(g, "user_id", None),
+        )
+    except LookupError as exc:
+        return jsonify({"error": str(exc), "code": 404}), 404
+
+    return jsonify({"success": True, "data": summary}), 200
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["GET"])
@@ -726,6 +836,7 @@ def get_work_intent(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["POST"])
+@limiter.limit("60 per minute")
 @require_auth
 def set_work_intent(work_id: int) -> Response | tuple[Response, int]:
     """Set or update the current user's intent for a given Conceptual Work (F1)."""
@@ -763,6 +874,7 @@ def set_work_intent(work_id: int) -> Response | tuple[Response, int]:
 
 
 @api_bp.route("/works/<int:work_id>/intent", methods=["DELETE"])
+@limiter.limit("60 per minute")
 @require_auth
 def delete_work_intent(work_id: int) -> Response | tuple[Response, int]:
     """Delete the current user's intent for a given Conceptual Work (F1)."""
@@ -856,16 +968,10 @@ def get_work_detail(work_id: int) -> tuple[Response, int]:
 
     raw_authors = work.meta.get("authors", []) if work.meta else []
     authors = [a for a in raw_authors if isinstance(a, str) and a.strip().lower() not in {"unknown", "n/a", "none", ""}]
+    from app.core.series_service import get_work_series_navigation
+
     contributions = serialize_contributions(work=work)
-    series_memberships = [
-        {
-            "id": sm.id,
-            "series_work_id": sm.series_work_id,
-            "title": sm.series.title if sm.series else "",
-            "sequence": sm.sequence,
-        }
-        for sm in getattr(work, "series_memberships", [])
-    ]
+    series_nav = get_work_series_navigation(work.id)
 
     data = {
         "id": work.id,
@@ -877,7 +983,8 @@ def get_work_detail(work_id: int) -> tuple[Response, int]:
         "meta": work.meta,
         "contributions": contributions,
         "expressions": expressions_data,
-        "series_memberships": series_memberships,
+        "series_memberships": series_nav["series_memberships"],
+        "related_sequence_links": series_nav["related_sequence_links"],
         "work_reading_status": rollup_entry["work_reading_status"] if rollup_entry else None,
         "completed_manifestation_ids": rollup_entry["completed_manifestation_ids"] if rollup_entry else [],
     }

@@ -39,10 +39,15 @@ from sqlalchemy.orm.attributes import flag_modified
 from app import create_app
 from app.core.frbr_service import normalize_authors_list, sync_entity_contributions
 from app.db.contributions import WorkContribution
+from app.db.env import confirm_production_execution
 from app.db.models import Expression, Work, db
 
 
-def repair_work_authors(apply_changes: bool = False, batch_size: int = 500) -> tuple[int, int]:
+def repair_work_authors(
+    apply_changes: bool = False,
+    batch_size: int = 500,
+    _confirmed: bool = False,
+) -> tuple[int, int]:
     """Inspect and optionally repair work author metadata and contributions.
 
     Parameters
@@ -57,6 +62,8 @@ def repair_work_authors(apply_changes: bool = False, batch_size: int = 500) -> t
     tuple[int, int]
         (inspected_count, repaired_count)
     """
+    if apply_changes and not _confirmed:
+        confirm_production_execution()
     total_count_stmt = select(func.count()).select_from(Work)  # pylint: disable=not-callable
     inspected = db.session.execute(total_count_stmt).scalar() or 0
     repaired = 0
@@ -169,7 +176,7 @@ def repair_work_authors(apply_changes: bool = False, batch_size: int = 500) -> t
     return inspected, repaired
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Repair FRBR work author metadata and contributions.")
     parser.add_argument(
         "--apply",
@@ -183,13 +190,15 @@ def main() -> None:
         default=False,
         help="Explicitly run in dry-run mode (default behavior).",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     apply_mode = args.apply and not args.dry_run
+    if apply_mode:
+        confirm_production_execution()
 
     app = create_app()
     with app.app_context():
-        repair_work_authors(apply_changes=apply_mode)
+        repair_work_authors(apply_changes=apply_mode, _confirmed=apply_mode)
 
 
 if __name__ == "__main__":

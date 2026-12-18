@@ -243,3 +243,57 @@ def test_repeated_worker_timeouts_and_restarts(service_env):
 
     assert engine.total_timeouts >= 3
     assert engine.total_worker_restarts >= 3
+
+
+@pytest.mark.parametrize(
+    "service_query",
+    [
+        "SELECT * WHERE { SERVICE <http://169.254.169.254/latest/meta-data/> { ?s ?p ?o } }",
+        "SELECT * WHERE { SERVICE SILENT <http://127.0.0.1:5432/> { ?s ?p ?o } }",
+        "SELECT * WHERE { { SELECT * WHERE { SERVICE ?endpoint { ?s ?p ?o } } } }",
+    ],
+)
+def test_sparql_service_clause_rejected_everywhere(service_env, service_query):
+    """SERVICE clauses (including SILENT and nested subselects) fail closed in validate_query and sparql-runner."""
+    from app.core.sparql_service import SPARQLWriteRejected, validate_query
+
+    with pytest.raises(SPARQLWriteRejected, match="SERVICE"):
+        validate_query(service_query)
+
+    req = ExecutionRequest(
+        query=service_query,
+        snapshot="<http://s> <http://p> <http://o> .\n",
+        tenant_id="tenant-service-block",
+    )
+    req.sign(service_env["secret"])
+    res = service_env["svc_client"].post("/execute", json=req.to_dict())
+    assert res.status_code == 400
+    assert res.get_json()["error_code"] == ProtocolErrorCode.WRITE_REJECTED
+
+
+def test_sparql_literal_string_containing_service_still_allowed():
+    """Literal 'SERVICE' strings and IRIs inside valid SELECT queries must not false-positive."""
+    from app.core.sparql_service import validate_query
+
+    op = validate_query('SELECT ?s WHERE { ?s <http://example.org/service/name> "SERVICE" }')
+    assert op == "SELECT"
+
+
+def test_sparql_worker_process_model_and_memory_cap():
+    """Worker uses forkserver/spawn (not bare fork) and bounds child VM below 512MB container cap."""
+    from app.services.sparql import worker
+
+    assert worker._MP_CONTEXT.get_start_method() in ("forkserver", "spawn")
+    assert worker.CHILD_MAX_MEMORY_BYTES < 512 * 1024 * 1024
+
+
+def test_sparql_service_fails_closed_on_default_secret_in_production(monkeypatch):
+    """create_service_app rejects unset/default SPARQL_SERVICE_SECRET when FLASK_ENV=production."""
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.delenv("SPARQL_SERVICE_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="SPARQL_SERVICE_SECRET"):
+        create_service_app()
+
+    monkeypatch.setenv("SPARQL_SERVICE_SECRET", "dev-sparql-service-secret")
+    with pytest.raises(RuntimeError, match="SPARQL_SERVICE_SECRET"):
+        create_service_app()

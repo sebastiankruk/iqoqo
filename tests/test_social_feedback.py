@@ -361,3 +361,29 @@ def test_social_endpoints_optional_auth(client, social_setup, app):
     auth_notes_res = client.get(f"/api/notes/work/{work_id}", headers=headers)
     assert auth_notes_res.status_code == 200
     assert auth_notes_res.json["success"] is True
+
+
+def test_social_item_private_visibility_enforced(client, social_setup, app):
+    """Non-owners receive 404 when posting/reading social feedback or notes for a private item."""
+    with app.app_context():
+        priv_item = Item(
+            manifestation_id=social_setup["manifestation_id"],
+            owner_id=social_setup["u1_id"],
+            status="reading",
+            collection_status="available",
+            visibility="private",
+            is_hidden=True,
+        )
+        db.session.add(priv_item)
+        db.session.commit()
+        priv_id = priv_item.id
+
+    u1_headers = get_headers(app, social_setup["u1_id"])
+    u2_headers = get_headers(app, social_setup["u2_id"])
+
+    assert client.post(f"/api/feedback/item/{priv_id}", json={"rating": 4}, headers=u2_headers).status_code == 404
+    assert client.get(f"/api/feedback/item/{priv_id}", headers=u2_headers).status_code == 404
+    assert client.post(f"/api/notes/item/{priv_id}", json={"note": "Snooping"}, headers=u2_headers).status_code == 404
+    assert client.get(f"/api/notes/item/{priv_id}", headers=u2_headers).status_code == 404
+
+    assert client.post(f"/api/feedback/item/{priv_id}", json={"rating": 5}, headers=u1_headers).status_code == 200

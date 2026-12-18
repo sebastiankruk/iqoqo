@@ -18,6 +18,16 @@ services:
   e2e-db:
     image: postgres:18-alpine
     restart: "no"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:55432:5432"
     volumes:

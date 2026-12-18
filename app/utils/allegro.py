@@ -19,6 +19,7 @@ import requests
 
 from app.config import Config
 from app.core.telemetry import record_outbound_telemetry
+from app.utils.http_client import SSRFError, safe_get, safe_post
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +251,7 @@ def get_allegro_token_status(probe_remote: bool = False) -> dict[str, Any]:
 def initiate_device_flow(client_id: str, client_secret: str) -> dict[str, Any]:
     """Initiate Allegro Device Code flow."""
     auth_headers = {"User-Agent": get_allegro_user_agent()}
-    response = requests.post(
+    response = safe_post(
         DEVICE_AUTH_URL,
         data={"client_id": client_id},
         auth=(client_id, client_secret),
@@ -264,7 +265,7 @@ def initiate_device_flow(client_id: str, client_secret: str) -> dict[str, Any]:
 def exchange_device_token(device_code: str, client_id: str, client_secret: str) -> dict[str, Any]:
     """Attempt to exchange the device code for a token. Returns the JSON response."""
     auth_headers = {"User-Agent": get_allegro_user_agent()}
-    response = requests.post(
+    response = safe_post(
         TOKEN_URL,
         data={
             "grant_type": GRANT_TYPE_DEVICE,
@@ -323,7 +324,7 @@ def _refresh_user_token(tokens: dict[str, Any], client_id: str, client_secret: s
         auth_url = "https://allegro.pl/auth/oauth/token"
         data = {"grant_type": "refresh_token", "refresh_token": current_refresh_token}
         record_outbound_telemetry("Allegro", auth_headers, url=auth_url)
-        response = requests.post(
+        response = safe_post(
             auth_url,
             auth=(client_id, client_secret),
             data=data,
@@ -379,14 +380,14 @@ def _get_allegro_token_with_mode() -> tuple[str | None, Literal["user_context", 
                     access_token = tokens.get("access_token")
                     if isinstance(access_token, str) and access_token:
                         return access_token, "user_context"
-            except (requests.RequestException, ValueError, KeyError, OSError) as e:
+            except (SSRFError, requests.RequestException, ValueError, KeyError, OSError) as e:
                 logger.warning("Failed to load or refresh User Context Allegro token from cache/DB: %s", e)
 
     # Fallback to Client Credentials
     try:
         auth_url = "https://allegro.pl/auth/oauth/token"
         record_outbound_telemetry("Allegro", auth_headers, url=auth_url)
-        response = requests.post(
+        response = safe_post(
             auth_url,
             auth=(client_id, client_secret),
             data={"grant_type": "client_credentials"},
@@ -397,7 +398,7 @@ def _get_allegro_token_with_mode() -> tuple[str | None, Literal["user_context", 
         data = response.json()
         token = data.get("access_token")
         return (str(token), "client_credentials") if isinstance(token, str) else (None, None)
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.warning("Failed to obtain Allegro access token: %s", e)
         return None, None
 
@@ -611,7 +612,7 @@ def fetch_allegro_candidates(query: str, max_results: int = 10) -> list[dict[str
         try:
             catalog_url = "https://api.allegro.pl/sale/products"
             record_outbound_telemetry("Allegro", headers, url=catalog_url)
-            cat_resp = requests.get(catalog_url, headers=headers, params=catalog_params, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+            cat_resp = safe_get(catalog_url, headers=headers, params=catalog_params, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
             if cat_resp.status_code == 200:
                 cat_data = cat_resp.json()
                 products = cat_data.get("products", [])
@@ -624,7 +625,7 @@ def fetch_allegro_candidates(query: str, max_results: int = 10) -> list[dict[str
                     cat_resp.status_code,
                     auth_mode,
                 )
-        except requests.exceptions.RequestException:
+        except (SSRFError, requests.exceptions.RequestException):
             pass  # Fall back to Listing if Catalog fails
 
         # Step 2: Use Listing API (Public Marketplace Search) ONLY if catalog found nothing and user_context is active
@@ -632,7 +633,7 @@ def fetch_allegro_candidates(query: str, max_results: int = 10) -> list[dict[str
             listing_url = "https://api.allegro.pl/offers/listing"
             listing_params = {"phrase": query}
             record_outbound_telemetry("Allegro", headers, url=listing_url)
-            response = requests.get(listing_url, headers=headers, params=listing_params, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+            response = safe_get(listing_url, headers=headers, params=listing_params, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
 
             if response.status_code == 200:
                 data = response.json()
@@ -658,7 +659,7 @@ def fetch_allegro_candidates(query: str, max_results: int = 10) -> list[dict[str
             )
         else:
             logger.warning("Allegro lookup HTTP error %s for query %s", e.response.status_code, query)
-    except requests.exceptions.RequestException as e:
+    except (SSRFError, requests.exceptions.RequestException) as e:
         logger.warning("Allegro lookup network error for query %s: %s", query, e)
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RuntimeError):
         logger.exception("Allegro lookup unexpected error for query %s", query)

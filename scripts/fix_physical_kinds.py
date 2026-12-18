@@ -61,6 +61,7 @@ from app.core.format_normalizer import _CANONICAL_FORMATS, recover_carrier_from_
 from app.core.taxonomy import FORMAT_TO_CATEGORY  # noqa: E402
 from app.db import db  # noqa: E402
 from app.db.core import Expression, Manifestation  # noqa: E402
+from app.db.env import confirm_production_execution  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -504,12 +505,14 @@ def _update_null_format(ct: str, target: str) -> int:
 # ---------------------------------------------------------------------------
 
 
-def apply_mode(dry_run: bool = False) -> int:
+def apply_mode(dry_run: bool = False, _confirmed: bool = False) -> int:
     """Read format_mappings.yaml and execute UPDATEs to fix non-canonical values.
 
     Args:
         dry_run: If True, print SQL and counts without modifying DB.
     """
+    if not dry_run and not _confirmed:
+        confirm_production_execution()
     if not MAPPINGS_FILE.exists():
         print("❌ No format_mappings.yaml found. Run with --interactive first.")
         return 1
@@ -616,7 +619,7 @@ def apply_mode(dry_run: bool = False) -> int:
 # ---------------------------------------------------------------------------
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Apply the physical expression-kind repair and report what changed."""
     parser = argparse.ArgumentParser(description="Audit and fix non-canonical physical kind (format) values in the iqoqo database.")
     parser.add_argument(
@@ -647,7 +650,7 @@ def main() -> int:
         help="Limit the number of distinct (format, content_type) pairs.",
     )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # Mutually exclusive-ish modes
     if args.apply and args.interactive:
@@ -658,12 +661,15 @@ def main() -> int:
         print("⚠ --dry-run requires --apply.")
         return 1
 
+    if args.apply and not args.dry_run:
+        confirm_production_execution()
+
     app = create_app()
     with app.app_context():
         if args.interactive:
             return interactive_mode(content_type=args.content_type, limit=args.limit)
         if args.apply:
-            return apply_mode(dry_run=args.dry_run)
+            return apply_mode(dry_run=args.dry_run, _confirmed=not args.dry_run)
         return audit_mode(content_type=args.content_type, limit=args.limit)
 
 

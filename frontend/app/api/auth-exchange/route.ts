@@ -84,18 +84,13 @@ export function sanitizeAllowedHost(hostCandidate: string): string | null {
   }
 }
 
-/** Legacy boolean check delegating to sanitizeAllowedHost. */
-export function isAllowedHost(hostWithPort: string): boolean {
-  return sanitizeAllowedHost(hostWithPort) !== null;
-}
-
 /**
  * Determine the absolute origin the browser should be sent back to.
  *
  * Prefers an explicitly configured frontend URL. Otherwise it reconstructs one
  * from the request, and that is where the trust boundary sits: forwarding
  * headers are attacker-controlled unless the Host is allowlisted first, which
- * `isAllowedHost` does. The allowlist is the security control here, not this
+ * `sanitizeAllowedHost` does. The allowlist is the security control here, not this
  * function.
  *
  * @param request - The incoming exchange request
@@ -109,28 +104,31 @@ function resolveFrontendOrigin(request: Request): string {
     (rawForwardedHost ? sanitizeAllowedHost(rawForwardedHost) : null) ||
     (rawHost ? sanitizeAllowedHost(rawHost) : null);
 
-  const forwardedProto = request.headers.get("x-forwarded-proto");
-  const protocol =
-    forwardedProto === "https" || forwardedProto === "http"
-      ? forwardedProto
-      : url.protocol === "https:"
-        ? "https"
-        : "http";
+  let configuredOrigin: URL | null = null;
+  const configuredFrontendUrl = process.env.NEXT_PUBLIC_FRONTEND_URL;
+  if (configuredFrontendUrl) {
+    try {
+      const parsed = new URL(configuredFrontendUrl);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        configuredOrigin = parsed;
+      }
+    } catch {
+      // ignore invalid env URL
+    }
+  }
+
+  const rawForwardedProto = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+  // Never let a client-spoofed `x-forwarded-proto: http` downgrade an HTTPS
+  // request or configured HTTPS origin and strip the cookie's Secure flag.
+  const isHttps = url.protocol === "https:" || configuredOrigin?.protocol === "https:" || rawForwardedProto === "https";
+  const protocol = isHttps ? "https" : "http";
 
   if (trustedHost) {
     return `${protocol}://${trustedHost}`;
   }
 
-  const configuredFrontendUrl = process.env.NEXT_PUBLIC_FRONTEND_URL;
-  if (configuredFrontendUrl) {
-    try {
-      const configuredUrl = new URL(configuredFrontendUrl);
-      if (configuredUrl.protocol === "https:" || configuredUrl.protocol === "http:") {
-        return configuredUrl.origin;
-      }
-    } catch {
-      // ignore
-    }
+  if (configuredOrigin) {
+    return configuredOrigin.origin;
   }
 
   return `${protocol}://localhost:3000`;

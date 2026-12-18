@@ -176,3 +176,113 @@ def test_build_database_populates_sqlite_schema(tmp_path):
     assert "paris" in alt_names
     assert "lutèce" in alt_names
     conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Task 6.1: Production DB-name guards, default dry-run, and atomic 0600 .env writes
+# ---------------------------------------------------------------------------
+
+
+def test_etl_frbr_strict_defaults_to_dry_run_and_guards_production(app, monkeypatch: pytest.MonkeyPatch) -> None:
+    """etl_frbr_strict defaults to dry-run and requires typed DB confirmation in production."""
+    from scripts import etl_frbr_strict
+
+    with app.app_context():
+        work = Work(title="Strict Default DryRun", meta={"isbn": "0-15-602760-7", "authors": ["Author"]})
+        db.session.add(work)
+        db.session.flush()
+        expr = Expression(work_id=work.id, content_type="text")
+        db.session.add(expr)
+        db.session.flush()
+        manif = Manifestation(expression_id=expr.id, isbn13=None)
+        db.session.add(manif)
+        db.session.commit()
+        manif_id = manif.id
+
+    with patch("scripts.etl_frbr_strict.create_app", return_value=app):
+        etl_frbr_strict.main([])
+
+    with app.app_context():
+        refreshed = db.session.get(Manifestation, manif_id)
+        assert refreshed is not None and refreshed.isbn13 is None
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost:5432/iqoqo_prod")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "wrong_db")
+    with pytest.raises(RuntimeError, match="Confirmation mismatch"):
+        etl_frbr_strict.main(["--apply"])
+
+
+def test_destructive_scripts_enforce_production_db_confirmation(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """fix_physical_kinds and repair_frbr_authors abort on wrong DB name in production."""
+    from scripts import fix_physical_kinds, repair_frbr_authors
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost:5432/iqoqo_prod")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "wrong_db")
+
+    with pytest.raises(RuntimeError, match="Confirmation mismatch"):
+        fix_physical_kinds.apply_mode(dry_run=False)
+
+    with pytest.raises(RuntimeError, match="Confirmation mismatch"):
+        repair_frbr_authors.repair_work_authors(apply_changes=True)
+
+    # Dry-run modes remain non-destructive and do not prompt
+    monkeypatch.setattr("builtins.input", lambda _prompt: (_ for _ in ()).throw(AssertionError("should not prompt")))
+    with patch("scripts.fix_physical_kinds.MAPPINGS_FILE", tmp_path / "missing.yaml"):
+        assert fix_physical_kinds.apply_mode(dry_run=True) == 1
+
+
+def test_fix_alembic_runs_unattended_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """fix_alembic runs inside Compose migration containers with FLASK_ENV=production and closed stdin."""
+    from unittest.mock import MagicMock
+
+    from scripts import fix_alembic
+
+    monkeypatch.setenv("FLASK_ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@localhost:5432/iqoqo")
+    monkeypatch.setattr("builtins.input", lambda _prompt: (_ for _ in ()).throw(EOFError("EOF when reading a line")))
+
+    mock_cur = MagicMock()
+    mock_cur.fetchone.return_value = (True,)
+    mock_cur.rowcount = 0
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value = mock_cur
+
+    with patch("scripts.fix_alembic.psycopg.connect", return_value=mock_conn) as mock_connect:
+        fix_alembic.fix_alembic_version()
+
+    mock_connect.assert_called_once()
+
+
+def test_atomic_0600_env_writes_create_with_strict_mode(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """write_env_file_safely and ensure_secrets_in_env_file atomically replace files with 0600 mode."""
+    from cli.iqoqo_cli.env_ops import write_env_file_safely
+    from scripts.ensure_env_secrets import ensure_secrets_in_env_file
+
+    created_modes: list[int] = []
+    real_fchmod = os.fchmod
+
+    def _spy_fchmod(fd: int, mode: int) -> None:
+        created_modes.append(mode)
+        real_fchmod(fd, mode)
+
+    monkeypatch.setattr(os, "fchmod", _spy_fchmod)
+
+    cli_env = tmp_path / ".env.cli"
+    write_env_file_safely(cli_env, ["SECRET_KEY=abc", "FLASK_ENV=production"])
+    assert cli_env.stat().st_mode & 0o777 == 0o600
+    assert created_modes[-1] == 0o600
+    assert not list(tmp_path.glob(".*.tmp"))
+
+    target_real = tmp_path / ".env.preview"
+    target_real.write_text("SECRET_KEY=placeholder\n", encoding="utf-8")
+    os.chmod(target_real, 0o644)
+    symlink_env = tmp_path / ".env"
+    symlink_env.symlink_to(target_real)
+
+    ensure_secrets_in_env_file(symlink_env)
+    assert symlink_env.is_symlink()
+    assert target_real.stat().st_mode & 0o777 == 0o600
+    assert len(created_modes) >= 2
+    assert not list(tmp_path.glob(".*.tmp"))

@@ -23,6 +23,7 @@ from typing import Any
 import requests
 
 from app.core.config_service import ConfigService
+from app.utils.http_client import SSRFError, safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,21 @@ def clean_video_title(title: str) -> str:
     return title.strip(" -:")
 
 
+def _tmdb_auth_params_and_headers() -> tuple[dict[str, str], dict[str, str]] | None:
+    """Return ``(params, headers)`` for TMDB API calls or ``None`` if unconfigured."""
+    api_key = ConfigService.get("TMDB_API_KEY")
+    bearer_token = ConfigService.get("TMDB_API_READ_ACCESS_TOKEN")
+    if not api_key and not bearer_token:
+        return None
+    params: dict[str, str] = {}
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token}"
+    elif api_key:
+        params["api_key"] = api_key
+    return params, headers
+
+
 def fetch_video_metadata(query: str) -> dict[str, Any] | None:
     """Fetch video metadata from TMDB using a movie or TV show title search.
 
@@ -55,25 +71,18 @@ def fetch_video_metadata(query: str) -> dict[str, Any] | None:
     so this function supports title-based lookups only. It does not resolve
     UPC, EAN, or other barcode identifiers directly.
     """
-    api_key = ConfigService.get("TMDB_API_KEY")
-    bearer_token = ConfigService.get("TMDB_API_READ_ACCESS_TOKEN")
-
-    if not api_key and not bearer_token:
+    auth_cfg = _tmdb_auth_params_and_headers()
+    if auth_cfg is None:
         logger.warning("TMDB_API_KEY or TMDB_API_READ_ACCESS_TOKEN is not set.")
         return None
+    base_params, headers = auth_cfg
 
     # TMDB multi search endpoint allows finding both TV shows and movies
     url = "https://api.themoviedb.org/3/search/multi"
-    params: dict[str, str] = {"query": query}
-    headers: dict[str, str] = {"Accept": "application/json"}
-
-    if bearer_token:
-        headers["Authorization"] = f"Bearer {bearer_token}"
-    elif api_key:
-        params["api_key"] = api_key
+    params: dict[str, str] = {**base_params, "query": query}
 
     try:
-        response = requests.get(url, params=params, headers=headers, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+        response = safe_get(url, params=params, headers=headers, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
         response.raise_for_status()
         data = response.json()
 
@@ -104,6 +113,82 @@ def fetch_video_metadata(query: str) -> dict[str, Any] | None:
             "Source": "TMDB",
             "raw_payload": best_match,
         }
-    except requests.RequestException as e:
+    except (SSRFError, requests.RequestException) as e:
         logger.warning(f"TMDB fetch failed for {query}: {e}")
         return None
+
+
+def fetch_tmdb_collection_series(tmdb_id: int | str, media_type: str = "movie") -> dict[str, Any] | None:
+    """Fetch franchise / collection membership for a TMDB movie via ``belongs_to_collection``.
+
+    Resolves ``/3/movie/{tmdb_id}`` and ``/3/collection/{collection_id}`` via ``safe_get`` and
+    calculates release-chronological ordinal position across the collection's parts.
+    """
+    if media_type != "movie" or not str(tmdb_id).strip().isdigit():
+        return None
+
+    auth_cfg = _tmdb_auth_params_and_headers()
+    if auth_cfg is None:
+        return None
+    base_params, headers = auth_cfg
+
+    movie_id = int(str(tmdb_id).strip())
+    movie_url = f"https://api.themoviedb.org/3/movie/{movie_id}"
+    try:
+        movie_resp = safe_get(
+            movie_url,
+            params=dict(base_params),
+            headers=dict(headers),
+            timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT),
+        )
+        movie_resp.raise_for_status()
+        movie_data = movie_resp.json()
+    except (SSRFError, requests.RequestException, ValueError) as exc:
+        logger.warning("TMDB movie detail lookup failed for %s: %s", movie_id, exc)
+        return None
+
+    collection = movie_data.get("belongs_to_collection") if isinstance(movie_data, dict) else None
+    if not isinstance(collection, dict) or not collection.get("id"):
+        return None
+
+    col_id = int(collection["id"])
+    col_url = f"https://api.themoviedb.org/3/collection/{col_id}"
+    try:
+        col_resp = safe_get(
+            col_url,
+            params=dict(base_params),
+            headers=dict(headers),
+            timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT),
+        )
+        col_resp.raise_for_status()
+        col_data = col_resp.json()
+    except (SSRFError, requests.RequestException, ValueError) as exc:
+        logger.warning("TMDB collection lookup failed for %s: %s", col_id, exc)
+        return None
+
+    col_title = str((col_data.get("name") if isinstance(col_data, dict) else None) or collection.get("name") or "").strip()
+    if not col_title:
+        return None
+
+    raw_parts = col_data.get("parts") if isinstance(col_data, dict) else None
+    parts = [p for p in (raw_parts or []) if isinstance(p, dict)]
+    sorted_parts = sorted(
+        parts,
+        key=lambda p: (str(p.get("release_date") or "9999-12-31"), int(p.get("id") or 0)),
+    )
+
+    ordinal: float = 0.0
+    for idx, part in enumerate(sorted_parts, start=1):
+        if part.get("id") == movie_id:
+            ordinal = float(idx)
+            break
+
+    return {
+        "external_series_id": f"tmdb:collection:{col_id}",
+        "series_title": col_title,
+        "sequence_order": ordinal,
+        "volume_label": f"#{int(ordinal)}" if ordinal >= 1 else None,
+        "source": "tmdb",
+        "raw_movie_payload": movie_data,
+        "raw_collection_payload": col_data,
+    }

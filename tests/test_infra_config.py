@@ -32,7 +32,7 @@ class TestRunScripts(unittest.TestCase):
         self.script_path.write_text(self.run_sh.read_text())
         self.script_path.chmod(0o755)
 
-        (self.work_dir / "pyproject.toml").write_text('[project]\nversion = "1.3.3"')
+        (self.work_dir / "pyproject.toml").write_text('[project]\nversion = "1.4.0"')
 
         # Create a mock bin directory to prevent actual execution of Docker/Flask
         self.bin_dir = self.work_dir / "bin"
@@ -268,6 +268,8 @@ exit 0
         self.assertIn("v1.*", push_block.get("tags", []))
         self.assertIn("release/1.*", push_block.get("branches", []))
         self.assertIn("workflow_dispatch", on_block)
+        self.assertEqual(data.get("permissions"), {"contents": "read"})
+        self.assertNotIn("${{ github.ref_name }}", workflow_path.read_text())
 
         # Check jobs
         jobs = data.get("jobs", {})
@@ -316,6 +318,53 @@ exit 0
             content = conf_path.read_text()
             self.assertIn("upstream iqoqo_otel_collector", content, f"Missing upstream iqoqo_otel_collector in {conf_rel}")
             self.assertIn("location = /v1/traces", content, f"Missing location = /v1/traces in {conf_rel}")
+            self.assertIn("location = /api/auth-exchange", content, f"Missing /api/auth-exchange in {conf_rel}")
+            self.assertIn("location = /api/auth/logout", content, f"Missing /api/auth/logout in {conf_rel}")
+            self.assertIn("location /api/static/covers/", content, f"Missing /api/static/covers/ in {conf_rel}")
+            self.assertIn("location /api/static/gallery/", content, f"Missing /api/static/gallery/ in {conf_rel}")
+            self.assertIn("server_tokens off;", content, f"Missing server_tokens off in {conf_rel}")
+            self.assertIn("limit_req_status 429;", content, f"Missing limit_req_status 429 in {conf_rel}")
+            self.assertIn("client_max_body_size 1m;", content, f"Missing client_max_body_size 1m in {conf_rel}")
+
+    def test_release_and_deploy_workflows_pass_app_version_build_args(self):
+        for wf_name in ("release.yml", "deploy.yml"):
+            wf_text = (self.repo_root / ".github" / "workflows" / wf_name).read_text()
+            self.assertIn("APP_VERSION=", wf_text, f"{wf_name} missing APP_VERSION build-arg")
+            self.assertIn("NEXT_PUBLIC_APP_VERSION=", wf_text, f"{wf_name} missing NEXT_PUBLIC_APP_VERSION build-arg")
+
+    def test_e2e_isolation_and_fail_closed_ci_gates(self):
+        import yaml
+
+        pw_cfg = (self.repo_root / "frontend" / "playwright.config.ts").read_text()
+        self.assertIn("Refusing ambient DATABASE_URL", pw_cfg)
+        self.assertNotIn("process.env.DATABASE_URL ?", pw_cfg)
+
+        interceptor_spec = (self.repo_root / "frontend" / "__tests__" / "e2e" / "require_physical_item_interceptor.spec.ts").read_text()
+        self.assertIn("127.0.0.1:5002", interceptor_spec)
+        self.assertNotIn("localhost:5000", interceptor_spec)
+        self.assertIn("process.env.CI || process.env.DATABASE_URL_TEST", interceptor_spec)
+
+        for fed_spec_name in ("federation_pair_live.spec.ts", "federation_matrix_workflows.spec.ts"):
+            fed_spec = (self.repo_root / "frontend" / "__tests__" / "e2e" / fed_spec_name).read_text()
+            self.assertIn("process.env.CI || process.env.FEDERATION_PAIR_LIVE", fed_spec)
+
+        quality = yaml.safe_load((self.repo_root / ".github" / "workflows" / "quality.yml").read_text())
+        pg_run = quality["jobs"]["test-postgres-gated"]["steps"][-1]["run"]
+        for expected_suite in (
+            "scripts/bootstrap_pg_schemas.py",
+            "tests/test_metadata_lake.py",
+            "tests/test_external_imports.py",
+            "tests/test_nightly_etl_and_offline_stubs.py",
+            "tests/test_keyset_pagination.py",
+        ):
+            self.assertIn(expected_suite, pg_run)
+
+    def test_global_network_egress_guard_blocks_external_connect(self):
+        import socket
+
+        with self.assertRaises(AssertionError) as ctx:
+            socket.create_connection(("93.184.216.34", 80), timeout=1)
+        self.assertIn("Unmocked external", str(ctx.exception))
 
     def test_makefile_monitoring_reset_auth_target(self):
         makefile = (self.repo_root / "Makefile").read_text()
@@ -348,9 +397,11 @@ exit 0
         self.assertIn("ENV_FILE=$(COMPOSE_ENV_FILE)", prebuilt_block)
         self.assertGreaterEqual(prebuilt_block.count("ENV_FILE=$(COMPOSE_ENV_FILE)"), 2)
 
-        compose = (self.repo_root / "docker-compose.yml").read_text()
-        web_section = compose.split("  web:", 1)[1].split("  frontend:", 1)[0]
-        worker_section = compose.split("  worker:", 1)[1]
+        import yaml
+
+        compose_data = yaml.safe_load((self.repo_root / "docker-compose.yml").read_text())["services"]
+        web_section = yaml.safe_dump(compose_data["web"])
+        worker_section = yaml.safe_dump(compose_data["worker"])
         self.assertIn("APP_VERSION=${APP_VERSION:-prod}", web_section)
         self.assertIn("APP_VERSION=${APP_VERSION:-prod}", worker_section)
 

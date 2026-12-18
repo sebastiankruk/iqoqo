@@ -27,8 +27,8 @@ user ownership in the ``auth`` schema.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -45,8 +45,9 @@ from app.core.taxonomy import (  # noqa: F401
 from app.db.search_types import SearchVector
 
 from . import db
+from .env import is_postgresql_url
 
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 #: The PostgreSQL schema name for FRBR catalog tables, or ``None`` for SQLite.
 _CATALOG: str | None = "catalog" if _USE_PG else None
@@ -141,6 +142,7 @@ class SemanticLink(db.Model):  # type: ignore[name-defined]
             db.Index("ix_semantic_links_entity", "entity_type", "entity_id"),
             db.Index("ix_semantic_links_authority_uri", "authority", "external_uri"),
             db.Index("ix_semantic_links_status", "status"),
+            db.Index("uq_semantic_links_entity_uri", "entity_type", "entity_id", "external_uri", unique=True),
             {"schema": _CATALOG},
         )
         if _CATALOG
@@ -148,6 +150,7 @@ class SemanticLink(db.Model):  # type: ignore[name-defined]
             db.Index("ix_semantic_links_entity", "entity_type", "entity_id"),
             db.Index("ix_semantic_links_authority_uri", "authority", "external_uri"),
             db.Index("ix_semantic_links_status", "status"),
+            db.Index("uq_semantic_links_entity_uri", "entity_type", "entity_id", "external_uri", unique=True),
         )
     )
 
@@ -604,9 +607,21 @@ class Manifestation(db.Model):  # type: ignore[name-defined]
         SearchVector(),
         (
             db.Computed(
-                "to_tsvector('simple'::regconfig, immutable_unaccent(((((COALESCE(isbn13, ''::character varying))::text"
-                " || ' '::text) || COALESCE((meta ->> 'publisher'::text), ''::text))"
-                " || ' '::text) || COALESCE((meta ->> 'alt_title'::text), ''::text)))",
+                "to_tsvector('simple'::regconfig, "
+                "public.immutable_unaccent((COALESCE(isbn13, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(upc, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(ean, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(publisher, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(label, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(barcode, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(catalog_number, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(format_type, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(format, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(issue_number, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(volume, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent((COALESCE(full_barcode, ''::character varying))::text) || ' '::text || "
+                "public.immutable_unaccent(COALESCE((meta ->> 'publisher'::text), ''::text)) || ' '::text || "
+                "public.immutable_unaccent(COALESCE((meta ->> 'alt_title'::text), ''::text)))",
                 persisted=True,
             )
             if _USE_PG
@@ -811,6 +826,12 @@ class Item(db.Model):  # type: ignore[name-defined]
         index=True,
     )
     lent_to_name = db.Column(db.String(255), nullable=True)
+    household_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_AUTH_PFX}households.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     visibility = db.Column(db.String(20), default="public", nullable=False)
     is_hidden = db.Column(db.Boolean, default=False, nullable=False)
@@ -895,6 +916,7 @@ class Item(db.Model):  # type: ignore[name-defined]
             "local_barcode": self.local_barcode,
             "lent_to_user_id": str(self.lent_to_user_id) if self.lent_to_user_id else None,
             "lent_to_name": self.lent_to_name,
+            "household_id": self.household_id,
             "visibility": effective_visibility,
             "is_hidden": self.is_hidden,
             "is_public": not self.is_hidden and effective_visibility == "public",
@@ -920,34 +942,44 @@ class UserWorkIntent(db.Model):  # type: ignore[name-defined]
 
     __tablename__ = "user_work_intents"
     __table_args__: tuple = (
-        (
-            db.UniqueConstraint(
-                "user_id",
-                "work_id",
-                "expression_id",
-                "manifestation_id",
-                name="uq_user_work_intent_target",
-            ),
-            db.CheckConstraint(
-                f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
-                name="ck_user_work_intents_status",
-            ),
-            {"schema": _INVENTORY},
-        )
-        if _INVENTORY
-        else (
-            db.UniqueConstraint(
-                "user_id",
-                "work_id",
-                "expression_id",
-                "manifestation_id",
-                name="uq_user_work_intent_target",
-            ),
-            db.CheckConstraint(
-                f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
-                name="ck_user_work_intents_status",
-            ),
-        )
+        db.UniqueConstraint(
+            "user_id",
+            "work_id",
+            "expression_id",
+            "manifestation_id",
+            name="uq_user_work_intent_target",
+        ),
+        db.Index(
+            "uq_user_intent_work_only",
+            "user_id",
+            "work_id",
+            unique=True,
+            postgresql_where=db.text("expression_id IS NULL AND manifestation_id IS NULL"),
+            sqlite_where=db.text("expression_id IS NULL AND manifestation_id IS NULL"),
+        ),
+        db.Index(
+            "uq_user_intent_work_expr",
+            "user_id",
+            "work_id",
+            "expression_id",
+            unique=True,
+            postgresql_where=db.text("manifestation_id IS NULL"),
+            sqlite_where=db.text("manifestation_id IS NULL"),
+        ),
+        db.Index(
+            "uq_user_intent_work_manif",
+            "user_id",
+            "work_id",
+            "manifestation_id",
+            unique=True,
+            postgresql_where=db.text("expression_id IS NULL AND manifestation_id IS NOT NULL"),
+            sqlite_where=db.text("expression_id IS NULL AND manifestation_id IS NOT NULL"),
+        ),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in WORK_INTENT_STATUSES)})",
+            name="ck_user_work_intents_status",
+        ),
+        *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1428,6 +1460,14 @@ OFFLINE_STUB_STATUSES: tuple[str, ...] = (
     "cancelled",
 )
 
+ETL_RUN_STATUSES: tuple[str, ...] = (
+    "running",
+    "completed",
+    "failed",
+    "timed_out",
+    "cancelled",
+)
+
 
 class ETLPluginRun(db.Model):  # type: ignore[name-defined]
     """Audit log for nightly or manual time-boxed ETL plugin executions (C176)."""
@@ -1435,6 +1475,10 @@ class ETLPluginRun(db.Model):  # type: ignore[name-defined]
     __tablename__ = "etl_plugin_runs"
     __table_args__: tuple = (
         db.Index("ix_etl_plugin_runs_plugin_started", "plugin_name", "started_at"),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in ETL_RUN_STATUSES)})",
+            name="ck_etl_plugin_runs_status",
+        ),
         *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 
@@ -1481,6 +1525,10 @@ class OfflineScanStub(db.Model):  # type: ignore[name-defined]
         db.UniqueConstraint("user_id", "client_stub_id", name="uq_offline_scan_stub_client_id"),
         db.Index("ix_offline_scan_stubs_status_created", "status", "created_at"),
         db.Index("ix_offline_scan_stubs_user_status", "user_id", "status"),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in OFFLINE_STUB_STATUSES)})",
+            name="ck_offline_scan_stubs_status",
+        ),
         *(({"schema": _INVENTORY},) if _INVENTORY else ()),
     )
 
@@ -1529,4 +1577,73 @@ class OfflineScanStub(db.Model):  # type: ignore[name-defined]
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "resolved_at": self.resolved_at.isoformat() if self.resolved_at else None,
+        }
+
+
+class UserItemReadingState(db.Model):  # type: ignore[name-defined]
+    """Per-user independent reading progress and sessions on a physical Item (C190)."""
+
+    __tablename__ = "user_item_reading_states"
+    __table_args__: tuple = (
+        db.UniqueConstraint("user_id", "item_id", name="uq_user_item_reading_states_user_item"),
+        db.CheckConstraint(
+            f"status IN ({', '.join(repr(s) for s in ITEM_STATUSES)})",
+            name="ck_user_item_reading_states_status",
+        ),
+        *(({"schema": _INVENTORY},) if _INVENTORY else ()),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    user_id = db.Column(UUID(as_uuid=True), db.ForeignKey(f"{_AUTH_PFX}users.id", ondelete="CASCADE"), nullable=False, index=True)
+    item_id = db.Column(
+        db.Integer,
+        db.ForeignKey(f"{_INVENTORY_PFX}items.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = db.Column(db.String(50), nullable=False, default="want_to_read")
+    reading_sessions = db.Column(db.JSON, nullable=False, default=list)
+    total_reading_minutes = db.Column(db.Integer, nullable=False, default=0)
+    reading_sessions_count = db.Column(db.Integer, nullable=False, default=0)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+
+    user = db.relationship("User", foreign_keys=[user_id])
+    item = db.relationship(
+        "Item",
+        foreign_keys=[item_id],
+        backref=db.backref("reading_states", cascade="all, delete-orphan", lazy="dynamic"),
+    )
+
+    def elapsed_days(self) -> int | None:
+        """Compute non-negative elapsed days between start and completion timestamps."""
+        if self.started_at is not None and self.completed_at is not None:
+            start = self.started_at if self.started_at.tzinfo else self.started_at.replace(tzinfo=UTC)
+            end = self.completed_at if self.completed_at.tzinfo else self.completed_at.replace(tzinfo=UTC)
+            if end >= start:
+                return max(0, (end - start).days)
+        return None
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        """Serialize per-user reading state and duration summary."""
+        sessions = self.reading_sessions if isinstance(self.reading_sessions, list) else []
+        return {
+            "user_id": str(self.user_id),
+            "item_id": self.item_id,
+            "status": self.status,
+            "total_minutes": int(self.total_reading_minutes or 0),
+            "sessions_count": int(self.reading_sessions_count or len(sessions)),
+            "reading_sessions": list(sessions),
+            "started_at": self.started_at.isoformat() if self.started_at else None,
+            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+            "finished_at": self.completed_at.isoformat() if self.completed_at else None,
+            "elapsed_days": self.elapsed_days(),
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

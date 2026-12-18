@@ -46,6 +46,12 @@ def test_versions_are_in_sync() -> None:
         py_version == frontend_js_version
     ), f"Version mismatch: pyproject.toml has {py_version}, but frontend/package.json has {frontend_js_version}."
 
+    # Read cli/pyproject.toml
+    with open(root_dir / "cli" / "pyproject.toml", "rb") as f:
+        cli_version = tomllib.load(f)["project"]["version"]
+
+    assert py_version == cli_version, f"Version mismatch: pyproject.toml has {py_version}, but cli/pyproject.toml has {cli_version}."
+
 
 def test_architecture_svg_versions_are_in_sync() -> None:
     """Ensure all tracked architecture SVGs declare the canonical pyproject.toml version."""

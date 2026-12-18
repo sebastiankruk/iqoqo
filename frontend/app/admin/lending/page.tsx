@@ -10,12 +10,12 @@
 
 import { useProfile, useLoanRequests, useResolveLoan } from "@/lib/api/hooks";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { NavbarWithSuspense as Navbar } from "@/components/dashboard/navbar-wrapper";
 import { Footer } from "@/components/dashboard/footer";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Check, X, Shield, Clock, User, BookOpen } from "lucide-react";
+import { AlertCircle, Check, X, Shield, Clock, User, BookOpen } from "lucide-react";
 
 /**
  * AdminLendingPage component renders the custodian lending dashboard
@@ -24,25 +24,64 @@ import { Check, X, Shield, Clock, User, BookOpen } from "lucide-react";
  * @returns {React.JSX.Element} The admin lending dashboard element.
  */
 export default function AdminLendingPage() {
-  const { data: profile, isLoading: isProfileLoading } = useProfile();
-  const { data: requests = [], isLoading: isLoadingRequests } = useLoanRequests();
+  const {
+    data: profile,
+    isLoading: isProfileLoading,
+    isError: isProfileError,
+    error: profileError,
+    refetch: refetchProfile,
+  } = useProfile();
+  const {
+    data: requests = [],
+    isLoading: isLoadingRequests,
+    isError: isRequestsError,
+    error: requestsError,
+    refetch: refetchRequests,
+  } = useLoanRequests();
   const resolveLoanMutation = useResolveLoan();
+  const [actionError, setActionError] = useState<string | null>(null);
   const router = useRouter();
 
   // Protect page
   useEffect(() => {
-    if (!isProfileLoading && !profile) {
+    if (!isProfileLoading && !isProfileError && !profile) {
       router.push("/login");
     }
-  }, [profile, isProfileLoading, router]);
+  }, [profile, isProfileLoading, isProfileError, router]);
 
   const handleResolve = async (requestId: number, action: "approve" | "reject") => {
+    setActionError(null);
     try {
       await resolveLoanMutation.mutateAsync({ requestId, action });
     } catch (err) {
       console.error("Failed to resolve loan request:", err);
+      setActionError(err instanceof Error ? err.message : "Failed to resolve loan request");
     }
   };
+
+  if (isProfileError) {
+    return (
+      <div className="min-h-screen bg-background dark:bg-[#040608] flex flex-col">
+        <Navbar />
+        <main className="flex-1 max-w-2xl w-full mx-auto px-6 py-16 flex items-center justify-center">
+          <div
+            role="alert"
+            className="w-full rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center space-y-4"
+          >
+            <AlertCircle className="h-8 w-8 text-destructive mx-auto" />
+            <h1 className="text-xl font-bold text-foreground">Failed to load profile</h1>
+            <p className="text-sm text-destructive">
+              {profileError instanceof Error ? profileError.message : "Unable to load your profile."}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void refetchProfile()}>
+              Retry
+            </Button>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   if (isProfileLoading || !profile) {
     return (
@@ -71,9 +110,33 @@ export default function AdminLendingPage() {
           </div>
         </div>
 
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
+
         {isLoadingRequests ? (
           <div className="flex items-center justify-center py-20">
             <p className="text-muted-foreground animate-pulse">Loading requests...</p>
+          </div>
+        ) : isRequestsError ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center justify-center rounded-xl border border-destructive/30 bg-destructive/5 p-12 text-center space-y-3"
+          >
+            <AlertCircle className="h-10 w-10 text-destructive" />
+            <h3 className="font-serif text-lg font-bold text-foreground">Failed to load loan requests</h3>
+            <p className="text-sm text-destructive max-w-md">
+              {requestsError instanceof Error ? requestsError.message : "Unable to load active loan requests."}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void refetchRequests()}>
+              Retry
+            </Button>
           </div>
         ) : requests.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border p-16 text-center">

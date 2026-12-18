@@ -388,6 +388,113 @@ def _extract_cover_url(value: Any) -> str | None:
     return None
 
 
+_SERIES_MARKER_RE = re.compile(r"(?i)(?:[,;:\s]+(?:book|vol\.?|volume|tom|t\.|cz\.?|part|nr|no\.?)\s*|[,;\s]+#\s*|;\s*)(\d+(?:\.\d+)?)\s*$")
+_TRAILING_PARENS_NUM_RE = re.compile(r"\(\s*(?:book|vol\.?|volume|t\.|cz\.?)?\s*(\d+(?:\.\d+)?)\s*\)\s*$", re.IGNORECASE)
+_VOLUME_NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)")
+
+
+def parse_series_hint(
+    raw_title: str,
+    raw_volume: str | None = None,
+    *,
+    source: str = "openlibrary",
+) -> dict[str, Any] | None:
+    """Parse a series title string and optional MARC volume designation into a structured hint."""
+    title = str(raw_title or "").strip().rstrip(" ;:/,")
+    if not title:
+        return None
+
+    seq_order: float | None = None
+    volume_label: str | None = None
+
+    if raw_volume and str(raw_volume).strip():
+        vol_clean = str(raw_volume).strip().rstrip(" ;:/,")
+        volume_label = vol_clean[:64]
+        num_match = _VOLUME_NUMBER_RE.search(vol_clean)
+        if num_match:
+            seq_order = float(num_match.group(1).replace(",", "."))
+    else:
+        marker = _SERIES_MARKER_RE.search(title)
+        if marker:
+            seq_order = float(marker.group(1))
+            volume_label = f"#{marker.group(1)}"[:64]
+            title = title[: marker.start()].strip().rstrip(" ;:/,-")
+        else:
+            parens = _TRAILING_PARENS_NUM_RE.search(title)
+            if parens:
+                seq_order = float(parens.group(1))
+                volume_label = f"#{parens.group(1)}"[:64]
+                title = title[: parens.start()].strip().rstrip(" ;:/,-")
+
+    if not title:
+        return None
+
+    return {
+        "series_title": title,
+        "sequence_order": seq_order if seq_order is not None else 0.0,
+        "volume_label": volume_label,
+        "source": source,
+        "external_series_id": None,
+    }
+
+
+def extract_openlibrary_series_hints(book: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract normalized series hints from an Open Library ``jscmd=data`` book dict."""
+    raw_series = book.get("series")
+    if not isinstance(raw_series, list):
+        return []
+    hints: list[dict[str, Any]] = []
+    for entry in raw_series:
+        if isinstance(entry, str):
+            parsed = parse_series_hint(entry, source="openlibrary")
+            if parsed:
+                hints.append(parsed)
+        elif isinstance(entry, dict) and entry.get("name"):
+            parsed = parse_series_hint(str(entry["name"]), raw_volume=entry.get("position"), source="openlibrary")
+            if parsed:
+                hints.append(parsed)
+    return hints
+
+
+def extract_bn_marc_series_hints(bib: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract normalized series hints from Biblioteka Narodowa MARC21 490/830 fields."""
+    hints: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    marc = bib.get("marc")
+    if isinstance(marc, dict) and isinstance(marc.get("fields"), list):
+        for field in marc["fields"]:
+            if not isinstance(field, dict):
+                continue
+            for tag in ("830", "490"):
+                if tag not in field or not isinstance(field[tag], dict):
+                    continue
+                sub_a: str | None = None
+                sub_v: str | None = None
+                for sub in field[tag].get("subfields") or []:
+                    if not isinstance(sub, dict):
+                        continue
+                    if "a" in sub and not sub_a:
+                        sub_a = str(sub["a"])
+                    elif "v" in sub and not sub_v:
+                        sub_v = str(sub["v"])
+                if sub_a:
+                    parsed = parse_series_hint(sub_a, raw_volume=sub_v, source="bn_marc")
+                    if parsed and parsed["series_title"].lower() not in seen_titles:
+                        seen_titles.add(parsed["series_title"].lower())
+                        hints.append(parsed)
+
+    for fallback_key in ("series", "seria"):
+        raw_val = bib.get(fallback_key)
+        items = raw_val if isinstance(raw_val, list) else ([raw_val] if isinstance(raw_val, str) else [])
+        for entry in items:
+            if isinstance(entry, str):
+                parsed = parse_series_hint(entry, source="bn_marc")
+                if parsed and parsed["series_title"].lower() not in seen_titles:
+                    seen_titles.add(parsed["series_title"].lower())
+                    hints.append(parsed)
+    return hints
+
+
 def _lookup_open_library_outcome(
     isbn: str,
     timeout: tuple[float, float] | float | None = None,
@@ -475,6 +582,9 @@ def _lookup_open_library_outcome(
     ol_cover = _extract_cover_url(book.get("cover"))
     if ol_cover:
         metadata["cover_url"] = ol_cover
+    ol_series = extract_openlibrary_series_hints(book)
+    if ol_series:
+        metadata["series_hints"] = ol_series
     return ISBNProviderOutcome(
         status=ISBNProviderOutcomeStatus.SUCCESS,
         metadata=metadata,
@@ -618,6 +728,11 @@ def _lookup_biblioteka_narodowa_outcome(
         "isbn13": isbn,
     }
 
+    bn_series = extract_bn_marc_series_hints(bib)
+    if bn_series:
+        metadata["series_hints"] = bn_series
+        metadata["raw_payload"] = bib
+
     return ISBNProviderOutcome(
         status=ISBNProviderOutcomeStatus.SUCCESS,
         metadata=metadata,
@@ -693,17 +808,18 @@ def _lookup_bn_primo_outcome(
         "barcode": isbn,
         "isbn13": isbn,
     }
+    primo_series: list[dict[str, Any]] = []
+    for raw_part in display.get("ispartof") or display.get("series") or []:
+        parsed = parse_series_hint(str(raw_part).split("$$", 1)[0], source="bn_marc")
+        if parsed:
+            primo_series.append(parsed)
+    if primo_series:
+        metadata["series_hints"] = primo_series
     return ISBNProviderOutcome(
         status=ISBNProviderOutcomeStatus.SUCCESS,
         metadata=metadata,
         provider="biblioteka_narodowa",
     )
-
-
-def _lookup_biblioteka_narodowa(isbn: str) -> dict[str, Any] | None:
-    """Fetch metadata from the National Library of Poland API."""
-    outcome = _lookup_biblioteka_narodowa_outcome(isbn)
-    return outcome.metadata if outcome.status == ISBNProviderOutcomeStatus.SUCCESS else None
 
 
 def _merge_metadata_gaps(primary: dict[str, Any], secondary: dict[str, Any], primary_name: str, secondary_name: str) -> dict[str, Any]:

@@ -14,12 +14,13 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { getFrbrTree, updateFrbrEntity, searchFrbrEntities } from "@/lib/api/admin";
+import { getFrbrTree, updateFrbrEntity, searchFrbrEntities, getSystemStatus } from "@/lib/api/admin";
 import { apiFetch, apiClient } from "@/lib/api/client";
 
 vi.mock("@/lib/api/client", () => ({
   apiFetch: vi.fn(),
   apiClient: {
+    get: vi.fn(),
     put: vi.fn(),
     post: vi.fn(),
     delete: vi.fn(),
@@ -164,6 +165,37 @@ describe("Admin API - FRBR endpoints", () => {
 
       expect(apiFetch).toHaveBeenCalledWith("/v1/admin/frbr/search?q=Dune&type=work&limit=20");
       expect(result).toEqual(mockResponse);
+    });
+  });
+
+  describe("getSystemStatus", () => {
+    it("unwraps res.data.data from the ApiResponse envelope", async () => {
+      const innerStatus = {
+        status: "ok",
+        allegro_token_active: false,
+        allegro: {
+          configured: true,
+          allegro_token_active: false,
+          reason: "reauth_required",
+          refresh_error: "invalid_grant",
+        },
+      };
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: { success: true, data: innerStatus, error: null },
+      } as never);
+
+      const result = await getSystemStatus();
+      expect(apiClient.get).toHaveBeenCalledWith("/system/status");
+      expect(result).toEqual(innerStatus);
+      expect(result.allegro?.reason).toBe("reauth_required");
+    });
+
+    it("throws when envelope indicates failure", async () => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({
+        data: { success: false, data: null, error: "Status unavailable" },
+      } as never);
+
+      await expect(getSystemStatus()).rejects.toThrow("Status unavailable");
     });
   });
 });

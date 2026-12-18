@@ -220,9 +220,12 @@ class TestSHACLImportValidation:
             content_type="text/turtle",
             headers=admin_headers,
         )
-        # Should not get 422 (SHACL error) — may get other errors since we're not
-        # actually importing RDF into the JSON importer, but SHACL should pass
-        assert resp.status_code != 422
+        assert resp.status_code == 200
+        payload = resp.get_json()
+        assert payload["status"] == "success"
+        assert payload["imported"]["works"] == 1
+        assert payload["imported"]["expressions"] == 1
+        assert payload["imported"]["manifestations"] == 1
 
     def test_import_invalid_turtle_fails_shacl(self, app, client, admin_headers):
         """Invalid RDF (missing required name) fails SHACL validation with 422."""
@@ -279,8 +282,8 @@ class TestSitemap:
         assert resp.status_code == 200
         assert b"sitemapuser" in resp.data
 
-    def test_sitemap_includes_shared_collections(self, app, client):
-        """Sitemap lists URLs for shared collections."""
+    def test_sitemap_excludes_shared_collections(self, app, client):
+        """Sitemap must not expose SharedCollection capability share tokens."""
         from app.db.models import SharedCollection, User, db
 
         with app.app_context():
@@ -293,7 +296,7 @@ class TestSitemap:
 
         resp = client.get("/api/public/sitemap.xml")
         assert resp.status_code == 200
-        assert b"test-share-token-xyz" in resp.data
+        assert b"test-share-token-xyz" not in resp.data
 
 
 class TestETLScript:

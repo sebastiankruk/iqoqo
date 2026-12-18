@@ -39,7 +39,7 @@ def run_presync_check(target_env_path: Path, base_url_override: str | None = Non
 
     if not target_env_path.exists():
         issues.append(f"Environment file not found at {target_env_path}")
-        _, env_map = [], {}
+        env_map: dict[str, str] = {}
     else:
         st = os.stat(target_env_path)
         file_mode = stat.S_IMODE(st.st_mode)
@@ -82,7 +82,7 @@ def run_presync_check(target_env_path: Path, base_url_override: str | None = Non
                         log_msg(f"  OK {label} reachable ({response.status})")
                 elif warn_on_unreachable:
                     warnings.append(f"{label} returned non-200 status: {response.status}")
-        except Exception:  # noqa: BLE001
+        except (urllib.error.URLError, OSError, TimeoutError):
             if warn_on_unreachable:
                 warnings.append(f"{label} unreachable at {probe_url} (Stack may not be started yet)")
 

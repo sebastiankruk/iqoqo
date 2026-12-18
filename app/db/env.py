@@ -21,6 +21,12 @@ import os
 from urllib.parse import quote
 
 
+def is_postgresql_url(url: str | None = None) -> bool:
+    """Return True when the given URL (or ambient DATABASE_URL) targets PostgreSQL."""
+    raw = (url if url is not None else os.environ.get("DATABASE_URL", "")).strip().lower()
+    return raw.startswith(("postgresql://", "postgresql+", "postgres://", "postgres+"))
+
+
 def resolve_database_url() -> str | None:
     """Return DATABASE_URL or derive a PostgreSQL URL from POSTGRES_* variables."""
     explicit = os.environ.get("DATABASE_URL", "").strip()
@@ -80,3 +86,51 @@ def resolve_public_app_url() -> str | None:
         or os.environ.get("BASE_URL", "").strip()
     )
     return candidate.rstrip("/") if candidate else None
+
+
+def extract_database_name(db_url: str | None = None, *, default: str = "iqoqo") -> str:
+    """Extract the database name component from an explicit or configured database URL."""
+    resolved = (db_url or os.environ.get("DATABASE_URL") or resolve_database_url() or "").strip()
+    if resolved:
+        tail = resolved.rsplit("/", 1)[-1].split("?")[0].strip()
+        if tail:
+            return tail
+    return os.environ.get("POSTGRES_DB", "").strip() or default
+
+
+POSTGRES_SCHEMAS: tuple[str, ...] = ("auth", "catalog", "inventory", "social", "federation", "config")
+
+
+def bootstrap_postgres_schemas(db_url: str | None = None) -> None:
+    """Ensure all iqoqo PostgreSQL schemas and public.unaccent extension exist."""
+    resolved = (db_url or os.environ.get("DATABASE_URL") or resolve_database_url() or "").strip()
+    if not resolved:
+        raise ValueError("Database URL is required to bootstrap PostgreSQL schemas.")
+    if not is_postgresql_url(resolved):
+        return
+
+    import sqlalchemy as sa
+
+    engine = sa.create_engine(normalize_sqlalchemy_database_url(resolved), isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as conn:
+            for schema_name in POSTGRES_SCHEMAS:
+                conn.execute(sa.text(f"CREATE SCHEMA IF NOT EXISTS {schema_name}"))
+            conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public"))
+    finally:
+        engine.dispose()
+
+
+def confirm_production_execution(db_url: str | None = None, *, default_db_name: str = "iqoqo") -> None:
+    """Require non-bypassable typed target DB name confirmation when FLASK_ENV=production."""
+    if os.environ.get("FLASK_ENV") != "production":
+        return
+    target_name = extract_database_name(db_url, default=default_db_name)
+    try:
+        entered = input(f"Production environment detected. Type target database name '{target_name}' to proceed: ").strip()
+    except EOFError as exc:
+        raise RuntimeError(
+            f"Interactive confirmation required for production database '{target_name}', but no input was received. Aborting."
+        ) from exc
+    if entered != target_name:
+        raise RuntimeError(f"Confirmation mismatch: expected '{target_name}', got '{entered}'. Aborting.")

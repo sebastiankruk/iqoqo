@@ -491,3 +491,69 @@ class TestRuntimeValidation:
 
             # Should be normalized
             assert manif.format_type == "book"
+
+    def test_ingest_and_lake_and_provider_merge_f3_columns(self, app, monkeypatch):
+        """Ingest, metadata lake replay, and custodian merge populate F3 columns cleanly."""
+        import datetime
+
+        from app.core.frbr_service import apply_custodian_provider_merge
+        from app.core.ingest import IngestService
+        from app.core.metadata_lake_service import MetadataLakeService, _extract_replay_fields
+
+        with app.app_context():
+            monkeypatch.setattr("app.core.ingest.start_cover_processing", lambda **kwargs: None)
+            monkeypatch.setattr(
+                "app.core.ingest.fetch_isbn_metadata",
+                lambda _isbn: {
+                    "title": "F3 Promoted Book",
+                    "Authors": ["Author One"],
+                    "publisher": "O" * 300,
+                    "format": "hardcover",
+                    "publication_date": "2020-04-15",
+                    "publication_year": 2020,
+                    "work_kind": "standalone",
+                },
+            )
+            manif = IngestService.ingest_from_isbn("0-306-40615-2")
+            assert manif.isbn13 == "9780306406157"
+            assert manif.publisher == "O" * 255
+            assert manif.format_type == "hardcover"
+            assert manif.publication_date == datetime.date(2020, 4, 15)
+            assert manif.publication_year == 2020
+            for forbidden in ("Authors", "author", "authors", "publisher", "Publisher", "isbn", "isbn13", "work_kind"):
+                assert forbidden not in (manif.meta or {})
+
+            extracted = _extract_replay_fields({"title": "Lake Book", "publisher": "P" * 300})
+            assert len(extracted["publisher"]) == 255
+
+            snap = MetadataLakeService.record_snapshot(
+                source="openlibrary",
+                external_id="ol-f3-trunc",
+                payload={"title": "Lake Book", "publisher": "L" * 300},
+                manifestation_id=manif.id,
+            )
+            assert snap is not None
+            manif.publisher = None
+            db.session.commit()
+            replay = MetadataLakeService.replay_snapshot(snap.id)
+            assert len(replay["extracted"]["publisher"]) == 255
+            db.session.refresh(manif)
+            assert manif.publisher == "L" * 255
+
+            apply_custodian_provider_merge(
+                manif.id,
+                {
+                    "manifestation": {
+                        "publication_date": "2022-09-01",
+                        "isbn": "0-306-40615-2",
+                        "publisher": "Q" * 300,
+                        "format": "paperback",
+                    }
+                },
+            )
+            db.session.refresh(manif)
+            assert manif.publication_date == datetime.date(2022, 9, 1)
+            assert manif.publisher == "Q" * 255
+            assert manif.format == "paperback"
+            assert manif.format_type == "paperback"
+            assert manif.isbn13 == "9780306406157"

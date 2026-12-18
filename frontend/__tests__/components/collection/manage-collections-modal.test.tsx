@@ -16,10 +16,11 @@
 
 import React from "react";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ManageCollectionsModal } from "@/components/collection/manage-collections-modal";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { apiClient } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/hooks/query-keys";
 import { toast } from "sonner";
 
 // Mock apiClient
@@ -208,6 +209,9 @@ describe("ManageCollectionsModal", () => {
 
     await waitFor(() => {
       expect(input).toHaveValue("");
+    });
+    expect(vi.mocked(useQueryClient)().invalidateQueries).toHaveBeenCalledWith({
+      queryKey: queryKeys.collections,
     });
   });
 });

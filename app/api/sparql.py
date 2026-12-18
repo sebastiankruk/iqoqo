@@ -27,6 +27,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.decorators import require_auth, require_permission
 from app.core.iri import get_lod_base_url
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.core.limiter import limiter
 from app.core.permissions import PermissionName
 from app.core.sparql_service import (
@@ -85,7 +86,7 @@ def _get_sparql_items(user: User | None) -> list[Item]:
             conditions.append(
                 and_(
                     Item.owner_id.in_(friend_user_ids),
-                    Item.visibility.in_(["public", "friends_only", "shared"]),
+                    friend_item_filter(),
                 )
             )
 
@@ -94,8 +95,7 @@ def _get_sparql_items(user: User | None) -> list[Item]:
 
     # Public items:
     public_condition = and_(
-        Item.is_hidden.is_(False),
-        Item.visibility.in_(["public", "shared"]),
+        public_item_filter(),
         Item.owner_id.not_in(opted_out_user_ids),
     )
     conditions.append(public_condition)

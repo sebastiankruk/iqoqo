@@ -24,6 +24,7 @@ import binascii
 import dataclasses
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +40,7 @@ from app.core.permissions import PermissionName
 from app.core.s3_service import BUCKET_COVERS, get_s3_service, warn_if_legacy_rclone_configured
 from app.db import db
 from app.db.models import LLMTelemetry
+from app.utils.http_client import SSRFError, safe_get, validate_local_service_url
 from app.utils.images import add_text_overlay, optimize_and_save_image
 
 logger = logging.getLogger(__name__)
@@ -122,8 +124,15 @@ def save_image(image_data: bytes, identifier: str, suffix: str, return_bytes: bo
         from app.utils.images import optimize_image_to_bytes
 
         return optimize_image_to_bytes(image_data)
-    filename = f"{identifier}_{suffix}.jpg"
-    filepath = os.path.join(COVERS_DIR, filename)
+    safe_ident = re.sub(r"\.{2,}", "_", re.sub(r"[^A-Za-z0-9._-]", "_", str(identifier))).strip("._")
+    safe_suffix = re.sub(r"\.{2,}", "_", re.sub(r"[^A-Za-z0-9._-]", "_", str(suffix))).strip("._")
+    if not safe_ident or not safe_suffix:
+        raise ValueError("Invalid cover image filename components")
+    filename = f"{safe_ident}_{safe_suffix}.jpg"
+    covers_real = os.path.realpath(COVERS_DIR)
+    filepath = os.path.realpath(os.path.join(covers_real, filename))
+    if not (filepath == covers_real or filepath.startswith(covers_real + os.sep)):
+        raise ValueError("Unsafe cover image output path")
     optimize_and_save_image(image_data, filepath)
 
     return f"{Config.COVERS_BASE_URL}/{filename}"
@@ -236,7 +245,7 @@ def generate_cover_cloud(
             record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message="Invalid image URL in response")
             return None
 
-        img_response = requests.get(image_url, timeout=30)
+        img_response = safe_get(image_url, timeout=30)
 
         if img_response.status_code == 200:
             path = save_image(img_response.content, identifier, "dalle", return_bytes=return_bytes)
@@ -245,7 +254,7 @@ def generate_cover_cloud(
             return path, "llm_openai"
 
         record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message=f"HTTP {img_response.status_code}")
-    except (requests.RequestException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+    except (SSRFError, requests.RequestException, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
         logger.error(f"Cloud LLM Gen failed: {e}")
         record_telemetry("openai", user_id, time.time() - start_time, status="failed", error_message=str(e))
 
@@ -270,10 +279,20 @@ def generate_cover_gemini(
     if not api_key:
         return None
 
+    api_error_cls: tuple[type[BaseException], ...] = (RuntimeError,)
     start_time = time.time()
     try:
         from google import genai
         from google.genai import types
+
+        try:
+            from google.genai import errors as genai_errors
+
+            resolved_api_err = getattr(genai_errors, "APIError", None)
+            if isinstance(resolved_api_err, type) and issubclass(resolved_api_err, BaseException):
+                api_error_cls = (resolved_api_err,)
+        except ImportError:
+            pass
 
         client = genai.Client(api_key=api_key)
         context = build_context(description, genre)
@@ -307,6 +326,9 @@ def generate_cover_gemini(
 
         record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message="No valid candidates in response")
 
+    except api_error_cls as e:
+        logger.error(f"Gemini Gen API error: {e}")
+        record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message=str(e))
     except (requests.RequestException, ValueError, TypeError, KeyError, IndexError, OSError, binascii.Error) as e:
         logger.error(f"Gemini Gen failed: {e}")
         record_telemetry("gemini", user_id, time.time() - start_time, status="failed", error_message=str(e))
@@ -333,6 +355,11 @@ def generate_cover_local(
     return_bytes = request.return_bytes
     sd_url = ConfigService.get("LOCAL_SD_URL")
     if not sd_url:
+        return None
+    try:
+        sd_url = validate_local_service_url(sd_url, label="LOCAL_SD_URL")
+    except ValueError as e:
+        logger.warning("Ignoring unsafe LOCAL_SD_URL configuration: %s", e)
         return None
 
     # Trimming for prompt is now removed to give full context to LLM.
@@ -361,7 +388,7 @@ def generate_cover_local(
     logger.debug("Generating local SD cover with prompt: %s", payload["prompt"])
     start_time = time.time()
     try:
-        response = requests.post(f"{sd_url}/sdapi/v1/txt2img", json=payload, timeout=300)
+        response = requests.post(f"{sd_url}/sdapi/v1/txt2img", json=payload, timeout=300, allow_redirects=False)
         if response.status_code == 200:
             r = response.json()
             image_data = base64.b64decode(r["images"][0])
@@ -502,45 +529,3 @@ def apply_corner_watermark(gen_image_path: str, watermark_path: str, output_path
     except (OSError, ValueError, AttributeError, RuntimeError) as e:
         logger.error("Failed to apply corner watermark to GenAI layout %s: %s", gen_image_path, e)
         return gen_image_path
-
-
-def apply_corner_watermark_bytes(gen_image_bytes: bytes, watermark_path: str, opacity: float = 0.45) -> bytes:
-    """Overlay the iqoqo corner watermark on generated image bytes.
-
-    Applied to LLM output only. The watermark is a licensing mark, so it is drawn
-    after generation rather than being asked for in the prompt, where a model would
-    be free to ignore it."""
-    import io
-
-    try:
-        with Image.open(io.BytesIO(gen_image_bytes)) as base_file:
-            base_img = base_file.convert("RGBA")
-
-            with Image.open(watermark_path) as wm_file:
-                watermark = wm_file.convert("RGBA")
-
-                base_width, base_height = base_img.size
-                wm_width, wm_height = watermark.size
-                scale = (base_width * 0.15) / wm_width
-                new_size = (max(int(wm_width * scale), 1), max(int(wm_height * scale), 1))
-
-                watermark = watermark.resize(new_size, Image.Resampling.LANCZOS)
-                alpha = watermark.split()[3]
-                alpha = ImageEnhance.Brightness(alpha).enhance(opacity)
-                watermark.putalpha(alpha)
-
-                padding = 15
-                x = base_width - new_size[0] - padding
-                y = base_height - new_size[1] - padding
-
-                transparent_layer = Image.new("RGBA", base_img.size, (0, 0, 0, 0))
-                transparent_layer.paste(watermark, (x, y), watermark)
-
-                watermarked_img = Image.alpha_composite(base_img, transparent_layer)
-
-                buf = io.BytesIO()
-                watermarked_img.convert("RGB").save(buf, format="JPEG", quality=95)
-                return buf.getvalue()
-    except (OSError, ValueError, AttributeError, RuntimeError) as e:
-        logger.error("Failed to apply corner watermark in memory: %s", e)
-        return gen_image_bytes

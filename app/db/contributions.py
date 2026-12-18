@@ -32,18 +32,20 @@ code should import from this module (or from :mod:`app.db.models`).
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from sqlalchemy import and_
 from sqlalchemy.orm import foreign
 
 from . import db
+from .env import is_postgresql_url
 
 # ---------------------------------------------------------------------------
 # Schema selector — mirrors the logic in app.db.core
 # ---------------------------------------------------------------------------
-_USE_PG = os.environ.get("DATABASE_URL", "").startswith("postgresql")
+_USE_PG = is_postgresql_url()
 
 _CATALOG: str | None = "catalog" if _USE_PG else None
 _CATALOG_PFX: str = f"{_CATALOG}." if _CATALOG else ""
@@ -237,7 +239,7 @@ class WorkSeriesMembership(db.Model):  # type: ignore[name-defined]
     """
     FRBR Multi-Series membership join model.
 
-    Allows a Work to belong to multiple series containers with distinct ordinal sequences.
+    Allows a Work to belong to multiple series containers with fractional ordinal sequences.
     """
 
     __tablename__ = "work_series_memberships"
@@ -245,6 +247,7 @@ class WorkSeriesMembership(db.Model):  # type: ignore[name-defined]
         db.UniqueConstraint("work_id", "series_work_id", name="uq_work_series_membership"),
         db.Index("ix_work_series_memberships_work_id", "work_id"),
         db.Index("ix_work_series_memberships_series_work_id", "series_work_id"),
+        db.Index("ix_work_series_memberships_order", "series_work_id", "sequence_order", "work_id"),
         *(({"schema": _CATALOG},) if _CATALOG else ()),
     )
 
@@ -252,6 +255,10 @@ class WorkSeriesMembership(db.Model):  # type: ignore[name-defined]
     work_id = db.Column(db.Integer, db.ForeignKey(f"{_CATALOG_PFX}works.id", ondelete="CASCADE"), nullable=False)
     series_work_id = db.Column(db.Integer, db.ForeignKey(f"{_CATALOG_PFX}works.id", ondelete="CASCADE"), nullable=False)
     sequence = db.Column(db.Integer, default=0, nullable=False)
+    sequence_order = db.Column(db.Numeric(10, 3), default=Decimal("0"), server_default="0", nullable=False)
+    volume_label = db.Column(db.String(64), nullable=True)
+    source = db.Column(db.String(50), default="manual", server_default="manual", nullable=False)
+    external_series_id = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), nullable=False)
 
     work = db.relationship(
@@ -263,3 +270,34 @@ class WorkSeriesMembership(db.Model):  # type: ignore[name-defined]
         lazy="selectin",
         backref=db.backref("series_items", lazy="selectin", cascade="all, delete-orphan"),
     )
+
+    def __init__(self, **kwargs: Any) -> None:
+        raw_order = kwargs.get("sequence_order")
+        raw_seq = kwargs.get("sequence")
+        if raw_order is not None:
+            try:
+                dec_order = Decimal(str(raw_order))
+            except (InvalidOperation, ValueError, TypeError):
+                dec_order = Decimal("0")
+            kwargs["sequence_order"] = dec_order
+            if raw_seq is None:
+                kwargs["sequence"] = int(dec_order)
+        elif raw_seq is not None:
+            try:
+                int_seq = int(raw_seq)
+            except (ValueError, TypeError):
+                int_seq = 0
+            kwargs["sequence"] = int_seq
+            kwargs["sequence_order"] = Decimal(int_seq)
+        else:
+            kwargs.setdefault("sequence", 0)
+            kwargs.setdefault("sequence_order", Decimal("0"))
+        if kwargs.get("source") is None:
+            kwargs["source"] = "manual"
+        super().__init__(**kwargs)
+
+    @property
+    def sequence_order_float(self) -> float:
+        """Return ``sequence_order`` as a JSON-safe float fallback."""
+        val = self.sequence_order if self.sequence_order is not None else self.sequence
+        return float(val or 0)

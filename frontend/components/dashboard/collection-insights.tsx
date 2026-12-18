@@ -35,7 +35,7 @@ export function CollectionInsights({
   scope = "personal",
 }: {
   showTitle?: boolean;
-  scope?: "personal" | "friends" | "global";
+  scope?: "personal" | "friends" | "household" | "global";
 } = {}) {
   const t = useTranslations("CollectionInsights");
   const { data: stats } = useStats(scope);

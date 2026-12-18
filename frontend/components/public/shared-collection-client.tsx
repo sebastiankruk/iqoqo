@@ -68,6 +68,17 @@ interface SharedCollectionClientProps {
 }
 
 /**
+ * Parse a 1-based positive integer page query parameter.
+ *
+ * @param {string | null | undefined} raw - Raw query string value.
+ * @returns {number} Normalized page number (>= 1).
+ */
+function parsePositivePage(raw: string | null | undefined): number {
+  const parsed = Number.parseInt(raw ?? "1", 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+/**
  * Client-hydrated shared collection view for web and native Capacitor shells.
  *
  * @param {SharedCollectionClientProps} props - Component props.
@@ -78,18 +89,41 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
   const t = useTranslations("Public");
 
   const [collection, setCollection] = useState<SharedCollectionData | null>(initialData || null);
+  const [clientPage, setClientPage] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      return parsePositivePage(new URLSearchParams(window.location.search).get("page"));
+    }
+    return 1;
+  });
   const activeCollection = initialData ?? collection;
   const [isLoading, setIsLoading] = useState<boolean>(!initialData && !!resolvedToken);
   const [isError, setIsError] = useState<boolean>(false);
   const [isNotFound, setIsNotFound] = useState<boolean>(false);
+
+  const handlePageChange = (nextPage: number) => {
+    setIsError(false);
+    setClientPage(nextPage);
+    if (typeof window !== "undefined") {
+      const nextUrl = new URL(window.location.href);
+      if (nextPage > 1) {
+        nextUrl.searchParams.set("page", String(nextPage));
+      } else {
+        nextUrl.searchParams.delete("page");
+      }
+      window.history.replaceState(null, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    }
+  };
 
   useEffect(() => {
     if (initialData) return;
     if (!resolvedToken || resolvedToken === "_placeholder") return;
 
     let isMounted = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsLoading(true);
+    setIsError(false);
 
-    fetch(resolveApiUrl(`/public/share/${resolvedToken}`, false))
+    fetch(resolveApiUrl(`/public/share/${resolvedToken}?page=${clientPage}&per_page=48`, false))
       .then(async res => {
         if (!isMounted) return;
         if (res.status === 404) {
@@ -117,7 +151,7 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
     return () => {
       isMounted = false;
     };
-  }, [initialData, resolvedToken]);
+  }, [initialData, resolvedToken, clientPage]);
 
   if (isNotFound) {
     return (
@@ -163,7 +197,7 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
 
   const items = activeCollection.items || [];
   const totalItems = activeCollection.total ?? items.length;
-  const currentPage = activeCollection.page ?? 1;
+  const currentPage = activeCollection.page ?? (initialData ? 1 : clientPage);
   const totalPages = activeCollection.pages ?? (totalItems > 0 ? 1 : 0);
   const paginationWindow = buildPaginationWindow(currentPage, totalPages);
   const normalizedBaseUrl = (publicBaseUrl || "").replace(/\/+$/, "");
@@ -177,11 +211,19 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
 
   const renderPagination = () => {
     if (totalPages <= 1 || !resolvedToken) return null;
+    const handleClientLinkClick = (targetPage: number) =>
+      !initialData
+        ? (e: React.MouseEvent<HTMLAnchorElement>) => {
+            e.preventDefault();
+            handlePageChange(targetPage);
+          }
+        : undefined;
     return (
       <nav aria-label="Collection pagination" className="my-6 flex flex-wrap items-center justify-center gap-1.5">
         {currentPage > 1 && (
           <Link
             href={`/share/${resolvedToken}?page=${currentPage - 1}`}
+            onClick={handleClientLinkClick(currentPage - 1)}
             aria-label="Previous page"
             className="inline-flex h-9 items-center gap-1 rounded-md border bg-background px-3 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
@@ -198,6 +240,7 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
               {showEllipsis && <span className="px-1 text-sm text-muted-foreground">…</span>}
               <Link
                 href={`/share/${resolvedToken}?page=${pageNum}`}
+                onClick={handleClientLinkClick(pageNum)}
                 aria-current={isCurrent ? "page" : undefined}
                 className={`inline-flex h-9 min-w-9 items-center justify-center rounded-md border px-2.5 text-sm font-medium transition-colors ${
                   isCurrent
@@ -213,6 +256,7 @@ export function SharedCollectionClient({ initialData, initialToken, publicBaseUr
         {currentPage < totalPages && (
           <Link
             href={`/share/${resolvedToken}?page=${currentPage + 1}`}
+            onClick={handleClientLinkClick(currentPage + 1)}
             aria-label="Next page"
             className="inline-flex h-9 items-center gap-1 rounded-md border bg-background px-3 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
           >

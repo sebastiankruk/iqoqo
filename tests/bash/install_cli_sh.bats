@@ -19,6 +19,7 @@ setup() {
     TEST_TMPDIR="$(mktemp -d)"
     DIST_DIR="${TEST_TMPDIR}/dist"
     PREFIX_DIR="${TEST_TMPDIR}/prefix"
+    CLI_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("cli/pyproject.toml", "rb"))["project"]["version"])')"
     mkdir -p "$DIST_DIR" "$PREFIX_DIR"
     python3 scripts/build_cli_package.py --out-dir "$DIST_DIR" --zipapp-only
 }
@@ -29,20 +30,20 @@ teardown() {
 
 @test "install_cli.sh --dry-run prints planned actions without creating files" {
     run bash scripts/install_cli.sh \
-        --version 1.3.1 \
+        --version "${CLI_VERSION}" \
         --prefix "$PREFIX_DIR" \
         --dry-run
 
     [ "$status" -eq 0 ]
     [[ "$output" == *"[dry-run]"* ]]
-    [[ "$output" == *"iqoqo-1.3.1.pyz"* ]]
+    [[ "$output" == *"iqoqo-${CLI_VERSION}.pyz"* ]]
     [[ "$output" == *"${PREFIX_DIR}/bin/iqoqo"* ]]
     [ ! -e "${PREFIX_DIR}/bin/iqoqo" ]
 }
 
 @test "install_cli.sh installs verified .pyz into --prefix/bin/iqoqo" {
     run bash scripts/install_cli.sh \
-        --version 1.3.1 \
+        --version "${CLI_VERSION}" \
         --prefix "$PREFIX_DIR" \
         --base-url "file://${DIST_DIR}"
 
@@ -55,10 +56,10 @@ teardown() {
 }
 
 @test "install_cli.sh rejects tampered .pyz when SHA-256 mismatches" {
-    printf '\n# tampered\n' >> "${DIST_DIR}/iqoqo-1.3.1.pyz"
+    printf '\n# tampered\n' >> "${DIST_DIR}/iqoqo-${CLI_VERSION}.pyz"
 
     run bash scripts/install_cli.sh \
-        --version 1.3.1 \
+        --version "${CLI_VERSION}" \
         --prefix "$PREFIX_DIR" \
         --base-url "file://${DIST_DIR}"
 

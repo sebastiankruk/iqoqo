@@ -53,7 +53,11 @@ def test_covers_google_books_uses_safe_get() -> None:
     """Ensure Google Books search in fetch_external_api_cover uses safe_get and handles SSRFError."""
     from app.utils.covers import fetch_external_api_cover
 
-    with patch("app.utils.covers.download_direct_url", return_value=None), patch("app.utils.covers.safe_get") as mock_safe_get:
+    with (
+        patch("app.utils.allegro.fetch_allegro_metadata", return_value=None),
+        patch("app.utils.covers.download_direct_url", return_value=None),
+        patch("app.utils.covers.safe_get") as mock_safe_get,
+    ):
         mock_safe_get.side_effect = SSRFError("Blocked private IP")
         res = fetch_external_api_cover("9780441569595")
         assert res is None

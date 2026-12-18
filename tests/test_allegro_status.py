@@ -138,7 +138,7 @@ def test_allegro_invalid_grant_persists_failure_without_jwt_leak(app, caplog):
         }
 
         with caplog.at_level(logging.WARNING, logger="app.utils.allegro"):
-            with patch("app.utils.allegro.requests.post", return_value=mock_resp):
+            with patch("app.utils.allegro.safe_post", return_value=mock_resp):
                 refreshed = _refresh_user_token(old_tokens, "cid_123", "csec_456", {"User-Agent": "test"})
 
         assert refreshed is None
@@ -163,7 +163,7 @@ def test_allegro_invalid_grant_persists_failure_without_jwt_leak(app, caplog):
         cc_resp.ok = True
         cc_resp.status_code = 200
         cc_resp.json.return_value = {"access_token": "cc_tok"}
-        with patch("app.utils.allegro.requests.post", return_value=cc_resp) as mock_post:
+        with patch("app.utils.allegro.safe_post", return_value=cc_resp) as mock_post:
             tok = get_allegro_token()
         assert tok == "cc_tok"
         assert mock_post.call_count == 1
@@ -200,7 +200,7 @@ def test_allegro_transient_503_does_not_poison_token_and_probe_remote(app):
         resp_503.ok = False
         resp_503.status_code = 503
         resp_503.raise_for_status.side_effect = RuntimeError("503 Service Unavailable")
-        with patch("app.utils.allegro.requests.post", return_value=resp_503):
+        with patch("app.utils.allegro.safe_post", return_value=resp_503):
             try:
                 _refresh_user_token(expired_tokens, "cid_123", "csec_456", {"User-Agent": "test"})
             except RuntimeError:
@@ -212,7 +212,7 @@ def test_allegro_transient_503_does_not_poison_token_and_probe_remote(app):
         resp_400.ok = False
         resp_400.status_code = 400
         resp_400.json.return_value = {"error": "invalid_grant"}
-        with patch("app.utils.allegro.requests.post", return_value=resp_400):
+        with patch("app.utils.allegro.safe_post", return_value=resp_400):
             st = get_allegro_token_status(probe_remote=True)
         assert st["allegro_token_active"] is False
         assert st["reason"] == "reauth_required"
@@ -232,7 +232,7 @@ def test_allegro_403_logs_warning_with_auth_mode_without_secret(caplog):
     with caplog.at_level(logging.WARNING, logger="app.utils.allegro"):
         with (
             patch("app.utils.allegro._get_allegro_token_with_mode", return_value=(secret_token, "client_credentials")),
-            patch("app.utils.allegro.requests.get", return_value=resp_403) as mock_get,
+            patch("app.utils.allegro.safe_get", return_value=resp_403) as mock_get,
         ):
             results = fetch_allegro_candidates("9788301000003")
 

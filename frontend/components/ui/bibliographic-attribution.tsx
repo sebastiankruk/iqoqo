@@ -98,20 +98,3 @@ export function BibliographicAttribution({ source, centered = true }: { source?:
     </div>
   );
 }
-
-// Keep the old name as a wrapper for backward compatibility if needed,
-// but pointing to the two primary book sources by default.
-/**
- * Compatibility shim for the old IsbnDbAttribution name.
- * Renders both primary book metadata providers.
- *
- * @returns {JSX.Element} The rendered attribution badges.
- */
-export function IsbnDbAttribution() {
-  return (
-    <div className="space-y-1">
-      <BibliographicAttribution source="google_books" />
-      <BibliographicAttribution source="open_library" />
-    </div>
-  );
-}

@@ -42,7 +42,13 @@ test.describe("Dual-Origin Federation Combinatorial Matrix E2E Suite (OpenSpec C
   });
 
   test.beforeEach(async ({ browser }) => {
-    test.skip(!isPairAvailable, "Dual-instance preview stack not running at expected origins.");
+    if (!isPairAvailable) {
+      const msg = `Dual-instance preview stack not running at ${primaryUrl} and ${peerUrl}.`;
+      if (process.env.CI || process.env.FEDERATION_PAIR_LIVE === "1") {
+        throw new Error(msg);
+      }
+      test.skip(true, msg);
+    }
 
     contextA = await browser.newContext();
     contextB = await browser.newContext();
@@ -125,9 +131,9 @@ test.describe("Dual-Origin Federation Combinatorial Matrix E2E Suite (OpenSpec C
   });
 
   test("E2E Matrix Workflow 3: Manual Notification Center Inline Actions vs Auto-Accept", async () => {
-    // 1. Instance Beta: Navigate to notification center or profile incoming tab
-    await pageB.goto(`${peerUrl}/profile?tab=incoming#friends`);
-    await expect(pageB.getByRole("tab", { name: /Incoming|Oczekujące/i })).toBeVisible();
+    // 1. Instance Beta: Navigate to notification center or /friends requests tab
+    await pageB.goto(`${peerUrl}/friends?tab=requests`);
+    await expect(pageB.getByRole("tab", { name: /Requests|Zaproszenia/i })).toBeVisible();
 
     // 2. Check Notification popover button in navigation
     const notifBtn = pageB.getByRole("button", { name: /notifications|powiadomienia/i });
@@ -156,14 +162,10 @@ test.describe("Dual-Origin Federation Combinatorial Matrix E2E Suite (OpenSpec C
       }
     }
 
-    // 2. Check friends card and confirmed friends list
-    const friendsCard = pageA.getByTestId("friends-card");
-    if (await friendsCard.isVisible()) {
-      await expect(friendsCard).toBeVisible();
-      const acceptedTab = pageA.getByRole("tab", { name: /Friends|Znajomi/i });
-      if (await acceptedTab.isVisible()) {
-        await acceptedTab.click();
-      }
-    }
+    // 2. Check dedicated /friends hub and confirmed friends list
+    await pageA.goto(`${primaryUrl}/friends?tab=friends`);
+    const acceptedTab = pageA.getByRole("tab", { name: /Friends & Collections|Znajomi i kolekcje/i });
+    await expect(acceptedTab).toBeVisible();
+    await acceptedTab.click();
   });
 });

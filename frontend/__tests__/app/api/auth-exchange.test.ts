@@ -217,4 +217,44 @@ describe("auth-exchange route handler", () => {
     expect(sanitizeAllowedHost("preview.iqoqo.cc")).toBe("preview.iqoqo.cc");
     expect(sanitizeAllowedHost("iqoqo.cc")).toBe("iqoqo.cc");
   });
+
+  it("does not allow spoofed x-forwarded-proto: http to downgrade Secure cookie on HTTPS request", async () => {
+    installExchangeResponse({ token: "internal-session-jwt", callbackUrl: "/" });
+    const response = await GET(
+      new Request("https://localhost:3000/api/auth-exchange?code=ephemeral-code", {
+        headers: { "x-forwarded-proto": "http" },
+      })
+    );
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://localhost:3000/");
+    expect(mockCookieSet).toHaveBeenCalledWith(
+      "iqoqo_session",
+      "internal-session-jwt",
+      expect.objectContaining({ httpOnly: true, secure: true })
+    );
+  });
+
+  it("does not allow spoofed x-forwarded-proto: http to downgrade Secure cookie when NEXT_PUBLIC_FRONTEND_URL is https", async () => {
+    process.env.NEXT_PUBLIC_FRONTEND_URL = "https://iqoqo.cc";
+    const response = await POST(
+      new Request("http://127.0.0.1:3000/api/auth-exchange", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          host: "iqoqo.cc",
+          "x-forwarded-proto": "http",
+        },
+        body: JSON.stringify({ token: "local-login-jwt", callbackUrl: "/" }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).redirectUrl).toBe("https://iqoqo.cc/");
+    expect(mockCookieSet).toHaveBeenCalledWith(
+      "iqoqo_session",
+      "local-login-jwt",
+      expect.objectContaining({ httpOnly: true, secure: true })
+    );
+  });
 });

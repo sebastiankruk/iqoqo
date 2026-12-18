@@ -92,25 +92,37 @@ MIN_NGINX = (1, 27, 3)
 
 # Directives that must appear somewhere in the file for the config to be
 # considered complete. Checked structurally when nginx is unavailable.
+COMMON_REQUIRED_DIRECTIVES = [
+    ("server_tokens off", "version suppression (§2.2)"),
+    ("limit_req_zone", "rate limit zones (§2.3)"),
+    ("limit_req zone=api_general", "api_general rate limit applied (§2.3)"),
+    ("limit_req zone=api_scanner", "api_scanner rate limit applied (§2.3)"),
+    ("limit_req_status 429", "HTTP 429 rate-limit response status (§2.3)"),
+    ("zone=api_scanner:10m", "api_scanner zone sized (§2.3)"),
+    ("zone=api_general:10m", "api_general zone sized (§2.3)"),
+    ("location = /api/auth-exchange", "Next.js auth-exchange proxy route"),
+    ("location = /api/auth/logout", "Next.js auth logout proxy route"),
+    ("location /api/static/covers/", "static cover /api/static alias"),
+    ("location /api/static/gallery/", "static gallery /api/static alias"),
+    ("client_max_body_size 1m", "1m telemetry ingest body cap"),
+    ("immutable", "immutable static caching (§2.3)"),
+    ("expires 30d", "30d cover/gallery caching (§2.3)"),
+]
+
 REQUIRED_DIRECTIVES = [
     ("ssl_protocols", "TLS policy (§2.1)"),
     ("ssl_ciphers", "cipher suite restriction (§2.1)"),
     ("return 301 https://", "HTTP to HTTPS redirect (§2.1)"),
-    ("server_tokens off", "version suppression (§2.2)"),
     ("X-Frame-Options", "clickjacking header (§2.2)"),
     ("X-Content-Type-Options", "MIME sniffing header (§2.2)"),
     ("Referrer-Policy", "referrer header (§2.2)"),
     ("Permissions-Policy", "feature policy (§2.2)"),
     ("Content-Security-Policy", "CSP (§2.2)"),
     ("Strict-Transport-Security", "HSTS (§2.2)"),
-    ("limit_req_zone", "rate limit zones (§2.3)"),
-    ("limit_req zone=api_general", "api_general rate limit applied (§2.3)"),
-    ("limit_req zone=api_scanner", "api_scanner rate limit applied (§2.3)"),
-    ("zone=api_scanner:10m", "api_scanner zone sized (§2.3)"),
-    ("zone=api_general:10m", "api_general zone sized (§2.3)"),
-    ("immutable", "immutable static caching (§2.3)"),
-    ("expires 30d", "30d cover/gallery caching (§2.3)"),
+    *COMMON_REQUIRED_DIRECTIVES,
 ]
+
+RUNTIME_REQUIRED_DIRECTIVES = COMMON_REQUIRED_DIRECTIVES
 
 
 class ValidationError(RuntimeError):
@@ -213,7 +225,7 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
-def check_structure(rendered: str) -> list[str]:
+def check_structure(rendered: str, *, runtime_mode: bool = False) -> list[str]:
     """Verify required directives are present, independent of nginx.
 
     This is a floor, not a substitute for `nginx -t`: it cannot catch a
@@ -225,7 +237,8 @@ def check_structure(rendered: str) -> list[str]:
     # it -- so a naive substring search is satisfied by a *commented-out*
     # directive, which parses cleanly and silently loses the header.
     code = strip_comments(rendered)
-    missing = [desc for needle, desc in REQUIRED_DIRECTIVES if needle not in code]
+    directives = RUNTIME_REQUIRED_DIRECTIVES if runtime_mode else REQUIRED_DIRECTIVES
+    missing = [desc for needle, desc in directives if needle not in code]
 
     # Brace balance is a cheap structural proxy for parseability. It will not
     # catch context errors, but it catches the most common copy/paste damage.
@@ -461,13 +474,15 @@ def main() -> int:
     # Structure is checked first and unconditionally: it catches a missing
     # directive even when a full parse would also have failed for another
     # reason, and it is the only check available without nginx.
-    missing = check_structure(rendered)
+    runtime_mode = config.name == "nginx.conf"
+    missing = check_structure(rendered, runtime_mode=runtime_mode)
+    checked_directives = RUNTIME_REQUIRED_DIRECTIVES if runtime_mode else REQUIRED_DIRECTIVES
     if missing:
-        print(f"FAIL: {EXAMPLE.name} is missing or misplaces:", file=sys.stderr)
+        print(f"FAIL: {config.name} is missing or misplaces:", file=sys.stderr)
         for item in missing:
             print(f"      - {item}", file=sys.stderr)
         return 1
-    print(f"  [OK]  structure: {len(REQUIRED_DIRECTIVES)} required directives present, braces balanced")
+    print(f"  [OK]  structure: {len(checked_directives)} required directives present, braces balanced")
 
     # A local nginx is preferred, but only if new enough to parse the example.
     # A too-old build is skipped with an explanation rather than allowed to fail,

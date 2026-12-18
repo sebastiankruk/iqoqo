@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -34,63 +35,44 @@ def tool(name: str) -> str:
     return str(candidate) if candidate.exists() else name
 
 
+def shell_targets() -> list[str]:
+    """Discover all repository shell scripts covered by shellcheck."""
+    targets: list[Path] = [
+        *(ROOT / "scripts").rglob("*.sh"),
+        *(ROOT / "deploy").glob("*.sh"),
+        *ROOT.glob("*.sh"),
+    ]
+    return sorted(str(path.relative_to(ROOT)) for path in targets if path.is_file())
+
+
 Check = tuple[str, list[str], Path, bool]
 CANONICAL_JOBS: list[tuple[str, list[Check]]] = [
     (
         "lint-python",
         [
-            (
-                "Upgrade pip",
-                [tool("python"), "-m", "pip", "install", "--upgrade", "pip"],
-                ROOT,
-                True,
-            ),
-            (
-                "Install Python lint tools",
-                [tool("python"), "-m", "pip", "install", "black", "ruff", "mypy", "isort"],
-                ROOT,
-                True,
-            ),
-            (
-                "Install requirements",
-                [tool("python"), "-m", "pip", "install", "-r", "requirements.txt"],
-                ROOT,
-                True,
-            ),
-            ("Ruff", [tool("ruff"), "check", "app/", "tests/", "scripts/"], ROOT, True),
-            ("Black", [tool("black"), "--check", "app/", "tests/", "scripts/"], ROOT, True),
-            ("isort", [tool("isort"), "--check-only", "app/", "tests/", "scripts/"], ROOT, True),
-            # Non-blocking, matching the CI workflow's continue-on-error. Note
-            # that `scripts/` is deliberately absent: `pyproject.toml`'s mypy
-            # `exclude` lists it, so passing the directory produced "There are
-            # no .py[i] files in directory 'scripts'" and a non-zero exit that
-            # looked like a type error rather than an argument that checks
-            # nothing. There is a known, recorded backlog here -- see the
-            # "Type Checking Was Checking Nothing" entry in docs/CHANGELOG.md.
-            ("Mypy (non-blocking, matching CI continue-on-error)", [tool("mypy"), "app/", "tests/"], ROOT, False),
+            ("Ruff", [tool("ruff"), "check", "app/", "tests/", "scripts/", "cli/"], ROOT, True),
+            ("Black", [tool("black"), "--check", "app/", "tests/", "scripts/", "cli/"], ROOT, True),
+            ("isort", [tool("isort"), "--check-only", "app/", "tests/", "scripts/", "cli/"], ROOT, True),
+            # Non-blocking, matching the CI workflow's continue-on-error.
+            ("Mypy (non-blocking, matching CI continue-on-error)", [tool("mypy"), "app/", "tests/", "cli/iqoqo_cli/"], ROOT, False),
         ],
     ),
     (
         "lint-javascript",
         [
-            (
-                "Install JavaScript lint tools (CI install-only job)",
-                ["npm", "install", "-g", "eslint", "prettier", "stylelint", "stylelint-config-standard"],
-                ROOT,
-                True,
-            )
+            ("ESLint", ["npm", "run", "lint"], ROOT / "frontend", True),
         ],
     ),
     (
         "lint-markdown",
         [
-            ("Install Markdownlint", ["npm", "install", "-g", "markdownlint-cli2"], ROOT, True),
-            # Exclusions live in .markdownlint-cli2.jsonc, which markdownlint-cli2
-            # reads by itself. Listing them here as well meant a third copy to keep
-            # in sync with the Makefile and CI; this bare glob is what all three now
-            # share. test_ci_executable_lint_steps_match_local_canonical_map asserts
-            # this stays identical to the CI step.
             ("Markdownlint", ["markdownlint-cli2", "**/*.md"], ROOT, True),
+        ],
+    ),
+    (
+        "lint-shell",
+        [
+            ("ShellCheck", [shutil.which("shellcheck") or "shellcheck", *shell_targets()], ROOT, True),
         ],
     ),
     ("lint-license", [("License headers", ["./scripts/check_license.sh"], ROOT, True)]),
@@ -98,7 +80,7 @@ CANONICAL_JOBS: list[tuple[str, list[Check]]] = [
 ]
 
 STRICT_LOCAL_CHECKS: list[tuple[str, list[str], Path, bool]] = [
-    ("Pylint (local-only)", [tool("pylint"), "app/", "tests/", "scripts/"], ROOT, True),
+    ("Pylint (local-only)", [tool("pylint"), "app/", "tests/", "scripts/", "cli/iqoqo_cli/"], ROOT, True),
     ("ESLint (local-only)", ["npm", "run", "lint"], ROOT / "frontend", True),
     ("TypeScript (local-only)", ["npx", "tsc", "--noEmit"], ROOT / "frontend", True),
     (

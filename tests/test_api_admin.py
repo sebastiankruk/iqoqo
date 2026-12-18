@@ -27,27 +27,40 @@ from app.db.models import Expression, Manifestation, Permission, Role, User, Wor
 def frbr_search_setup(app):
     """Seed database with users, roles, and FRBR hierarchy for FRBR search tests."""
     with app.app_context():
-        # Ensure read:metadata permission exists
+        # Ensure read:metadata and write:metadata permissions exist
         read_perm = Permission.query.filter_by(name=PermissionName.READ_METADATA).first()
         if not read_perm:
             read_perm = Permission(name=PermissionName.READ_METADATA)
             db.session.add(read_perm)
 
-        # Create custodian role with read:metadata
+        write_perm = Permission.query.filter_by(name=PermissionName.WRITE_METADATA).first()
+        if not write_perm:
+            write_perm = Permission(name=PermissionName.WRITE_METADATA)
+            db.session.add(write_perm)
+
+        # Create custodian role with read:metadata + write:metadata
         custodian_role = Role.query.filter_by(name="custodian").first()
         if not custodian_role:
             custodian_role = Role(name="custodian")
             db.session.add(custodian_role)
-        if read_perm not in custodian_role.permissions:
-            custodian_role.permissions.append(read_perm)
+        for perm in (read_perm, write_perm):
+            if perm not in custodian_role.permissions:
+                custodian_role.permissions.append(perm)
 
-        # Create a user with the custodian role (has read:metadata, but NOT admin)
+        # Create a user with the custodian role (has write:metadata, but NOT admin)
         u_custodian = User(email="cust_meta@iqoqo.local", display_name="Cust Metadata", public_username="cust_meta")
         u_custodian.roles.append(custodian_role)
         db.session.add(u_custodian)
 
-        # Create a plain user with no special permissions
+        # Create a standard user with read:metadata only (matching RoleName.USER in production)
+        user_role = Role.query.filter_by(name="user_read_only_search").first()
+        if not user_role:
+            user_role = Role(name="user_read_only_search")
+            user_role.permissions.append(read_perm)
+            db.session.add(user_role)
+
         u_plain = User(email="plain_meta@iqoqo.local", display_name="Plain Meta", public_username="plain_meta")
+        u_plain.roles.append(user_role)
         db.session.add(u_plain)
 
         # Create FRBR hierarchy for searchable data

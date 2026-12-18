@@ -37,6 +37,7 @@ import type {
   ManifestationStats,
 } from "@/types/frbr";
 
+import { getMyItemReading, logMyItemReadingSession, updateMyItemReading } from "../households";
 import { createSemanticLink, deleteSemanticLinkById, getEntitySemanticLinks } from "../admin";
 import { queryKeys } from "./query-keys";
 
@@ -175,11 +176,13 @@ export function useInfiniteItems(
   includePublic = false,
   lodAuthority?: string,
   lodStatus?: string,
-  scope?: "personal" | "friends" | "global",
+  scope?: "personal" | "friends" | "household" | "global",
   hasMap?: boolean,
   visibility?: string[],
   expressionKind?: string,
-  locations?: string[]
+  locations?: string[],
+  ownerUsername?: string,
+  householdId?: number | null
 ) {
   return useInfiniteQuery({
     queryKey: [
@@ -208,6 +211,8 @@ export function useInfiniteItems(
       visibility,
       expressionKind,
       locations,
+      scope === "friends" ? ownerUsername || "" : "",
+      scope === "household" ? (householdId ?? "") : "",
     ],
     initialPageParam: 1,
     queryFn: async ({ pageParam = 1 }) => {
@@ -230,6 +235,8 @@ export function useInfiniteItems(
       if (lodAuthority) params.lod_authority = lodAuthority;
       if (lodStatus) params.lod_status = lodStatus;
       if (scope) params.scope = scope;
+      if (scope === "friends" && ownerUsername) params.owner_username = ownerUsername;
+      if (scope === "household" && householdId) params.household_id = householdId;
       if (visibility && visibility.length > 0) params.visibility = visibility.join(",");
       if (locations && locations.length > 0) params.location = locations.join(",");
       const res = await apiClient.get<ApiResponse<Item[]>>("/items", { params });
@@ -802,24 +809,59 @@ export function useLogReadingSession(itemId: number) {
   });
 }
 
-/* ── Rest of the hooks ─────────────────────────────────────────────────────── */
-
 /**
- * Custom hook to lookup an ISBN.
+ * Fetch caller's isolated personal reading progress on an item.
  *
- * @param isbn - ISBN string
- * @param enabled - Whether the query is enabled
- * @returns {import('@tanstack/react-query').UseQueryResult<IsbnMeta>} Query result
+ * @param itemId - Physical Item ID
+ * @param enabled - Whether the query should execute
+ * @returns Personal reading summary query result
  */
-export function useIsbnLookup(isbn: string, enabled = false) {
+export function useMyItemReading(itemId: number, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.isbn(isbn),
-    queryFn: () => apiFetch<IsbnMeta>(`/isbn/${isbn}`),
-    enabled: enabled && isbn.length >= 10,
-    retry: false,
-    staleTime: Infinity,
+    queryKey: [...queryKeys.item(itemId), "my-reading"] as const,
+    queryFn: () => getMyItemReading(itemId),
+    enabled: enabled && itemId > 0,
   });
 }
+
+/**
+ * Update caller's isolated personal reading status on an accessible/household item.
+ *
+ * @param itemId - Physical Item ID
+ * @returns Mutation for updating personal reading status
+ */
+export function useUpdateMyItemReading(itemId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (status: string) => updateMyItemReading(itemId, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.item(itemId), "my-reading"] });
+      queryClient.invalidateQueries({ queryKey: ["works", "shelf"] });
+      queryClient.invalidateQueries({ queryKey: ["manifestation"] });
+    },
+  });
+}
+
+/**
+ * Log an isolated reading session for the caller on an accessible/household item.
+ *
+ * @param itemId - Physical Item ID
+ * @returns Mutation for logging an isolated reading session
+ */
+export function useLogMyItemReadingSession(itemId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: LogReadingSessionPayload) => logMyItemReadingSession(itemId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.item(itemId) });
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.item(itemId), "my-reading"] });
+      queryClient.invalidateQueries({ queryKey: ["manifestation"] });
+    },
+  });
+}
+
+/* ── Rest of the hooks ─────────────────────────────────────────────────────── */
 
 /**
  * Custom hook to add a new item.
@@ -943,6 +985,7 @@ export function useUpdateItem(id: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.item(id) });
       qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["households"] });
     },
   });
 }
@@ -962,19 +1005,6 @@ export function useDeleteItem() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.stats() });
       qc.invalidateQueries({ queryKey: ["items"] });
-    },
-  });
-}
-
-/**
- * Custom hook to search for an ISBN.
- *
- * @returns {import('@tanstack/react-query').UseMutationResult<IsbnMeta, Error, string>} Mutation result
- */
-export function useIsbnSearch() {
-  return useMutation({
-    mutationFn: async (isbn: string) => {
-      return apiFetch<IsbnMeta>(`/isbn/${isbn}`);
     },
   });
 }

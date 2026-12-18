@@ -792,3 +792,80 @@ EOF
   [[ "$output" =~ "Backup archive not found" ]]
 }
 
+@test "scripts/restore.sh enforces non-bypassable FLASK_ENV=production DB-name confirmation even with --yes" {
+  local proj="${TEST_TEMP_DIR}/proj_prod_guard"
+  mkdir -p "${proj}/scripts"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_prod"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE test_restore;" > "${mock_backup_dir}/db_dump_20261216_120000.sql"
+  local mock_archive="${TEST_TEMP_DIR}/prod_backup.tar.gz"
+  tar -czf "${mock_archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_prod
+
+  # Wrong DB name with --yes MUST abort in production
+  FLASK_ENV=production POSTGRES_DB=iqoqo_prod run bash -c 'printf "wrong_db\n" | bash "$1" --yes "$2"' _ "${proj}/scripts/restore.sh" "${mock_archive}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Confirmation failed. Aborting restore." ]]
+
+  # Exact DB name with --yes succeeds in production
+  FLASK_ENV=production POSTGRES_DB=iqoqo_prod run bash -c 'printf "iqoqo_prod\n" | bash "$1" --yes "$2"' _ "${proj}/scripts/restore.sh" "${mock_archive}"
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "Disaster recovery restore completed successfully" ]]
+}
+
+@test "scripts/restore.sh rejects tar path traversal and runs psql with ON_ERROR_STOP and quoted PGUSER" {
+  local proj="${TEST_TEMP_DIR}/proj_restore_hardening"
+  mkdir -p "${proj}/scripts"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+
+  local docker_log="${TEST_TEMP_DIR}/docker_restore.log"
+  cat << 'EOF' > "${TEST_TEMP_DIR}/stub-bin/docker"
+#!/bin/bash
+echo "DOCKER: $*" >> "${DOCKER_RESTORE_LOG}"
+if [ "$1" = "ps" ]; then
+  echo "iqoqo-db"
+  exit 0
+fi
+exit 0
+EOF
+  chmod +x "${TEST_TEMP_DIR}/stub-bin/docker"
+  export DOCKER_RESTORE_LOG="${docker_log}"
+
+  # Build archive containing safe db dump + media with 0777 originally
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_safe"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261216_120000.sql"
+  mkdir -p "${TEST_TEMP_DIR}/media_src/app/static/covers" "${TEST_TEMP_DIR}/media_src/app/static/uploads/raw_covers"
+  echo "img" > "${TEST_TEMP_DIR}/media_src/app/static/covers/c1.jpg"
+  echo "raw" > "${TEST_TEMP_DIR}/media_src/app/static/uploads/raw_covers/r1.jpg"
+  chmod 0777 "${TEST_TEMP_DIR}/media_src/app/static/covers" "${TEST_TEMP_DIR}/media_src/app/static/covers/c1.jpg"
+  tar -czf "${mock_backup_dir}/covers_20261216_120000.tar.gz" -C "${TEST_TEMP_DIR}/media_src" app/static/covers app/static/uploads/raw_covers
+
+  local safe_archive="${TEST_TEMP_DIR}/safe_restore.tar.gz"
+  tar -czf "${safe_archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_safe
+
+  POSTGRES_USER=iqoqo_admin run bash "${proj}/scripts/restore.sh" --yes "${safe_archive}"
+  [ "$status" -eq 0 ]
+  grep -q -- '-e PGUSER=iqoqo_admin' "${docker_log}"
+  grep -q -- 'ON_ERROR_STOP=1' "${docker_log}"
+  [ "$(stat -c '%a' "${proj}/app/static/covers")" = "755" ]
+  [ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" = "644" ]
+  [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers")" = "750" ]
+  [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers/r1.jpg")" = "640" ]
+
+  # Verify tar path traversal via symlink or .. entry is rejected before extraction
+  local evil_archive="${TEST_TEMP_DIR}/evil_traversal.tar.gz"
+  python3 -c '
+import io, tarfile
+with tarfile.open("'"${evil_archive}"'", "w:gz") as tf:
+    info = tarfile.TarInfo("../escape.txt")
+    data = b"pwn"
+    info.size = len(data)
+    tf.addfile(info, io.BytesIO(data))
+'
+  run bash "${proj}/scripts/restore.sh" --yes "${evil_archive}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unsafe path entry" ]]
+}
+

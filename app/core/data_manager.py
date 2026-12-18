@@ -29,8 +29,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, distinct, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
+from app.core.item_access import friend_item_filter, public_item_filter
 from app.db import db
 from app.db.models import (
     COLLECTION_STATUSES,
@@ -102,7 +103,12 @@ def _invalidate_redis_facets(backend: Any, prefixes: tuple[str, ...]) -> None:
     key_prefix = getattr(backend, "key_prefix", "") or ""
     for prefix in prefixes:
         pattern = f"{key_prefix}{prefix}*"
-        batch = list(client.scan_iter(match=pattern, count=200))
+        batch: list[Any] = []
+        for key in client.scan_iter(match=pattern, count=200):
+            batch.append(key)
+            if len(batch) >= 200:
+                client.delete(*batch)
+                batch.clear()
         if batch:
             client.delete(*batch)
 
@@ -257,21 +263,24 @@ class DataManager:
             "items": [],
         }
 
-        # Export works
-        for work in Work.query.all():
-            data["works"].append(_export_work_row(work))
-
-        # Export expressions
-        for expr in Expression.query.all():
-            data["expressions"].append(_export_expression_row(expr))
-
-        # Export manifestations
-        for manif in Manifestation.query.all():
-            data["manifestations"].append(_export_manifestation_row(manif))
-
-        # Export items
-        for item in Item.query.all():
-            data["items"].append(_export_item_row(item))
+        for section_key, model_cls, serializer in (
+            ("works", Work, _export_work_row),
+            ("expressions", Expression, _export_expression_row),
+            ("manifestations", Manifestation, _export_manifestation_row),
+            ("items", Item, _export_item_row),
+        ):
+            last_id = 0
+            while True:
+                rows = (
+                    db.session.execute(select(model_cls).where(model_cls.id > last_id).order_by(model_cls.id.asc()).limit(1000))
+                    .scalars()
+                    .all()
+                )
+                if not rows:
+                    break
+                for row in rows:
+                    data[section_key].append(serializer(row))
+                last_id = rows[-1].id
 
         return data
 
@@ -311,8 +320,6 @@ class DataManager:
         # Open a dedicated connection-scoped session so the streaming cursor
         # is independent of the request-scoped session's lifecycle.  This is
         # what lets the ``finally`` clause below guarantee cleanup on abort.
-        session = db.session
-        session.remove()
         connection = db.engine.connect()
         session = Session(bind=connection)
 
@@ -609,6 +616,10 @@ class DataManager:
     @staticmethod
     def clear_all_data(commit: bool = True) -> None:
         """Clear all data from the database. Use with caution!"""
+        from app.db.roadmap import ReadingRoadmap, RoadmapItem
+
+        RoadmapItem.query.delete()
+        ReadingRoadmap.query.delete()
         Item.query.delete()
         Manifestation.query.delete()
         Expression.query.delete()
@@ -708,7 +719,13 @@ class DataManager:
         }
 
     @staticmethod
-    def get_stats(owner_id: uuid.UUID | None = None, scope: str = "personal") -> dict[str, int]:
+    def get_stats(
+        owner_id: uuid.UUID | None = None,
+        scope: str = "personal",
+        *,
+        viewer_id: uuid.UUID | None = None,
+        include_private_global: bool = True,
+    ) -> dict[str, int]:
         """
         Get database statistics.
 
@@ -722,11 +739,14 @@ class DataManager:
         When ``scope="friends"``, counts are aggregated across items owned by the
         user's accepted friends whose visibility is public or friends_only.
 
-        When ``owner_id`` is ``None`` all counts reflect the full database.
+        When ``owner_id`` is ``None`` all counts reflect the full database
+        (restricted to own + public items when ``include_private_global`` is False).
 
         Args:
             owner_id: Optional ID of the owner to filter their specific collection.
             scope: Data scope ('personal', 'friends', 'global').
+            viewer_id: Optional caller ID for scoping non-admin global stats.
+            include_private_global: Whether global scope includes other users' private items.
 
         Returns:
             Dictionary with counts for each FRBR entity type plus UI-friendly
@@ -742,12 +762,19 @@ class DataManager:
             if friend_ids:
                 owner_filter = [
                     Item.owner_id.in_(friend_ids),
-                    db.or_(Item.is_hidden.is_(False), Item.visibility.in_(["public", "friends_only", "shared"])),
+                    friend_item_filter(),
                 ]
             else:
                 owner_filter = [db.false()]
+        elif scope == "household" and owner_id:
+            from app.core.household_service import get_user_household_ids
+
+            household_ids = get_user_household_ids(owner_id)
+            owner_filter = [Item.household_id.in_(household_ids)] if household_ids else [db.false()]
         elif owner_id:
             owner_filter = [Item.owner_id == owner_id]
+        elif not include_private_global:
+            owner_filter = [or_(Item.owner_id == viewer_id, public_item_filter())] if viewer_id else [public_item_filter()]
         else:
             owner_filter = []
         status_rows = db.session.execute(
@@ -779,7 +806,7 @@ class DataManager:
         else:
             borrowed_count = (
                 db.session.execute(
-                    select(func.count(Item.id)).where(Item.lent_to_user_id.isnot(None))  # pylint: disable=not-callable
+                    select(func.count(Item.id)).where(Item.lent_to_user_id.isnot(None), *owner_filter)  # pylint: disable=not-callable
                 ).scalar()
                 or 0
             )
@@ -977,6 +1004,7 @@ class DataManager:
         has_map: bool = False,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
         expression_kind: list[str] | None = None,
         locations: list[str] | None = None,
     ):
@@ -1006,12 +1034,12 @@ class DataManager:
         target_cls, target_id_col = _target_map.get(target_entity, (Item, Item.id))
 
         _has_user_filters = (
-            scope != "friends"
+            scope not in ("friends", "household")
             and owner_id is not None
             and (tags is not None or collections is not None or statuses is not None or locations is not None or borrowed_only)
         )
 
-        _needs_item_join = _has_user_filters or (missing_cover is True) or (missing_id is True) or (scope == "friends")
+        _needs_item_join = _has_user_filters or (missing_cover is True) or (missing_id is True) or (scope in ("friends", "household"))
 
         # Build base query starting from the target entity and joining down
         if target_entity == "works":
@@ -1057,7 +1085,9 @@ class DataManager:
                 .join(Work, Expression.work_id == Work.id)
             )
 
-        _apply_owner_filter = scope != "friends" and owner_id is not None and (target_entity == "items" or _has_user_filters)
+        _apply_owner_filter = (
+            scope not in ("friends", "household") and owner_id is not None and (target_entity == "items" or _has_user_filters)
+        )
 
         if scope == "friends":
             if friend_ids:
@@ -1069,6 +1099,11 @@ class DataManager:
                     ),
                     Item.visibility != "private",
                 )
+            else:
+                base_query = base_query.where(db.false())
+        elif scope == "household":
+            if household_ids:
+                base_query = base_query.where(Item.household_id.in_(household_ids))
             else:
                 base_query = base_query.where(db.false())
         elif _apply_owner_filter:
@@ -1148,6 +1183,7 @@ class DataManager:
                 pub_conds.append(
                     or_(
                         Manifestation.publisher.ilike(p_term),
+                        db.case((Expression.content_type == "music", Manifestation.label), else_=None).ilike(p_term),
                         Manifestation.meta["Publisher"].as_string().ilike(p_term),
                         Manifestation.meta["publisher"].as_string().ilike(p_term),
                         db.and_(Expression.content_type == "music", Manifestation.meta["label"].as_string().ilike(p_term)),
@@ -1245,7 +1281,10 @@ class DataManager:
         if locations and owner_id and scope != "friends":
             clean_locs = [str(loc).strip() for loc in locations if str(loc).strip()]
             if clean_locs:
-                base_query = base_query.where(Item.owner_id == owner_id, Item.physical_location.in_(clean_locs))
+                if scope == "household":
+                    base_query = base_query.where(Item.physical_location.in_(clean_locs))
+                else:
+                    base_query = base_query.where(Item.owner_id == owner_id, Item.physical_location.in_(clean_locs))
 
         return base_query.subquery()
 
@@ -1272,6 +1311,7 @@ class DataManager:
         locations: list[str] | None = None,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
     ) -> dict[str, Any]:
         """Return cross-filtered per-facet counts for sidebar faceted navigation.
 
@@ -1294,6 +1334,21 @@ class DataManager:
         since their facet calculation issues the largest number of correlated
         subqueries.
         """
+        if scope == "friends":
+            if friend_ids is None and owner_id:
+                from app.core.friend_service import get_friend_user_ids
+
+                friend_ids = list(get_friend_user_ids(owner_id))
+            elif friend_ids is None:
+                friend_ids = []
+        elif scope == "household":
+            if household_ids is None and owner_id:
+                from app.core.household_service import get_user_household_ids
+
+                household_ids = get_user_household_ids(owner_id)
+            elif household_ids is None:
+                household_ids = []
+
         cache_params = {
             "borrowed_only": borrowed_only,
             "category": category,
@@ -1318,6 +1373,10 @@ class DataManager:
             cache_params["locations"] = sorted(locations)
         if scope != "own":
             cache_params["scope"] = scope
+        if scope == "friends":
+            cache_params["friend_ids"] = sorted(str(fid) for fid in (friend_ids or []))
+        elif scope == "household":
+            cache_params["household_ids"] = sorted(int(hid) for hid in (household_ids or []))
         cache_key = normalize_facet_cache_key(cache_params, owner_id)
 
         from app.core.cache import cache
@@ -1325,14 +1384,6 @@ class DataManager:
         cached = cache.get(cache_key)
         if cached is not None:
             return cached
-
-        if scope == "friends":
-            if friend_ids is None and owner_id:
-                from app.core.friend_service import get_friend_user_ids
-
-                friend_ids = list(get_friend_user_ids(owner_id))
-            elif friend_ids is None:
-                friend_ids = []
 
         stats = DataManager._compute_faceted_stats(
             owner_id=owner_id,
@@ -1355,6 +1406,7 @@ class DataManager:
             locations=locations,
             scope=scope,
             friend_ids=friend_ids,
+            household_ids=household_ids,
         )
         cache.set(cache_key, stats, timeout=FACETS_CACHE_TTL_SECONDS)
         return stats
@@ -1382,6 +1434,7 @@ class DataManager:
         locations: list[str] | None = None,
         scope: str = "own",
         friend_ids: list[uuid.UUID] | None = None,
+        household_ids: list[int] | None = None,
     ) -> dict[str, Any]:
         """Uncached implementation behind :meth:`get_faceted_stats`."""
         sa_distinct = distinct
@@ -1479,6 +1532,7 @@ class DataManager:
                 has_map=has_map,
                 scope=scope,
                 friend_ids=friend_ids,
+                household_ids=household_ids,
                 locations=_locations,
             )
 
@@ -1492,22 +1546,6 @@ class DataManager:
         status_subq = _subq(exclude_statuses=True)
         lod_subq = _subq(exclude_lod=True)
         loc_subq = _subq(exclude_locations=True)
-
-        # ── Helpers: per-facet join paths ──────────────────────────────
-        def _apply_joins(q, *join_pairs):
-            for join_cls, condition in join_pairs:
-                q = q.join(join_cls, condition)
-            return q
-
-        def _outerjoin_items(q):
-            """Outer-join Item so entities without Items are still counted."""
-            if target_entity == "works":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            if target_entity == "expressions":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            if target_entity == "manifestations":
-                return q.outerjoin(Item, Item.manifestation_id == Manifestation.id)
-            return q  # items: already Item-native
 
         # ── Join to Expression (needed for category counts) ───────────
         def _join_to_expression(q):
@@ -1571,6 +1609,11 @@ class DataManager:
                         ),
                         Item.visibility != "private",
                     )
+                else:
+                    res = res.where(db.false())
+            elif scope == "household":
+                if household_ids:
+                    res = res.where(Item.household_id.in_(household_ids))
                 else:
                     res = res.where(db.false())
             elif owner_id:
@@ -1751,14 +1794,19 @@ class DataManager:
             tag_rows = db.session.execute(tag_query).all()
             tag_counts = {t: cnt for t, cnt in tag_rows if t}
 
-        # ── Physical location counts (owner-scoped only) ──────────────────
+        # ── Physical location counts (owner or household scoped) ──────────
         location_counts: dict[str, int] = {}
         if owner_id and scope != "friends":
+            loc_scope_cond = (
+                [Item.household_id.in_(household_ids)]
+                if (scope == "household" and household_ids)
+                else ([db.false()] if scope == "household" else [Item.owner_id == owner_id])
+            )
             loc_query = (
                 select(Item.physical_location, func.count(sa_distinct(cfg["target_clause"])).label("cnt"))  # pylint: disable=not-callable
                 .select_from(cfg["from_clause"])
                 .where(
-                    Item.owner_id == owner_id,
+                    *loc_scope_cond,
                     Item.physical_location.isnot(None),
                     Item.physical_location != "",
                     subq_filter_col.in_(select(loc_subq.c.id)),
@@ -1829,6 +1877,7 @@ class DataManager:
         # ── Publisher counts ──────────────────────────────────────────────
         coalesced_pub = func.coalesce(  # pylint: disable=assignment-from-no-return
             Manifestation.publisher,
+            db.case((Expression.content_type == "music", Manifestation.label), else_=None),
             Manifestation.meta["Publisher"].as_string(),
             Manifestation.meta["publisher"].as_string(),
             db.case((Expression.content_type == "music", Manifestation.meta["label"].as_string()), else_=None),
@@ -1921,10 +1970,16 @@ class DataManager:
             auth_lod_q = _join_for_lod(auth_lod_q)
             lod_counts[auth] = db.session.execute(auth_lod_q).scalar() or 0
 
-        # ── Append Virtual Intents to counts (when view == 'items' and owner_id) ──
-        if owner_id and view == "items":
+        # ── Append Virtual Intents to counts (when view == 'items' and own personal library) ──
+        if owner_id and view == "items" and scope == "own":
             intents = (
-                db.session.query(UserWorkIntent).filter(UserWorkIntent.user_id == owner_id, UserWorkIntent.status != "fulfilled").all()
+                db.session.execute(
+                    select(UserWorkIntent)
+                    .options(selectinload(UserWorkIntent.work).selectinload(Work.expressions).selectinload(Expression.manifestations))
+                    .where(UserWorkIntent.user_id == owner_id, UserWorkIntent.status != "fulfilled")
+                )
+                .scalars()
+                .all()
             )
 
             # Prefetch SemanticLinks for works and manifestations of user intents
@@ -1975,6 +2030,8 @@ class DataManager:
                     for man in expr.manifestations:
                         if man.publisher:
                             intent_pubs.add(man.publisher)
+                        if expr.content_type == "music" and man.label:
+                            intent_pubs.add(man.label)
                         if man.meta:
                             for key in ["Publisher", "publisher", "label"]:
                                 if key == "label" and expr.content_type != "music":
@@ -1984,8 +2041,9 @@ class DataManager:
                                     intent_pubs.update(v for v in val if isinstance(v, str))
                                 elif isinstance(val, str):
                                     intent_pubs.add(val)
-                        if man.meta and man.meta.get("format"):
-                            intent_formats.add(man.meta["format"])
+                        fmt_val = man.format or man.format_type or (man.meta.get("format") if man.meta else None)
+                        if fmt_val:
+                            intent_formats.add(fmt_val)
 
                 intent_genres: set[str] = set()
                 if work.meta:
@@ -2149,8 +2207,8 @@ def get_distribution_stats(owner_id: Any = None) -> dict[str, list[dict[str, Any
     type_results = db.session.execute(stmt_type).all()
     by_type = [{"type": r.type or "unknown", "count": r.count} for r in type_results]
 
-    # 2. By format (Manifestation.meta['format'])
-    format_expr = Manifestation.meta["format"].as_string()
+    # 2. By format (promoted format/format_type with Manifestation.meta['format'] fallback)
+    format_expr = func.coalesce(Manifestation.format, Manifestation.format_type, Manifestation.meta["format"].as_string())
     stmt_format = (
         select(format_expr.label("format"), func.count(Item.id).label("count"))  # pylint: disable=not-callable
         .select_from(Item)

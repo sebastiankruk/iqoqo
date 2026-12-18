@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 from flask import Response, g, jsonify, request
+from kombu.exceptions import KombuError
+from redis.exceptions import RedisError
 
 from app.api.core import api_bp
 from app.api.decorators import require_auth, require_permission
@@ -133,9 +135,16 @@ def commit_external_import() -> tuple[Response, int]:
         )
         task_id = str(task.id)
         cache.set(f"import:task_owner:{task_id}", str(g.user_id), timeout=86400)
-    except RuntimeError as exc:
+    except (KombuError, RedisError, OSError, RuntimeError, ConnectionError):
         return (
-            jsonify({"success": False, "data": None, "error": f"Task queue unavailable: {exc}", "code": 503}),
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "Task queue unavailable; collection import could not be scheduled",
+                    "code": 503,
+                }
+            ),
             503,
         )
 
@@ -159,9 +168,22 @@ def get_import_task_status(task_id: str) -> tuple[Response, int]:
     from celery.result import AsyncResult
 
     async_res = AsyncResult(task_id, app=celery)
-    state = async_res.state
-    info = async_res.info if isinstance(async_res.info, dict) else {}
-    result_dict = async_res.result if isinstance(async_res.result, dict) else {}
+    try:
+        state = async_res.state
+        info = async_res.info if isinstance(async_res.info, dict) else {}
+        result_dict = async_res.result if isinstance(async_res.result, dict) else {}
+    except (KombuError, RedisError, OSError, RuntimeError):
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "data": None,
+                    "error": "Task queue unavailable; import task status cannot be checked",
+                    "code": 503,
+                }
+            ),
+            503,
+        )
 
     expected_owner = cache.get(f"import:task_owner:{task_id}")
     meta_owner = info.get("owner_id") or result_dict.get("owner_id")
@@ -185,7 +207,7 @@ def get_import_task_status(task_id: str) -> tuple[Response, int]:
             )
         return jsonify({"success": True, "data": {"task_id": task_id, "state": state, **clean_result}, "error": None}), 200
     if state == "FAILURE":
-        return jsonify({"success": False, "data": {"task_id": task_id, "state": state}, "error": str(async_res.info)}), 200
+        return jsonify({"success": False, "data": {"task_id": task_id, "state": state}, "error": "Import task failed"}), 200
 
     return (
         jsonify(

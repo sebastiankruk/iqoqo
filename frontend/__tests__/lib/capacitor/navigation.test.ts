@@ -18,6 +18,7 @@ import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import {
   parseAppUrl,
+  navigateDeepLink,
   handleDeepLink,
   registerDeepLinkHandler,
   registerBackButtonHandler,
@@ -181,6 +182,25 @@ describe("Capacitor Navigation & Deep Link Handler", () => {
         "_blank",
         "noopener,noreferrer"
       );
+    });
+  });
+
+  describe("navigateDeepLink", () => {
+    it("allows safe relative internal routes and blocks protocol-relative //, backslashes, and javascript: schemes", () => {
+      const windowOpenSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+
+      navigateDeepLink("/item/42", mockRouter);
+      expect(mockRouter.push).toHaveBeenCalledWith("/item/42");
+
+      vi.mocked(mockRouter.push).mockClear();
+      navigateDeepLink("//evil.example/phish", mockRouter);
+      navigateDeepLink("/\\evil.example/phish", mockRouter);
+      navigateDeepLink("\\evil.example\\phish", mockRouter);
+      navigateDeepLink("javascript:alert(1)", mockRouter);
+
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      expect(Browser.open).not.toHaveBeenCalled();
+      expect(windowOpenSpy).not.toHaveBeenCalled();
     });
   });
 });

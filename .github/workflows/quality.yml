@@ -17,6 +17,9 @@
 #
 name: Code Quality
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, 'release/*']
@@ -42,20 +45,20 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run ruff
-        run: ruff check app/ tests/ scripts/
+        run: ruff check app/ tests/ scripts/ cli/
 
       - name: Run black
-        run: black --check app/ tests/ scripts/
+        run: black --check app/ tests/ scripts/ cli/
 
       - name: Run isort
-        run: isort --check-only app/ tests/ scripts/
+        run: isort --check-only app/ tests/ scripts/ cli/
 
       # `scripts/` is deliberately absent: pyproject.toml's mypy `exclude`
       # lists it, so passing the directory produced "There are no .py[i] files
       # in directory 'scripts'" and a non-zero exit that looks like a type
       # error rather than an argument that checks nothing.
       - name: Run mypy
-        run: mypy app/ tests/
+        run: mypy app/ tests/ cli/iqoqo_cli/
         continue-on-error: true # Known backlog; the gate must at least run
 
   lint-javascript:
@@ -269,7 +272,7 @@ jobs:
           PY
           pytest tests/test_migration_index_names.py -v -p no:randomly
 
-          # Run PostgreSQL-gated FTS, trigger, and FRBR merge integrity suites
+          # Run PostgreSQL-gated FTS, trigger, merge integrity, and lake/import/ETL/pagination suites
           python - <<'PY'
           import os
           import sqlalchemy as sa
@@ -278,18 +281,19 @@ jobs:
           with engine.connect() as conn:
               conn.execute(sa.text("DROP DATABASE IF EXISTS iqoqo_pg_gated_test"))
               conn.execute(sa.text("CREATE DATABASE iqoqo_pg_gated_test"))
-          gated_engine = sa.create_engine(os.environ["IQOQO_TEST_PG_ADMIN_URL"] + "iqoqo_pg_gated_test", isolation_level="AUTOCOMMIT")
-          with gated_engine.connect() as conn:
-              for schema in ("auth", "catalog", "inventory", "social", "federation", "config"):
-                  conn.execute(sa.text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
-              conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public"))
+          engine.dispose()
           PY
+          python scripts/bootstrap_pg_schemas.py --database-url "postgresql://postgres:postgres@localhost:5432/iqoqo_pg_gated_test"
           ENABLE_FTS_TESTS=true \
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/iqoqo_pg_gated_test" \
           SECRET_KEY="$(python -c 'import secrets;print(secrets.token_hex(32))')" \
           pytest tests/integration/db/test_fts_postgres.py \
             tests/test_frbr_merge_coverage.py \
-            tests/test_frbr_merge_integrity.py -v -p no:randomly
+            tests/test_frbr_merge_integrity.py \
+            tests/test_metadata_lake.py \
+            tests/test_external_imports.py \
+            tests/test_nightly_etl_and_offline_stubs.py \
+            tests/test_keyset_pagination.py -v -p no:randomly
           ENABLE_FTS_TESTS=true \
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/iqoqo_pg_gated_test" \
           SECRET_KEY="$(python -c 'import secrets;print(secrets.token_hex(32))')" \
@@ -477,6 +481,7 @@ jobs:
 
   test-federation-pair-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [test-frontend]
     env:
       PRIMARY_FRONTEND_URL: http://localhost:8000
@@ -485,10 +490,13 @@ jobs:
       PEER_API_PORT: "5005"
       PRIMARY_WEB_PORT: "8000"
       PEER_WEB_PORT: "3001"
+      PRIMARY_ADMIN_EMAIL: ci-primary-admin@iqoqo.cc
+      PRIMARY_ADMIN_PASSWORD: secure_admin_password
+      PEER_ADMIN_EMAIL: peer-admin@iqoqo.cc
+      PEER_ADMIN_PASSWORD: PeerBootstrapPassword123!
       POSTGRES_PASSWORD: changeme_strong_password
       ADMIN_EMAIL: ci-admin@iqoqo.cc
       ADMIN_PASSWORD: E2EBootstrapPassword123!
-      DATABASE_URL: sqlite:////tmp/e2e_federation.db
       SECRET_KEY: test-secret-key-not-for-production-min-32-chars
       JWT_SECRET_KEY: test-jwt-secret-not-for-production-min-32-chars
       AUTH_SECRET: test-auth-secret-not-for-production-min-32-chars
@@ -518,6 +526,34 @@ jobs:
 
       - name: Install Playwright browsers
         run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Start isolated paired federation instances
+        run: |
+          set -euo pipefail
+          DATABASE_URL="sqlite:////tmp/e2e_fed_primary.db" ADMIN_EMAIL="${PRIMARY_ADMIN_EMAIL}" ADMIN_PASSWORD="${PRIMARY_ADMIN_PASSWORD}" PYTHONPATH=. python scripts/init_db.py --seed-file data/seed_example.json --reset --force
+          DATABASE_URL="sqlite:////tmp/e2e_fed_primary.db" ADMIN_EMAIL="${PRIMARY_ADMIN_EMAIL}" ADMIN_PASSWORD="${PRIMARY_ADMIN_PASSWORD}" PYTHONPATH=. python scripts/init_auth.py
+          DATABASE_URL="sqlite:////tmp/e2e_fed_peer.db" ADMIN_EMAIL="${PEER_ADMIN_EMAIL}" ADMIN_PASSWORD="${PEER_ADMIN_PASSWORD}" PYTHONPATH=. python scripts/init_db.py --reset --force
+          DATABASE_URL="sqlite:////tmp/e2e_fed_peer.db" ADMIN_EMAIL="${PEER_ADMIN_EMAIL}" ADMIN_PASSWORD="${PEER_ADMIN_PASSWORD}" PYTHONPATH=. python scripts/init_auth.py
+
+          DATABASE_URL="sqlite:////tmp/e2e_fed_primary.db" ADMIN_EMAIL="${PRIMARY_ADMIN_EMAIL}" ADMIN_PASSWORD="${PRIMARY_ADMIN_PASSWORD}" BASE_URL="${PRIMARY_FRONTEND_URL}" NEXT_PUBLIC_FRONTEND_URL="${PRIMARY_FRONTEND_URL}" FEDERATION_ENABLED=true FEDERATION_ALLOW_LOOPBACK=true TESTING=true RATELIMIT_ENABLED=False PYTHONPATH=. python -m flask --app app run --port "${PRIMARY_API_PORT}" </dev/null >/tmp/fed_primary_api.log 2>&1 &
+          DATABASE_URL="sqlite:////tmp/e2e_fed_peer.db" ADMIN_EMAIL="${PEER_ADMIN_EMAIL}" ADMIN_PASSWORD="${PEER_ADMIN_PASSWORD}" BASE_URL="${PEER_FRONTEND_URL}" NEXT_PUBLIC_FRONTEND_URL="${PEER_FRONTEND_URL}" FEDERATION_ENABLED=true FEDERATION_ALLOW_LOOPBACK=true FEDERATION_HEAD_MODE=true TESTING=true RATELIMIT_ENABLED=False PYTHONPATH=. python -m flask --app app run --port "${PEER_API_PORT}" </dev/null >/tmp/fed_peer_api.log 2>&1 &
+
+          (cd frontend && IS_E2E=true IQOQO_E2E_NEXT_DIST_DIR=.next-fed-primary FLASK_API_URL="http://127.0.0.1:${PRIMARY_API_PORT}/api" NEXT_PUBLIC_FRONTEND_URL="${PRIMARY_FRONTEND_URL}" NODE_OPTIONS='--no-warnings' npx next dev -p "${PRIMARY_WEB_PORT}" </dev/null >/tmp/fed_primary_web.log 2>&1 &)
+          (cd frontend && IS_E2E=true IQOQO_E2E_NEXT_DIST_DIR=.next-fed-peer FLASK_API_URL="http://127.0.0.1:${PEER_API_PORT}/api" NEXT_PUBLIC_FRONTEND_URL="${PEER_FRONTEND_URL}" NODE_OPTIONS='--no-warnings' npx next dev -p "${PEER_WEB_PORT}" </dev/null >/tmp/fed_peer_web.log 2>&1 &)
+
+          for i in $(seq 1 90); do
+            if curl -fsS "http://127.0.0.1:${PRIMARY_API_PORT}/api/health" >/dev/null 2>&1 \
+              && curl -fsS "http://127.0.0.1:${PEER_API_PORT}/api/health" >/dev/null 2>&1 \
+              && curl -fsS "${PRIMARY_FRONTEND_URL}/api/health" >/dev/null 2>&1 \
+              && curl -fsS "${PEER_FRONTEND_URL}/api/health" >/dev/null 2>&1; then
+              echo "Paired federation instances ready after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "ERROR: Paired federation instances failed readiness check" >&2
+          tail -n 40 /tmp/fed_primary_api.log /tmp/fed_peer_api.log /tmp/fed_primary_web.log /tmp/fed_peer_web.log || true
+          exit 1
 
       - name: Run paired federation E2E suite
         run: make test-e2e-federation

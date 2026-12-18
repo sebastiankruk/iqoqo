@@ -17,6 +17,8 @@
 
 import base64
 import os
+import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -199,3 +201,113 @@ def test_prebuilt_compose_keeps_ghcr_prefix_when_image_prefix_empty() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "ghcr.io/sebastiankruk/iqoqo-backend:" in result.stdout
+
+
+def test_sparql_runner_and_frontend_compose_isolation():
+    """sparql-runner and frontend omit .env file, and sparql-runner only shares sparql_isolated with web."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    networks = compose["networks"]
+
+    assert networks["sparql_isolated"]["internal"] is True
+    assert "env_file" not in services["sparql-runner"]
+    assert "env_file" not in services["frontend"]
+    assert services["sparql-runner"]["networks"] == ["sparql_isolated"]
+    assert set(services["web"]["networks"]) == {"default", "sparql_isolated"}
+    for svc_name in ("db", "redis", "worker", "celery-beat"):
+        assert "sparql_isolated" not in services[svc_name].get("networks", [])
+
+    dockerfile_sparql = (REPO_ROOT / "deploy" / "Dockerfile.sparql").read_text(encoding="utf-8")
+    assert '--workers", "1"' in dockerfile_sparql
+    assert "pip wheel --no-cache-dir --wheel-dir /wheels -c requirements.txt" in dockerfile_sparql
+    assert "opentelemetry-api" in dockerfile_sparql
+
+
+def test_dockerfile_sparql_constraints_strip_extras(tmp_path: Path) -> None:
+    """Constraints passed via -c requirements.txt in Dockerfile.sparql must strip [extras] for pip 26.3+."""
+    dockerfile_sparql = (REPO_ROOT / "deploy" / "Dockerfile.sparql").read_text(encoding="utf-8")
+    sed_invocations = re.findall(r"\bsed\s+([^\n]+?\brequirements\.txt)\b", dockerfile_sparql)
+    assert len(sed_invocations) == 2, "Expected sed transforms on requirements.txt in both stages of deploy/Dockerfile.sparql"
+
+    src_requirements = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    for sed_args in sed_invocations:
+        req_copy = tmp_path / "requirements.txt"
+        req_copy.write_text(src_requirements, encoding="utf-8")
+        tokens = ["sed"] + shlex.split(sed_args)
+        res = subprocess.run(tokens, cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert res.returncode == 0, res.stderr
+
+        lines = [
+            line.strip() for line in req_copy.read_text(encoding="utf-8").splitlines() if line.strip() and not line.strip().startswith("#")
+        ]
+        extras_lines = [line for line in lines if "[" in line or "]" in line]
+        assert not extras_lines, f"pip -c rejects constraints with extras: {extras_lines}"
+        assert any(line.startswith("rdflib==") for line in lines)
+
+
+def test_valkey_uses_volatile_lru_eviction():
+    """Valkey eviction policy preserves non-TTL Celery broker keys using volatile-lru."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    redis_cmd = compose["services"]["redis"]["command"]
+    assert "volatile-lru" in redis_cmd
+    assert "allkeys-lru" not in redis_cmd
+
+
+def test_celery_worker_uses_prefork_and_time_limits():
+    """Workers enforce prefork pool and task time limits in compose and prebuilt overrides."""
+    import yaml
+
+    class _ComposeLoader(yaml.SafeLoader):
+        pass
+
+    _ComposeLoader.add_constructor("!reset", lambda _loader, _node: None)
+    _ComposeLoader.add_constructor("!override", lambda loader, node: loader.construct_sequence(node))
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    worker_cmd = compose["services"]["worker"]["command"]
+    assert "CELERY_POOL:-prefork" in worker_cmd
+    assert "CELERY_POOL:-threads" not in worker_cmd
+    assert "--time-limit=600" in worker_cmd
+    assert "--soft-time-limit=540" in worker_cmd
+
+    prebuilt = yaml.load((REPO_ROOT / "docker-compose.prebuilt.yml").read_text(encoding="utf-8"), Loader=_ComposeLoader)
+    prebuilt_cmd = prebuilt["services"]["worker"]["command"]
+    assert "CELERY_POOL:-prefork" in prebuilt_cmd
+    assert "CELERY_POOL:-threads" not in prebuilt_cmd
+    assert "--time-limit=600" in prebuilt_cmd
+    assert "--soft-time-limit=540" in prebuilt_cmd
+
+
+def test_compose_hardening_healthchecks_scripts_ro_and_node22() -> None:
+    """Services drop capabilities, enforce healthchecks, mount scripts :ro, and align Node 22."""
+    import yaml
+
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    for svc_name in ("nginx", "migration", "web", "sparql-runner", "frontend", "db", "redis", "worker", "celery-beat"):
+        svc = services[svc_name]
+        assert "ALL" in svc.get("cap_drop", []), f"{svc_name} missing cap_drop: [ALL]"
+        assert "no-new-privileges:true" in svc.get("security_opt", []), f"{svc_name} missing no-new-privileges"
+
+    for svc_name in ("nginx", "web", "sparql-runner", "frontend", "db", "redis", "worker", "celery-beat"):
+        assert "healthcheck" in services[svc_name], f"{svc_name} missing healthcheck"
+
+    for svc_name in ("migration", "web"):
+        script_mounts = [v for v in services[svc_name].get("volumes", []) if "./scripts:/usr/src/app/scripts" in v]
+        assert script_mounts == ["./scripts:/usr/src/app/scripts:ro"], f"{svc_name} scripts mount must be :ro"
+
+    monitoring = yaml.safe_load((REPO_ROOT / "docker-compose.monitoring.yml").read_text(encoding="utf-8"))["services"]
+    for svc_name in ("openobserve", "otel-collector"):
+        assert "ALL" in monitoring[svc_name].get("cap_drop", [])
+        assert "no-new-privileges:true" in monitoring[svc_name].get("security_opt", [])
+    collector_vols = monitoring["otel-collector"].get("volumes", [])
+    assert any("${OTEL_COLLECTOR_CONFIG:-./deploy/otel-collector-local.yaml}" in v for v in collector_vols)
+
+    dockerfile_prod = (REPO_ROOT / "frontend" / "Dockerfile.prod").read_text(encoding="utf-8")
+    assert "FROM node:22-alpine" in dockerfile_prod
+    assert "node:26-alpine" not in dockerfile_prod

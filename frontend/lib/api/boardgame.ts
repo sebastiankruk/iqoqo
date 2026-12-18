@@ -13,8 +13,6 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 
-import { useQuery } from "@tanstack/react-query";
-
 import { apiFetch } from "./client";
 import type { BoardgameMechanic } from "@/types/boardgame";
 
@@ -26,19 +24,4 @@ import type { BoardgameMechanic } from "@/types/boardgame";
 export async function getBoardgameMechanics(): Promise<BoardgameMechanic[]> {
   const res = await apiFetch<BoardgameMechanic[]>("/boardgame/mechanics");
   return res ?? [];
-}
-
-/**
- * React Query hook for fetching board game mechanics.
- *
- * @param enabled - Whether the query should run.
- * @returns Query result for board game mechanics.
- */
-export function useBoardgameMechanics(enabled = true) {
-  return useQuery<BoardgameMechanic[]>({
-    queryKey: ["boardgame", "mechanics"],
-    queryFn: getBoardgameMechanics,
-    enabled,
-    staleTime: 300_000,
-  });
 }

@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { IsbnMeta, ApiResponse } from "@/types/frbr";
+import type { IsbnMeta, ApiResponse, HouseholdScanMatch } from "@/types/frbr";
 import { apiClient } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/hooks";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,7 @@ interface SuccessCardProps {
 }
 
 interface DuplicatePromptState {
+  status: "duplicate_item_confirmation_required" | "household_duplicate_confirmation_required";
   matchLevel: "manifestation" | "work";
   existingItems: Array<{
     id: number;
@@ -51,6 +52,7 @@ interface DuplicatePromptState {
     format?: string | null;
     physical_location?: string | null;
   }>;
+  householdMatches: HouseholdScanMatch[];
 }
 
 /**
@@ -241,12 +243,18 @@ export function SuccessCard({
               status?: string;
               match_level?: "manifestation" | "work";
               existing_items?: DuplicatePromptState["existingItems"];
+              household_matches?: HouseholdScanMatch[];
             }
           | undefined;
-        if (errPayload?.status === "duplicate_item_confirmation_required") {
+        if (
+          errPayload?.status === "duplicate_item_confirmation_required" ||
+          errPayload?.status === "household_duplicate_confirmation_required"
+        ) {
           setDuplicateWarning({
+            status: errPayload.status,
             matchLevel: errPayload.match_level === "work" ? "work" : "manifestation",
             existingItems: errPayload.existing_items ?? [],
+            householdMatches: errPayload.household_matches ?? [],
           });
           return;
         }
@@ -390,9 +398,14 @@ export function SuccessCard({
                       <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
                       <div className="text-xs space-y-1">
                         <p className="font-semibold">
-                          {duplicateWarning.matchLevel === "work"
-                            ? t("successCard.duplicateWorkWarning")
-                            : t("successCard.duplicateManifestationWarning")}
+                          {duplicateWarning.status === "household_duplicate_confirmation_required" &&
+                          duplicateWarning.existingItems.length === 0
+                            ? t("successCard.householdDuplicateWarning", {
+                                owner: duplicateWarning.householdMatches[0]?.owner_display_name ?? "",
+                              })
+                            : duplicateWarning.matchLevel === "work"
+                              ? t("successCard.duplicateWorkWarning")
+                              : t("successCard.duplicateManifestationWarning")}
                         </p>
                         {duplicateWarning.existingItems[0] && (
                           <p className="text-muted-foreground">
@@ -402,9 +415,19 @@ export function SuccessCard({
                               : ""}
                           </p>
                         )}
+                        {duplicateWarning.householdMatches.map(match => (
+                          <p
+                            key={match.item_id}
+                            data-testid="household-duplicate-match-info"
+                            className="text-muted-foreground"
+                          >
+                            {match.owner_display_name}
+                            {match.physical_location ? ` · ${match.physical_location}` : ""}
+                          </p>
+                        ))}
                       </div>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2 flex-wrap">
                       {duplicateWarning.existingItems[0] && (
                         <Button
                           type="button"
@@ -414,6 +437,17 @@ export function SuccessCard({
                           onClick={() => router.push(`/item/${duplicateWarning.existingItems[0].id}`)}
                         >
                           {t("successCard.openExistingItem")}
+                        </Button>
+                      )}
+                      {duplicateWarning.householdMatches[0] && (
+                        <Button
+                          type="button"
+                          variant={duplicateWarning.existingItems[0] ? "outline" : "default"}
+                          className="flex-1 h-10 rounded-xl"
+                          data-testid="duplicate-open-household"
+                          onClick={() => router.push(`/item/${duplicateWarning.householdMatches[0].item_id}`)}
+                        >
+                          {t("successCard.openHouseholdCopy")}
                         </Button>
                       )}
                       <Button

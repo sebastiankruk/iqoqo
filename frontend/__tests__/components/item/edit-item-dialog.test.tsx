@@ -14,8 +14,10 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>
 //
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { EditItemDialog } from "@/components/item/edit-item-dialog";
+import * as householdsApi from "@/lib/api/households";
 
 const mockMutateAsync = vi.fn().mockResolvedValue({});
 
@@ -24,7 +26,22 @@ vi.mock("@/lib/api/hooks", () => ({
     mutateAsync: mockMutateAsync,
     isPending: false,
   }),
+  useProfile: () => ({
+    data: { id: "user-1", email: "user1@example.com", permissions: [] },
+    isLoading: false,
+  }),
 }));
+
+/**
+ * Render a dialog wrapped with a fresh non-retrying QueryClientProvider.
+ *
+ * @param ui - React element to render.
+ * @returns Testing Library render result.
+ */
+function renderDialog(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
 
 vi.mock("sonner", () => ({
   toast: {
@@ -34,6 +51,11 @@ vi.mock("sonner", () => ({
 }));
 
 describe("EditItemDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([]);
+  });
+
   const mockItem = {
     id: 123,
     manifestation_id: 10,
@@ -46,7 +68,7 @@ describe("EditItemDialog", () => {
   } as any;
 
   it("renders local barcode and condition fields with initial item values", () => {
-    render(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
+    renderDialog(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
 
     expect(screen.getByDisplayValue("TAG-456")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Good")).toBeInTheDocument();
@@ -54,7 +76,7 @@ describe("EditItemDialog", () => {
 
   it("submits updated local barcode on save", async () => {
     const onOpenChange = vi.fn();
-    render(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={onOpenChange} />);
+    renderDialog(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={onOpenChange} />);
 
     const barcodeInput = screen.getByLabelText(/Local Barcode/i);
     fireEvent.change(barcodeInput, { target: { value: "NEW-SHELF-99" } });
@@ -73,7 +95,7 @@ describe("EditItemDialog", () => {
   });
 
   it("submits null when local barcode is cleared", async () => {
-    render(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
+    renderDialog(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
 
     const barcodeInput = screen.getByLabelText(/Local Barcode/i);
     fireEvent.change(barcodeInput, { target: { value: "" } });
@@ -91,7 +113,7 @@ describe("EditItemDialog", () => {
   });
 
   it("submits updated condition on save", async () => {
-    render(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
+    renderDialog(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
 
     const conditionInput = screen.getByLabelText(/Condition/i);
     fireEvent.change(conditionInput, { target: { value: "Near Mint" } });
@@ -109,7 +131,7 @@ describe("EditItemDialog", () => {
   });
 
   it("submits updated visibility to friends_only on save", async () => {
-    render(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
+    renderDialog(<EditItemDialog item={mockItem} isOpen={true} onOpenChange={vi.fn()} />);
 
     const visibilitySelect = screen.getByLabelText(/Visibility Tier/i);
     fireEvent.change(visibilitySelect, { target: { value: "friends_only" } });
@@ -128,7 +150,7 @@ describe("EditItemDialog", () => {
 
   it("submits updated physical_location and null when cleared", async () => {
     const itemWithLoc = { ...mockItem, physical_location: "Shelf A1" };
-    render(<EditItemDialog item={itemWithLoc} isOpen={true} onOpenChange={vi.fn()} />);
+    renderDialog(<EditItemDialog item={itemWithLoc} isOpen={true} onOpenChange={vi.fn()} />);
 
     const locInput = screen.getByLabelText(/Physical Location/i) as HTMLInputElement;
     expect(locInput.value).toBe("Shelf A1");
@@ -154,6 +176,65 @@ describe("EditItemDialog", () => {
         condition: "Good",
         visibility: "public",
         physical_location: null,
+      });
+    });
+  });
+
+  it("allows item owner to assign, switch, and clear household_id", async () => {
+    vi.spyOn(householdsApi, "getHouseholds").mockResolvedValue([
+      {
+        id: 7,
+        name: "Kruk Home",
+        member_count: 2,
+        shared_item_count: 4,
+        my_role: "owner",
+        auto_share_items: true,
+        members: [],
+        invites: [],
+      },
+      {
+        id: 9,
+        name: "Summer Cabin",
+        member_count: 2,
+        shared_item_count: 1,
+        my_role: "member",
+        auto_share_items: false,
+        members: [],
+        invites: [],
+      },
+    ]);
+
+    const itemInHome = { ...mockItem, household_id: 7 };
+    renderDialog(<EditItemDialog item={itemInHome} isOpen={true} onOpenChange={vi.fn()} />);
+
+    const householdSelect = (await screen.findByLabelText(/Household Library/i)) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "Kruk Home" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Summer Cabin" })).toBeInTheDocument();
+    });
+    expect(householdSelect.value).toBe("7");
+
+    fireEvent.change(householdSelect, { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenLastCalledWith({
+        local_barcode: "TAG-456",
+        condition: "Good",
+        visibility: "public",
+        household_id: 9,
+      });
+    });
+
+    fireEvent.change(householdSelect, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenLastCalledWith({
+        local_barcode: "TAG-456",
+        condition: "Good",
+        visibility: "public",
+        household_id: null,
       });
     });
   });

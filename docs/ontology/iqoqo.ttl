@@ -1013,6 +1013,30 @@ iqoqo:scanSource a owl:DatatypeProperty ;
     rdfs:domain :WorkSeriesMembership ;
     rdfs:range xsd:integer .
 
+:seriesSequenceOrder a owl:DatatypeProperty ;
+    rdfs:label "series sequence order" ;
+    rdfs:comment "Fractional decimal position of the Work in the series (supports novellas like 1.5)." ;
+    rdfs:domain :WorkSeriesMembership ;
+    rdfs:range xsd:decimal .
+
+:seriesVolumeLabel a owl:DatatypeProperty ;
+    rdfs:label "series volume label" ;
+    rdfs:comment "Human-readable display volume label within the series (e.g. 'Book 1', 'Vol. 1.5')." ;
+    rdfs:domain :WorkSeriesMembership ;
+    rdfs:range xsd:string .
+
+:seriesSource a owl:DatatypeProperty ;
+    rdfs:label "series source" ;
+    rdfs:comment "Provenance source of the series link (manual, wikidata, tmdb, openlibrary, bn_marc)." ;
+    rdfs:domain :WorkSeriesMembership ;
+    rdfs:range xsd:string .
+
+:externalSeriesId a owl:DatatypeProperty ;
+    rdfs:label "external series id" ;
+    rdfs:comment "Canonical external identifier for the series container (e.g. Wikidata QID, TMDB collection ID)." ;
+    rdfs:domain :WorkSeriesMembership ;
+    rdfs:range xsd:string .
+
 # ---------------------------------------------------------------------------
 # Duplicate Candidate
 # ---------------------------------------------------------------------------

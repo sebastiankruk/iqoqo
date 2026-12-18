@@ -51,7 +51,7 @@ def _get_route_tag(path: str) -> str:
         return "Items"
     if any(path.startswith(f"/api/{prefix}") for prefix in ("work", "expression", "manifestation", "collections", "catalog")):
         return "Catalog"
-    if path.startswith("/api/scanner") or path.startswith("/api/isbn"):
+    if path.startswith("/api/scanner") or path.startswith("/api/scan") or path.startswith("/api/v1/scan") or path.startswith("/api/isbn"):
         return "Scanner"
     if path.startswith("/api/lending"):
         return "Lending"
@@ -59,7 +59,7 @@ def _get_route_tag(path: str) -> str:
         return "Notifications"
     if path.startswith("/api/wishlist"):
         return "Wishlist"
-    if path.startswith("/api/events"):
+    if path.startswith("/api/events") or path.startswith("/api/v1/events"):
         return "Events"
     if path.startswith("/api/sparql") or path.startswith("/sparql"):
         return "SPARQL"
@@ -223,7 +223,7 @@ def create_spec() -> APISpec:
                 "totp_enabled": {"type": "boolean", "description": "True if TOTP two-factor authentication is active."},
                 "default_item_visibility": {
                     "type": "string",
-                    "enum": ["private", "friends_only", "public"],
+                    "enum": ["public", "friends_only", "shared", "private"],
                     "description": "Default visibility assigned to new collection items.",
                 },
                 "federated_profile": {"type": "boolean", "description": "True if public WebFinger and Actor profile are enabled."},
@@ -332,8 +332,8 @@ def create_spec() -> APISpec:
                 "collection_status": {"type": "string", "description": "Inventory status (available, lent, lost, wish_list)."},
                 "visibility": {
                     "type": "string",
-                    "enum": ["private", "friends_only", "public"],
-                    "description": "Three-tier visibility level.",
+                    "enum": ["public", "friends_only", "shared", "private"],
+                    "description": "Four-tier visibility level.",
                 },
                 "is_hidden": {"type": "boolean", "description": "Privacy flag indicating item is excluded from federation."},
             },
@@ -592,7 +592,10 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 }
                             },
                         }
-                elif openapi_path == "/api/admin/maintenance/repair-authors" and method == "post":
+                elif (
+                    openapi_path in ("/api/admin/maintenance/repair-authors", "/api/v1/admin/maintenance/repair-authors")
+                    and method == "post"
+                ):
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {
                             "required": False,
@@ -685,13 +688,97 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                     op_params = operation.setdefault("parameters", [])
                     if not any(isinstance(p, dict) and p.get("name") == "work_read_status" for p in op_params):
                         op_params.append(shelf_vis_param)
+                elif openapi_path in ("/api/works/{work_id}/series", "/api/v1/works/{work_id}/series") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "series_work_id": {"type": ["integer", "null"], "minimum": 1},
+                                        "series_title": {"type": ["string", "null"], "minLength": 1, "maxLength": 500},
+                                        "sequence": {"type": "integer", "default": 0},
+                                        "sequence_order": {"type": "number", "description": "Fractional series order (e.g. 1.5)."},
+                                        "volume_label": {"type": ["string", "null"], "maxLength": 64},
+                                        "source": {"type": "string", "default": "manual"},
+                                        "external_series_id": {"type": ["string", "null"], "maxLength": 255},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/works/{series_id}/series-entries", "/api/v1/works/{series_id}/series-entries")
+                    and method == "get"
+                ):
+                    op_params = operation.setdefault("parameters", [])
+                    op_names = {p.get("name") for p in op_params if isinstance(p, dict)}
+                    for s_param in (
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 24, "minimum": 1, "maximum": 100},
+                            "description": "Page size for SQL-paginated series shelf entries.",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Zero-based pagination offset for series shelf entries.",
+                        },
+                    ):
+                        if s_param["name"] not in op_names:
+                            op_params.append(s_param)
+                            op_names.add(s_param["name"])
+                elif (
+                    openapi_path
+                    in (
+                        "/api/works/{series_id}/series-entries/reorder",
+                        "/api/v1/works/{series_id}/series-entries/reorder",
+                    )
+                    and method == "patch"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["entries"],
+                                    "properties": {
+                                        "entries": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "required": ["work_id"],
+                                                "properties": {
+                                                    "work_id": {"type": "integer", "minimum": 1},
+                                                    "sequence": {"type": "integer"},
+                                                    "sequence_order": {"type": "number"},
+                                                    "volume_label": {"type": ["string", "null"], "maxLength": 64},
+                                                },
+                                            },
+                                        }
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path in ("/api/works/{work_id}/series/fetch", "/api/v1/works/{work_id}/series/fetch") and method == "post":
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {"application/json": {"schema": {"type": "object"}}},
+                    }
                 elif openapi_path in ("/api/items", "/api/v1/items") and method == "get":
                     vis_param = {
                         "name": "visibility",
                         "in": "query",
                         "required": False,
                         "schema": {"type": "string"},
-                        "description": "Comma-separated visibility filter (public, friends_only, private, hidden).",
+                        "description": "Comma-separated visibility filter (public, friends_only, shared, private, hidden).",
                     }
                     expr_kind_param = {
                         "name": "expression_kind",
@@ -707,6 +794,13 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         "schema": {"type": "string"},
                         "description": "Comma-separated owner-scoped physical_location filter.",
                     }
+                    owner_username_param = {
+                        "name": "owner_username",
+                        "in": "query",
+                        "required": False,
+                        "schema": {"type": "string"},
+                        "description": "Filter scope=friends results to a single accepted friend by public username.",
+                    }
                     op_params = operation.setdefault("parameters", [])
                     if not any(isinstance(p, dict) and p.get("name") == "visibility" for p in op_params):
                         op_params.append(vis_param)
@@ -714,6 +808,106 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                         op_params.append(expr_kind_param)
                     if not any(isinstance(p, dict) and p.get("name") == "location" for p in op_params):
                         op_params.append(location_param)
+                    if not any(isinstance(p, dict) and p.get("name") == "owner_username" for p in op_params):
+                        op_params.append(owner_username_param)
+                    if not any(isinstance(p, dict) and p.get("name") == "household_id" for p in op_params):
+                        op_params.append(
+                            {
+                                "name": "household_id",
+                                "in": "query",
+                                "required": False,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Optional active Household ID filter when scope=household.",
+                            }
+                        )
+                elif openapi_path in ("/api/profile/friends/search", "/api/v1/profile/friends/search") and method == "get":
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "q",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "string", "minLength": 2},
+                            "description": "Search query matching local usernames/display names or remote @user@domain handle.",
+                        },
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 25},
+                            "description": "Maximum number of results to return (1-25).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
+                elif openapi_path in ("/api/public/directory/collectors", "/api/v1/public/directory/collectors") and method == "get":
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "q",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string"},
+                            "description": "Optional search filter matching collector public_username or display_name.",
+                        },
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50},
+                            "description": "Maximum number of collectors to return (1-50).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
+                elif (
+                    openapi_path
+                    in (
+                        "/api/profile/friends/remote/{actor_id}/items",
+                        "/api/v1/profile/friends/remote/{actor_id}/items",
+                    )
+                    and method == "get"
+                ):
+                    op_params = operation.setdefault("parameters", [])
+                    for q_param in (
+                        {
+                            "name": "limit",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50},
+                            "description": "Maximum number of remote items to return (1-50).",
+                        },
+                        {
+                            "name": "offset",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "integer", "default": 0, "minimum": 0},
+                            "description": "Pagination offset.",
+                        },
+                        {
+                            "name": "refresh",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "boolean", "default": False},
+                            "description": "Bypass Valkey cache and refresh remote outbox.",
+                        },
+                    ):
+                        if not any(isinstance(p, dict) and p.get("name") == q_param["name"] for p in op_params):
+                            op_params.append(q_param)
                 elif (
                     openapi_path in ("/api/manifestations", "/api/v1/manifestations", "/api/stats/facets", "/api/v1/stats/facets")
                     and method == "get"
@@ -737,7 +931,19 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                 "in": "query",
                                 "required": False,
                                 "schema": {"type": "string"},
-                                "description": "Comma-separated owner-scoped physical_location filter.",
+                                "description": "Comma-separated owner-scoped or household-scoped physical_location filter.",
+                            }
+                        )
+                    if openapi_path in ("/api/stats/facets", "/api/v1/stats/facets") and not any(
+                        isinstance(p, dict) and p.get("name") == "household_id" for p in op_params
+                    ):
+                        op_params.append(
+                            {
+                                "name": "household_id",
+                                "in": "query",
+                                "required": False,
+                                "schema": {"type": "integer", "minimum": 1},
+                                "description": "Optional Household ID when scope=household.",
                             }
                         )
                 elif (
@@ -1023,12 +1229,12 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                                             "pages_read": {
                                                 "type": ["integer", "null"],
                                                 "minimum": 1,
-                                                "maximum": 50000,
+                                                "maximum": 5000,
                                                 "description": "Optional number of pages read during the session.",
                                             },
                                             "note": {
                                                 "type": ["string", "null"],
-                                                "maxLength": 500,
+                                                "maxLength": 280,
                                                 "description": "Optional private note for the reading session.",
                                             },
                                         },
@@ -1042,6 +1248,158 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             "description": "Reading session logged successfully.",
                             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
                         }
+                elif openapi_path in ("/api/items/{item_id}/my-reading", "/api/v1/items/{item_id}/my-reading") and method == "put":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["status"],
+                                    "properties": {
+                                        "status": {"type": "string", "maxLength": 50},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/items/{item_id}/my-reading/sessions", "/api/v1/items/{item_id}/my-reading/sessions")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["duration_minutes"],
+                                    "properties": {
+                                        "duration_minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                                        "pages_read": {"type": ["integer", "null"], "minimum": 1, "maximum": 5000},
+                                        "note": {"type": ["string", "null"], "maxLength": 280},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Personal reading session logged successfully.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif openapi_path in ("/api/items/bulk/household", "/api/v1/items/bulk/household") and method == "patch":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["item_ids"],
+                                    "properties": {
+                                        "item_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                                        "household_id": {"type": ["integer", "null"], "minimum": 1},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif openapi_path in ("/api/households", "/api/v1/households") and method == "post":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["name"],
+                                    "properties": {
+                                        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+                                        "description": {"type": ["string", "null"], "maxLength": 2000},
+                                        "auto_share_items": {"type": "boolean", "default": True},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Household created.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif openapi_path in ("/api/households/{household_id}", "/api/v1/households/{household_id}") and method == "patch":
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 120},
+                                        "description": {"type": ["string", "null"], "maxLength": 2000},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/households/{household_id}/membership", "/api/v1/households/{household_id}/membership")
+                    and method == "patch"
+                ):
+                    operation["requestBody"] = {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "auto_share_items": {"type": ["boolean", "null"]},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                        "unshare_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                elif (
+                    openapi_path in ("/api/households/{household_id}/invites", "/api/v1/households/{household_id}/invites")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "role": {"type": "string", "enum": ["member", "owner"], "default": "member"},
+                                        "max_uses": {"type": "integer", "minimum": 1, "maximum": 100, "default": 5},
+                                        "expires_in_hours": {"type": ["integer", "null"], "minimum": 1, "maximum": 2160, "default": 168},
+                                    },
+                                }
+                            }
+                        },
+                    }
+                    operation.setdefault("responses", {})["201"] = {
+                        "description": "Household invite link generated.",
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SuccessEnvelope"}}},
+                    }
+                elif (
+                    openapi_path in ("/api/households/invites/{token}/accept", "/api/v1/households/invites/{token}/accept")
+                    and method == "post"
+                ):
+                    operation["requestBody"] = {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "auto_share_items": {"type": "boolean", "default": True},
+                                        "backfill_existing_items": {"type": "boolean", "default": False},
+                                    },
+                                }
+                            }
+                        },
+                    }
                 elif openapi_path in ("/api/sharing", "/api/sharing/") and method == "post":
                     if not operation.get("requestBody"):
                         operation["requestBody"] = {
@@ -1504,7 +1862,7 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/scan/offline-stubs" and method == "post":
+                elif openapi_path in ("/api/scan/offline-stubs", "/api/v1/scan/offline-stubs") and method == "post":
                     operation["requestBody"] = {
                         "required": True,
                         "content": {
@@ -1534,7 +1892,10 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/admin/etl/plugins/{plugin_name}" and method in ("put", "patch"):
+                elif openapi_path in ("/api/admin/etl/plugins/{plugin_name}", "/api/v1/admin/etl/plugins/{plugin_name}") and method in (
+                    "put",
+                    "patch",
+                ):
                     operation["requestBody"] = {
                         "required": True,
                         "content": {
@@ -1550,7 +1911,7 @@ def assemble_complete_openapi_spec() -> dict[str, Any]:
                             }
                         },
                     }
-                elif openapi_path == "/api/v1/admin/covers/refetch-ai" and method == "post":
+                elif openapi_path in ("/api/admin/covers/refetch-ai", "/api/v1/admin/covers/refetch-ai") and method == "post":
                     operation["requestBody"] = {
                         "required": False,
                         "content": {

@@ -145,6 +145,19 @@ def test_get_extract_status_failed(mock_get_result, client, vision_user_headers)
     assert response.json["error"] == "Gemini API error"
 
 
+def test_get_extract_status_binds_to_authenticated_caller_and_blocks_other_user(app, client, vision_user_headers, normal_user_headers):
+    """Vision polling binds strictly to g.user_id and returns 404 for another user's task."""
+    import jwt as pyjwt
+
+    token = normal_user_headers["Authorization"].split(" ")[1]
+    normal_uid = pyjwt.decode(token, app.config["JWT_SECRET_KEY"], algorithms=["HS256"])["sub"]
+
+    with patch("app.api.scanner.get_task_result", return_value=None) as mock_get:
+        resp = client.get("/api/vision/extract/other-users-task", headers=normal_user_headers)
+        assert resp.status_code == 404
+        mock_get.assert_called_once_with("other-users-task", user_id=str(normal_uid))
+
+
 # Note: test_extract_from_cover_failure is removed as failure now happens during polling or background processing.
 
 

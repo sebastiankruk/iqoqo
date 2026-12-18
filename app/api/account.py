@@ -189,6 +189,10 @@ def request_email_verification():
     this cannot be used to learn anything about an account the caller does not
     already own.
     """
+    csrf_error = enforce_csrf_if_cookie_authenticated()
+    if csrf_error is not None:
+        return _csrf_failure(csrf_error[0])
+
     user = _current_user()
     if user is None:
         return jsonify({"error": "User not found"}), 404
@@ -388,6 +392,10 @@ def request_account_deletion():
     mailing a deletion link to it would hand that someone an account-deletion
     credential.  The response tells the user exactly what to do instead.
     """
+    csrf_error = enforce_csrf_if_cookie_authenticated()
+    if csrf_error is not None:
+        return _csrf_failure(csrf_error[0])
+
     user = _current_user()
     if user is None:
         return jsonify({"error": "User not found"}), 404

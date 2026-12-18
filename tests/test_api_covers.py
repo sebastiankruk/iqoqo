@@ -148,7 +148,10 @@ def test_cover_lookup_tmdb_upc(app):
     """B6-deep: UPC barcode for video should resolve cover via TMDb poster."""
     from app.utils.covers import fetch_upc_cover
 
-    with patch("app.utils.tmdb.fetch_video_metadata") as mock_tmdb:
+    with (
+        patch("app.utils.upc.resolve_physical_media", return_value=None),
+        patch("app.utils.tmdb.fetch_video_metadata") as mock_tmdb,
+    ):
         mock_tmdb.return_value = {
             "title": "Test Movie",
             "cover_url": "https://image.tmdb.org/t/p/w500/test.jpg",
@@ -166,7 +169,10 @@ def test_cover_lookup_igdb_upc(app):
     """B6-deep: UPC barcode for game should resolve cover via IGDB poster."""
     from app.utils.covers import fetch_upc_cover
 
-    with patch("app.utils.igdb.fetch_game_metadata") as mock_igdb:
+    with (
+        patch("app.utils.upc.resolve_physical_media", return_value=None),
+        patch("app.utils.igdb.fetch_game_metadata") as mock_igdb,
+    ):
         mock_igdb.return_value = {
             "title": "Test Game",
             "cover_url": "https://images.igdb.com/igdb/image/upload/t_cover_big/test.jpg",

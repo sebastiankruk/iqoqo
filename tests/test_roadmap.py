@@ -308,7 +308,7 @@ def test_roadmap_item_four_level_persistence_and_constraints(app) -> None:
 
 
 def test_roadmap_item_restrict_target_deletion(app) -> None:
-    """Deleting a referenced target is blocked by RESTRICT FK; removing roadmap item permits deletion."""
+    """Deleting a referenced target cascades RoadmapItem rows while API delete still returns 409."""
     from sqlalchemy import text
 
     with app.app_context():
@@ -339,32 +339,21 @@ def test_roadmap_item_restrict_target_deletion(app) -> None:
             rm_item = RoadmapItem(roadmap_id=roadmap.id, item_id=item.id, position=2)
             db.session.add_all([rm_sibling, rm_item])
             db.session.commit()
+            rm_item_id = rm_item.id
+            rm_sibling_id = rm_sibling.id
+            roadmap_id = roadmap.id
+            item_id = item.id
 
-            # Attempt to delete referenced item - should fail with IntegrityError because rm_item references it
-            db.session.delete(item)
-            with pytest.raises(IntegrityError):
-                db.session.flush()
-            db.session.rollback()
-
-            # Roadmap and items are untouched
-            assert db.session.get(Item, item.id) is not None
-            assert db.session.get(RoadmapItem, rm_item.id) is not None
-            assert db.session.get(RoadmapItem, rm_sibling.id) is not None
-
-            # Remove the roadmap item entry referencing the item
-            retrieved_rm_item = db.session.get(RoadmapItem, rm_item.id)
-            db.session.delete(retrieved_rm_item)
+            # DB-level ON DELETE CASCADE cleans orphaned roadmap entries on direct deletes
+            db.session.execute(text("DELETE FROM items WHERE id = :item_id"), {"item_id": item_id})
             db.session.commit()
+            db.session.expire_all()
 
-            # Now deleting the item succeeds!
-            retrieved_item = db.session.get(Item, item.id)
-            db.session.delete(retrieved_item)
-            db.session.commit()
-
-            assert db.session.get(Item, item.id) is None
+            assert db.session.get(Item, item_id) is None
+            assert db.session.get(RoadmapItem, rm_item_id) is None
             # Roadmap and sibling entry remain intact
-            assert db.session.get(ReadingRoadmap, roadmap.id) is not None
-            assert db.session.get(RoadmapItem, rm_sibling.id) is not None
+            assert db.session.get(ReadingRoadmap, roadmap_id) is not None
+            assert db.session.get(RoadmapItem, rm_sibling_id) is not None
         finally:
             if is_sqlite:
                 db.session.execute(text("PRAGMA foreign_keys=OFF"))
