@@ -93,9 +93,15 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
-@test "clone.sh sets nginx-readable 0755/0644 on covers and gallery while keeping uploads 0750/0640" {
-  run grep -F 'find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type d -exec chmod 0755' scripts/clone.sh
+@test "clone.sh delegates mount permissions to ensure_mount_perms.sh" {
+  run grep -F 'ensure_mount_perms.sh' scripts/clone.sh
   [ "$status" -eq 0 ]
-  run grep -F 'find "${DST_DIR}/app/static/covers" "${DST_DIR}/app/static/gallery" -type f -exec chmod 0644' scripts/clone.sh
+  run grep -F '0755' scripts/ensure_mount_perms.sh
+  [ "$status" -eq 0 ]
+  run grep -F '0644' scripts/ensure_mount_perms.sh
+  [ "$status" -eq 0 ]
+  run grep -F '0750' scripts/ensure_mount_perms.sh
+  [ "$status" -eq 0 ]
+  run grep -F '0640' scripts/ensure_mount_perms.sh
   [ "$status" -eq 0 ]
 }

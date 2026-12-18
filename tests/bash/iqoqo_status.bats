@@ -135,14 +135,36 @@ teardown() {
 @test "iqoqo-status.sh warns when container mounts are unwritable" {
   mock_bin="${TEST_TEMP_DIR}/mock_bin"
   mkdir -p "${mock_bin}"
-  printf '#!/bin/bash\nif [[ "$*" == *"test -w"* ]]; then\n  if [[ "$*" == *"exports"* ]]; then exit 1; fi\n  exit 0\nfi\nif [[ "$*" == *"ps --format"* ]]; then\n  echo "iqoqo-web-1"\n  exit 0\nfi\nexit 0\n' > "${mock_bin}/docker"
+  printf '#!/bin/bash\nif [[ "$*" == *"test -w"* ]]; then\n  if [[ "$*" == *"exports"* || "$*" == *"feedback_screenshots"* ]]; then exit 1; fi\n  exit 0\nfi\nif [[ "$*" == *"ps --format"* ]]; then\n  echo "iqoqo-web-1"\n  exit 0\nfi\nexit 0\n' > "${mock_bin}/docker"
   chmod +x "${mock_bin}/docker"
 
   run env -u IQOQO_AI_MODE PATH="${mock_bin}:$PATH" bash scripts/iqoqo-status.sh prod
   [[ "$output" =~ "Mount permissions" ]]
   [[ "$output" =~ "NOT writable in container" ]]
   [[ "$output" =~ "exports" ]]
+  [[ "$output" =~ "feedback_screenshots" ]]
+  [[ "$output" =~ "sudo apt-get install -y acl" ]]
   [[ "$output" =~ "make ensure-mount-perms" ]]
+  [[ ! "$output" =~ "chmod -R a+rwX" ]]
+}
+
+@test "iqoqo-status.sh warns when setfacl is missing on non-root Linux host" {
+  if [[ "$(uname -s)" != "Linux" || "$(id -u)" -eq 0 ]]; then
+    skip "non-root Linux host only"
+  fi
+  mock_bin="${TEST_TEMP_DIR}/mock_bin_noacl"
+  mkdir -p "${mock_bin}"
+  # Symlink required tools into an isolated PATH without setfacl
+  for tool in bash env dirname basename readlink uname id stat grep awk sed cut tr head tail wc find cat printf date ls mkdir mktemp rm cp mv du df sort uniq python3 jq curl; do
+    tpath="$(command -v "$tool" || true)"
+    [ -n "$tpath" ] && ln -sf "$tpath" "${mock_bin}/${tool}"
+  done
+  printf '#!/bin/bash\nif [[ "$*" == *"test -w"* ]]; then\n  exit 0\nfi\nif [[ "$*" == *"ps --format"* ]]; then\n  echo "iqoqo-web-1"\n  exit 0\nfi\nexit 0\n' > "${mock_bin}/docker"
+  chmod +x "${mock_bin}/docker"
+
+  run env -u IQOQO_AI_MODE PATH="${mock_bin}" bash scripts/iqoqo-status.sh prod
+  [[ "$output" =~ "Host ACL tooling" ]]
+  [[ "$output" =~ "sudo apt-get install -y acl" ]]
 }
 
 @test "iqoqo-status.sh passes when all container mounts are writable" {
@@ -153,7 +175,7 @@ teardown() {
 
   run env -u IQOQO_AI_MODE PATH="${mock_bin}:$PATH" bash scripts/iqoqo-status.sh prod
   [[ "$output" =~ "Mount permissions" ]]
-  [[ "$output" =~ "covers, gallery, exports, data writable" ]]
+  [[ "$output" =~ "covers, gallery, raw_covers, feedback_screenshots, exports, data writable" ]]
 }
 
 @test "iqoqo-status.sh reports Metadata Lookup Providers section" {

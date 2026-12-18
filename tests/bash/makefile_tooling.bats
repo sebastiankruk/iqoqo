@@ -206,10 +206,14 @@
   [[ "$output" == *'APP_VERSION="$eff_app_ver" docker compose'* ]]
 }
 
-@test "Makefile avoids world-writable a+rwX and spurious touch rclone.conf" {
+@test "Makefile avoids world-writable a+rwX and delegates mount perms to helper script" {
   run make -n ensure-mount-perms
   [ "$status" -eq 0 ]
+  [[ "$output" == *"scripts/ensure_mount_perms.sh"* ]]
   [[ "$output" != *"a+rwX"* ]]
+  run make -n preview-up DEPLOY_DIR="${BATS_TEST_TMPDIR}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"scripts/ensure_mount_perms.sh"* ]]
   run grep -n 'touch $(HOME)/.config/rclone/rclone.conf' Makefile
   [ "$status" -ne 0 ]
   run grep -n 'a+rwX' Makefile
