@@ -21,8 +21,10 @@ A deployment directory is an isolated host directory that contains runtime confi
 
 3. **Pre-Flight Mount Guards & Non-Root UID Invariants**:
    - Backend application services (`web`, `worker`) execute as an unprivileged user (`appuser`, UID 10001, GID 10001).
-   - Writable directory-target bind mount sources (`app/static/covers/`, `app/static/gallery/`, `app/static/uploads/raw_covers/`, `data/`, and `exports/`) **MUST** be writable by UID 10001 (`chmod -R a+rwX` or owner aligned with UID 10001) prior to container startup.
-   - Container entrypoint (`deploy/docker-entrypoint.sh`) enforces a pre-start writability probe across all mounted asset and data paths, failing fast with actionable remediation commands if non-root write access is denied.
+   - Writable directory-target bind mount sources (`app/static/covers/`, `app/static/gallery/`, `app/static/uploads/raw_covers/`, `app/static/feedback_screenshots/`, `data/`, `data/keys/`, `data/federation_keys/`, and `exports/`) **MUST** be writable by UID 10001 prior to container startup.
+   - On Linux hosts running as non-root (e.g., UID `1000`), install the `acl` package (`sudo apt-get install -y acl`) so `scripts/ensure_mount_perms.sh` (`make ensure-mount-perms`) can grant POSIX ACLs (`u:10001:rwx`, default `d:u:10001:rwx` and `d:u:<host_uid>:rwx`, mask `m::rwx`) after base `chmod` without `chmod -R a+rwX`. Directories already owned by UID `10001` are left untouched. When `setfacl` is unavailable (e.g., macOS or minimal Linux), the helper warns on Linux and falls back to sticky `1777` on host-owned writable directories so container UID `10001` is not locked out.
+   - If a bind-mount directory is owned by a third-party UID (e.g., `root` or `nobody`) and lacks write access for UID `10001`, `make ensure-mount-perms` reports the exact `sudo chown -R <user>:<group> <dir>` remediation command.
+   - Container entrypoint (`deploy/docker-entrypoint.sh`) enforces a pre-start writability probe across all mounted asset and data paths (`app/static/covers`, `app/static/gallery`, `app/static/uploads/raw_covers`, `app/static/feedback_screenshots`, `exports`, and `data`), failing fast with actionable `make ensure-mount-perms` / `setfacl` / `chown` remediation commands if non-root write access is denied.
    - File-target bind mount sources (`.allegro_token.json`, `deploy/nginx.conf`) **MUST** be regular files, never directories.
    - Sensitive environment files (`.env`) are tightened to `0600`.
 
@@ -57,7 +59,8 @@ A deployment directory is an isolated host directory that contains runtime confi
 | `exports/` | Directory | Data dumps & exported records | **Application Data** (Preserved) |
 | `app/static/covers/` | Directory | Media cover assets | **Application Data** (Preserved) |
 | `app/static/gallery/` | Directory | Gallery photos & scans | **Application Data** (Preserved) |
-| `app/static/uploads/` | Directory | Uploaded attachments | **Application Data** (Preserved) |
+| `app/static/uploads/` | Directory | Uploaded attachments (`raw_covers/`) | **Application Data** (Preserved) |
+| `app/static/feedback_screenshots/` | Directory | User feedback screenshots | **Application Data** (Preserved) |
 
 ---
 
@@ -92,7 +95,7 @@ make preview-reconcile
 # 7. Check health of preview stack reading DEPLOY_DIR/.env
 make status preview
 
-# 8. Ensure host mount directories exist with permissive write access
+# 8. Ensure host mount directories exist with container-safe ACL/ownership permissions
 make ensure-mount-perms
 ```
 

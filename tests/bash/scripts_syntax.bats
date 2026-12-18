@@ -113,4 +113,9 @@
   [ "$status" -eq 0 ]
 }
 
+@test "scripts/ensure_mount_perms.sh syntax check" {
+  run bash -n scripts/ensure_mount_perms.sh
+  [ "$status" -eq 0 ]
+}
+
 

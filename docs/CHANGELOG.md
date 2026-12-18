@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Non-Root Host Bind-Mount POSIX ACL Hardening (`nonroot-mount-acl-hardening-v141`)**:
+  - Added shared `scripts/ensure_mount_perms.sh` helper (wired into `Makefile` `ensure-mount-perms` / `preview-up`, `scripts/clone.sh`, and `scripts/restore.sh`) supporting root `chown -R 10001:10001`, non-root Linux POSIX ACLs (`setfacl` with `u:10001:rwx`, default ACLs for host user and UID `10001`, and `m::rwx` after base `chmod`), safe skip on already-`10001`-owned production directories, explicit `sudo chown -R` remediation on third-party-owned directories, and sticky `1777` fallback when `setfacl` is unavailable.
+  - Added `app/static/feedback_screenshots` (and `app/static/uploads/raw_covers` in status checks) across `scripts/ensure_mount_perms.sh`, `deploy/docker-entrypoint.sh`, `scripts/pre_deploy_mounts.py`, and `scripts/iqoqo-status.sh`; updated remediation hints and `docs/INSTALL.md` / `docs/DEPLOYMENT.md` to recommend `acl` (`setfacl`) and `make ensure-mount-perms` instead of `chmod -R a+rwX`.
+  - Added `tests/bash/ensure_mount_perms.bats` and updated BATS/pytest mount and restore test suites (plus `docs/INSTALL.md` markdownlint fixes).
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

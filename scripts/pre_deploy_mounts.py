@@ -22,21 +22,31 @@ Ensures that:
   - File-target mount sources (.allegro_token.json, deploy/nginx.conf) are regular files.
     If .allegro_token.json is an empty directory created by Docker, replaces it with a regular file.
     If a file-target source is a non-empty directory, aborts immediately.
-  - Directory-target mount sources (app/static/covers, gallery, uploads, data, exports, shared, scripts, docs/ontology)
-    are created with current user ownership and 0755 mode if absent, preventing root-owned directory creation by Docker.
+  - Directory-target mount sources (app/static/covers, gallery, uploads/raw_covers,
+    feedback_screenshots, data, exports, shared, scripts, docs/ontology) are created
+    with container-safe permissions (POSIX ACLs via setfacl on Linux when available,
+    or sticky 1777 fallback on host-owned writable mounts), preventing root-owned
+    directory creation by Docker.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import platform
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+APP_UID = 10001
+APP_GID = 10001
 
 DIRECTORY_MOUNTS = [
     "app/static/covers",
     "app/static/gallery",
     "app/static/uploads/raw_covers",
+    "app/static/feedback_screenshots",
     "data",
     "exports",
     "scripts",
@@ -48,9 +58,92 @@ WRITABLE_MOUNTS = {
     "app/static/covers",
     "app/static/gallery",
     "app/static/uploads/raw_covers",
+    "app/static/feedback_screenshots",
     "data",
     "exports",
 }
+
+PUBLIC_MOUNTS = {
+    "app/static/covers",
+    "app/static/gallery",
+}
+
+
+def _apply_mount_acl(target_dir: Path, base_mode: int, host_uid: int, setfacl_bin: str) -> bool:
+    """Apply base mode followed by POSIX ACLs granting UID 10001 rwx access.
+
+    chmod MUST execute before setfacl because POSIX chmod updates the ACL mask
+    to the group permission bits. Returns True on success, False if setfacl
+    fails (e.g., filesystem lacks ACL support).
+    """
+    os.chmod(target_dir, base_mode)
+    acl_spec = f"u:{APP_UID}:rwx,d:u:{APP_UID}:rwx,d:u:{host_uid}:rwx,m::rwx"
+    result = subprocess.run(
+        [setfacl_bin, "-m", acl_spec, str(target_dir)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0
+
+
+def _ensure_writable_dir_perms(
+    target_dir: Path,
+    base_mode: int,
+    *,
+    is_linux: bool,
+    host_uid: int,
+    setfacl_bin: str | None,
+    warned_no_acl: list[bool],
+) -> None:
+    """Ensure a writable mount directory grants access to UID 10001 safely."""
+    if target_dir.is_symlink() or not target_dir.is_dir():
+        return
+
+    owner_uid = target_dir.stat().st_uid
+    if host_uid == 0:
+        try:
+            os.chown(target_dir, APP_UID, APP_GID)
+            os.chmod(target_dir, base_mode)
+        except OSError as exc:
+            print(f"⚠️ Warning: Could not align ownership/mode on {target_dir}: {exc}", file=sys.stderr)
+        return
+
+    if owner_uid == APP_UID:
+        # Already owned by container appuser (e.g., existing prod tree); leave untouched.
+        return
+
+    if owner_uid != host_uid:
+        print(
+            f"⚠️ Warning: '{target_dir}' is owned by UID {owner_uid} (not current UID {host_uid} or {APP_UID}). "
+            f"Run 'sudo chown -R {host_uid}:{os.getgid()} {target_dir}' if container writes fail.",
+            file=sys.stderr,
+        )
+        return
+
+    if is_linux and setfacl_bin:
+        try:
+            if _apply_mount_acl(target_dir, base_mode, host_uid, setfacl_bin):
+                return
+            print(
+                f"⚠️ Warning: 'setfacl' failed on {target_dir} (filesystem may lack ACL support); " "falling back to sticky 1777.",
+                file=sys.stderr,
+            )
+        except OSError as exc:
+            print(f"⚠️ Warning: Failed executing setfacl on {target_dir}: {exc}", file=sys.stderr)
+    elif is_linux and not warned_no_acl[0]:
+        print(
+            "⚠️ Warning: 'setfacl' (acl package) is not installed on this Linux host. "
+            "Install it with 'sudo apt-get install -y acl' for least-privilege POSIX ACL mount permissions; "
+            "falling back to sticky 1777 on host-owned writable directories.",
+            file=sys.stderr,
+        )
+        warned_no_acl[0] = True
+
+    try:
+        os.chmod(target_dir, 0o1777)
+    except OSError:
+        pass
 
 
 def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
@@ -110,34 +203,69 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
         if otel_file.exists() and otel_file.is_dir():
             errors.append(f"File-target mount source '{otel_file}' is a directory instead of a regular file.")
 
-    # 4. Directory-target mounts: create with app user ownership and ensure writable mounts have permissive access
+    # 4. Directory-target mounts: create missing dirs and apply least-privilege permissions
+    is_linux = platform.system() == "Linux"
+    host_uid = os.geteuid() if hasattr(os, "geteuid") else os.getuid()
+    setfacl_bin = shutil.which("setfacl") if is_linux else None
+    warned_no_acl = [False]
+
     for rel_dir in DIRECTORY_MOUNTS:
         target_dir = deploy_dir / rel_dir
-        mode = 0o777
+        base_mode = 0o755 if rel_dir in PUBLIC_MOUNTS else 0o750
         if target_dir.exists():
             if not target_dir.is_dir() and not target_dir.is_symlink():
                 errors.append(f"Expected directory mount source '{target_dir}' is a regular file.")
             elif rel_dir in WRITABLE_MOUNTS:
-                try:
-                    os.chmod(target_dir, mode)
-                except OSError:
-                    pass
+                _ensure_writable_dir_perms(
+                    target_dir,
+                    base_mode,
+                    is_linux=is_linux,
+                    host_uid=host_uid,
+                    setfacl_bin=setfacl_bin,
+                    warned_no_acl=warned_no_acl,
+                )
         else:
             try:
                 target_dir.mkdir(parents=True, exist_ok=True)
-                os.chmod(target_dir, mode if rel_dir in WRITABLE_MOUNTS else 0o755)
+                if rel_dir in WRITABLE_MOUNTS:
+                    _ensure_writable_dir_perms(
+                        target_dir,
+                        base_mode,
+                        is_linux=is_linux,
+                        host_uid=host_uid,
+                        setfacl_bin=setfacl_bin,
+                        warned_no_acl=warned_no_acl,
+                    )
+                else:
+                    os.chmod(target_dir, 0o755)
             except OSError as exc:
                 errors.append(f"Cannot create mount directory '{target_dir}': {exc}")
 
-    # 5. Allow container UID 10001 to write sticky-protected actor keys (1777) while keeping *.pem 0600
-    keys_dir = deploy_dir / "data" / "keys"
-    if keys_dir.exists() and keys_dir.is_dir():
-        try:
-            os.chmod(keys_dir, 0o1777)
+    # 5. Protect actor key directories (data/keys, data/federation_keys): 0700 + ACL when setfacl exists, else sticky 1777 fallback
+    for key_rel in ("data/keys", "data/federation_keys"):
+        keys_dir = deploy_dir / key_rel
+        if keys_dir.exists() and keys_dir.is_dir() and not keys_dir.is_symlink():
+            _ensure_writable_dir_perms(
+                keys_dir,
+                0o700,
+                is_linux=is_linux,
+                host_uid=host_uid,
+                setfacl_bin=setfacl_bin,
+                warned_no_acl=warned_no_acl,
+            )
             for pem in keys_dir.glob("*.pem"):
-                os.chmod(pem, 0o600)
-        except OSError:
-            pass
+                try:
+                    if host_uid in (0, pem.stat().st_uid):
+                        os.chmod(pem, 0o600)
+                        if is_linux and setfacl_bin and host_uid != 0:
+                            subprocess.run(
+                                [setfacl_bin, "-m", f"u:{APP_UID}:rw,m::rw", str(pem)],
+                                check=False,
+                                capture_output=True,
+                                text=True,
+                            )
+                except OSError:
+                    pass
 
     if errors:
         print("❌ Pre-deploy mount validation failed:", file=sys.stderr)

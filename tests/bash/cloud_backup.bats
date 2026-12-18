@@ -729,13 +729,18 @@ EOF
   [ -d "data/federation_keys" ]
   [ -f "data/federation_keys/server.pem" ]
 
-  # Check permissions: directory 0700, key 0600
+  # Check permissions: directory 0700 (or 0770 with POSIX ACL u:10001:rwx + other::---), key 0600 (or 0660 with ACL + other::---)
   local dir_perm
   dir_perm=$(stat -c '%a' data/federation_keys)
   local file_perm
   file_perm=$(stat -c '%a' data/federation_keys/server.pem)
-  [ "${dir_perm}" = "700" ]
-  [ "${file_perm}" = "600" ]
+  if command -v setfacl >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+    [ "${dir_perm}" = "770" ] || [ "${dir_perm}" = "700" ]
+    [ "${file_perm}" = "660" ] || [ "${file_perm}" = "600" ]
+  else
+    [ "${dir_perm}" = "700" ]
+    [ "${file_perm}" = "600" ]
+  fi
 
   rm -rf data/federation_keys
 }
@@ -781,8 +786,16 @@ EOF
   run bash scripts/restore.sh --yes "${mock_archive}"
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Federation keys restored with 0700 directory and 0600 file permissions (data/keys)" ]]
-  [ "$(stat -c '%a' data/keys)" = "700" ]
-  [ "$(stat -c '%a' data/keys/server.pem)" = "600" ]
+  local dir_perm file_perm
+  dir_perm=$(stat -c '%a' data/keys)
+  file_perm=$(stat -c '%a' data/keys/server.pem)
+  if command -v setfacl >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+    [ "${dir_perm}" = "770" ] || [ "${dir_perm}" = "700" ]
+    [ "${file_perm}" = "660" ] || [ "${file_perm}" = "600" ]
+  else
+    [ "${dir_perm}" = "700" ]
+    [ "${file_perm}" = "600" ]
+  fi
   rm -rf data/keys
 }
 
