@@ -42,7 +42,7 @@ teardown() {
   [[ "$output" =~ "python3 is required" ]]
 }
 
-@test "install.sh parses -d and -b, falls back on branch miss, creates bind dirs, and forwards args" {
+setup_common_mocks() {
   cat << 'EOF' > "${MOCK_BIN}/python3"
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${PY_LOG}"
@@ -70,6 +70,35 @@ printf '#!/usr/bin/env python3\n' > "$out"
 exit 0
 EOF
   chmod +x "${MOCK_BIN}/curl"
+}
+
+seed_target_manifests() {
+  mkdir -p "${TARGET_DIR}/deploy"
+  : > "${TARGET_DIR}/docker-compose.yml"
+  : > "${TARGET_DIR}/docker-compose.prebuilt.yml"
+  : > "${TARGET_DIR}/docker-compose.monitoring.yml"
+  : > "${TARGET_DIR}/deploy/nginx.conf"
+  printf '#!/usr/bin/env python3\n' > "${TARGET_DIR}/iqoqo_installer.py"
+  chmod +x "${TARGET_DIR}/iqoqo_installer.py"
+}
+
+get_octal_mode() {
+  local path="$1"
+  if [[ "$(uname -s)" == "Linux" ]]; then
+    stat -c '%a' "$path"
+  else
+    stat -f '%Lp' "$path"
+  fi
+}
+
+@test "install.sh contains no unsafe chmod a+rwX" {
+  local script_path="${BATS_TEST_DIRNAME}/../../scripts/install.sh"
+  run grep -nE '^[^#]*chmod.*a\+rwX' "${script_path}"
+  [ "$status" -ne 0 ]
+}
+
+@test "install.sh parses -d and -b, falls back on branch miss, creates bind dirs, and forwards args" {
+  setup_common_mocks
 
   local script_path="${BATS_TEST_DIRNAME}/../../scripts/install.sh"
   run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" \
@@ -78,10 +107,222 @@ EOF
   [ "$status" -eq 0 ]
   [[ "$output" =~ "Found installer wizard on branch main." ]]
   [ -d "${TARGET_DIR}/app/static/covers" ]
+  [ -d "${TARGET_DIR}/app/static/gallery" ]
+  [ -d "${TARGET_DIR}/app/static/uploads/raw_covers" ]
+  [ -d "${TARGET_DIR}/app/static/feedback_screenshots" ]
   [ -d "${TARGET_DIR}/data/keys" ]
+  [ -d "${TARGET_DIR}/data/federation_keys" ]
   [ -d "${TARGET_DIR}/exports" ]
   [ -f "${TARGET_DIR}/iqoqo_installer.py" ]
   [ -f "${TARGET_DIR}/deploy/nginx.conf" ]
   grep -q -- '--mode preview --non-interactive' "${PY_LOG}"
   grep -q -- 'raw.githubusercontent.com/sebastiankruk/iqoqo/main/scripts/iqoqo_installer.py' "${CURL_LOG}"
+}
+
+@test "install.sh delegates to ./scripts/ensure_mount_perms.sh inside target dir" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  local perms_log="${TEST_TEMP_DIR}/perms.log"
+  mkdir -p "${standalone_dir}" "${TARGET_DIR}/scripts"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  cat << 'EOF' > "${TARGET_DIR}/scripts/ensure_mount_perms.sh"
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${PERMS_LOG}"
+exit 0
+EOF
+  chmod +x "${TARGET_DIR}/scripts/ensure_mount_perms.sh"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" PERMS_LOG="${perms_log}" \
+    bash "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+
+  [ "$status" -eq 0 ]
+  [ -f "${perms_log}" ]
+  grep -qx '\.' "${perms_log}"
+}
+
+@test "install.sh delegates to sibling ensure_mount_perms.sh next to install.sh" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local checkout_dir="${TEST_TEMP_DIR}/checkout_scripts"
+  local perms_log="${TEST_TEMP_DIR}/perms.log"
+  mkdir -p "${checkout_dir}"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${checkout_dir}/install.sh"
+  cat << 'EOF' > "${checkout_dir}/ensure_mount_perms.sh"
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${PERMS_LOG}"
+exit 0
+EOF
+  chmod +x "${checkout_dir}/ensure_mount_perms.sh"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" PERMS_LOG="${perms_log}" \
+    bash "${checkout_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+
+  [ "$status" -eq 0 ]
+  [ -f "${perms_log}" ]
+  grep -qx '\.' "${perms_log}"
+}
+
+@test "install.sh standalone applies POSIX ACLs after base chmod on all mount dirs" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  local acl_log="${TEST_TEMP_DIR}/setfacl.log"
+  local current_uid
+  current_uid="$(id -u)"
+  mkdir -p "${standalone_dir}" "${TARGET_DIR}/data/keys" "${TARGET_DIR}/data/federation_keys" "${TARGET_DIR}/app/static/covers" "${TARGET_DIR}/app/static/feedback_screenshots"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  printf 'pem' > "${TARGET_DIR}/data/keys/private.pem"
+  printf 'fed' > "${TARGET_DIR}/data/federation_keys/actor.pem"
+  printf 'img' > "${TARGET_DIR}/app/static/covers/book.jpg"
+  printf 'shot' > "${TARGET_DIR}/app/static/feedback_screenshots/s1.png"
+
+  cat << 'EOF' > "${MOCK_BIN}/setfacl"
+#!/usr/bin/env bash
+target="${@: -1}"
+mode="$(stat -c '%a' "$target" 2>/dev/null || stat -f '%Lp' "$target" 2>/dev/null || echo '???')"
+printf '%s | mode=%s\n' "$*" "$mode" >> "${ACL_LOG}"
+exit 0
+EOF
+  chmod +x "${MOCK_BIN}/setfacl"
+
+  # Pipe via stdin to also mimic `curl ... | bash -s --`
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" ACL_LOG="${acl_log}" \
+    bash -s -- -d "${TARGET_DIR}" --non-interactive < "${standalone_dir}/install.sh"
+
+  [ "$status" -eq 0 ]
+  [ -d "${TARGET_DIR}/app/static/feedback_screenshots" ]
+  [ -d "${TARGET_DIR}/data/keys" ]
+  [ -d "${TARGET_DIR}/data/federation_keys" ]
+
+  local expected_dir_acl="u:10001:rwx,d:u:10001:rwx,d:u:${current_uid}:rwx,m::rwx"
+  grep -qF "${expected_dir_acl} app/static/covers | mode=755" "${acl_log}"
+  grep -qF "${expected_dir_acl} app/static/gallery | mode=755" "${acl_log}"
+  grep -qF "${expected_dir_acl} app/static/uploads/raw_covers | mode=750" "${acl_log}"
+  grep -qF "${expected_dir_acl} app/static/feedback_screenshots | mode=750" "${acl_log}"
+  grep -qF "${expected_dir_acl} exports | mode=750" "${acl_log}"
+  grep -qF "${expected_dir_acl} data | mode=750" "${acl_log}"
+  grep -qF "${expected_dir_acl} data/keys | mode=700" "${acl_log}"
+  grep -qF "${expected_dir_acl} data/federation_keys | mode=700" "${acl_log}"
+  grep -qF "u:10001:rw,m::rw data/keys/private.pem | mode=600" "${acl_log}"
+  grep -qF "u:10001:rw,m::rw data/federation_keys/actor.pem | mode=600" "${acl_log}"
+  grep -qF "u:10001:rw,m::rw app/static/covers/book.jpg | mode=644" "${acl_log}"
+  grep -qF "u:10001:rw,m::rw app/static/feedback_screenshots/s1.png | mode=640" "${acl_log}"
+}
+
+@test "install.sh standalone warns and falls back to sticky 1777 when setfacl is missing on Linux" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  local no_acl_bin="${TEST_TEMP_DIR}/no_acl_bin"
+  mkdir -p "${standalone_dir}" "${no_acl_bin}" \
+    "${TARGET_DIR}/data/keys" "${TARGET_DIR}/data/federation_keys" \
+    "${TARGET_DIR}/app/static/covers" "${TARGET_DIR}/app/static/feedback_screenshots"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  printf 'pem' > "${TARGET_DIR}/data/keys/private.pem"
+  printf 'img' > "${TARGET_DIR}/app/static/covers/book.jpg"
+
+  local cmd
+  for cmd in bash mkdir chmod chown find stat id dirname grep cat printf; do
+    ln -s "$(command -v "$cmd")" "${no_acl_bin}/${cmd}"
+  done
+  ln -s "${MOCK_BIN}/python3" "${no_acl_bin}/python3"
+  ln -s "${MOCK_BIN}/curl" "${no_acl_bin}/curl"
+  cat << 'EOF' > "${no_acl_bin}/uname"
+#!/usr/bin/env bash
+echo "Linux"
+EOF
+  chmod +x "${no_acl_bin}/uname"
+
+  run env -i PATH="${no_acl_bin}" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" \
+    "${no_acl_bin}/bash" "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "sudo apt-get install -y acl" ]]
+  [[ "$output" =~ "1777" ]]
+  [ "$(get_octal_mode "${TARGET_DIR}/app/static/covers")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/app/static/feedback_screenshots")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/federation_keys")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys/private.pem")" = "600" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/app/static/covers/book.jpg")" = "644" ]
+}
+
+@test "install.sh standalone falls back to sticky 1777 when setfacl fails at runtime" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  mkdir -p "${standalone_dir}" "${TARGET_DIR}/data/keys" "${TARGET_DIR}/app/static/feedback_screenshots"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  printf 'pem' > "${TARGET_DIR}/data/keys/private.pem"
+
+  cat << 'EOF' > "${MOCK_BIN}/setfacl"
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "${MOCK_BIN}/setfacl"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" \
+    bash "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "applying sticky 1777 fallback" ]]
+  [ "$(get_octal_mode "${TARGET_DIR}/app/static/feedback_screenshots")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys")" = "1777" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys/private.pem")" = "600" ]
+}
+
+@test "install.sh standalone chowns mount dirs to 10001 when running as root" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  local chown_log="${TEST_TEMP_DIR}/chown.log"
+  mkdir -p "${standalone_dir}" "${TARGET_DIR}/data/keys" "${TARGET_DIR}/data/federation_keys" "${TARGET_DIR}/app/static/feedback_screenshots"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  printf 'pem' > "${TARGET_DIR}/data/keys/private.pem"
+  printf 'fed' > "${TARGET_DIR}/data/federation_keys/actor.pem"
+
+  cat << 'EOF' > "${MOCK_BIN}/id"
+#!/usr/bin/env bash
+case "${1:-}" in
+  -u) echo 0 ;;
+  -un) echo root ;;
+  -gn) echo root ;;
+  *) echo 0 ;;
+esac
+EOF
+  chmod +x "${MOCK_BIN}/id"
+
+  cat << 'EOF' > "${MOCK_BIN}/chown"
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${CHOWN_LOG}"
+exit 0
+EOF
+  chmod +x "${MOCK_BIN}/chown"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" CHOWN_LOG="${chown_log}" \
+    bash "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+
+  [ "$status" -eq 0 ]
+  grep -qx '10001:10001 app/static/uploads' "${chown_log}"
+  grep -qx '\-R 10001:10001 app/static/covers' "${chown_log}"
+  grep -qx '\-R 10001:10001 app/static/gallery' "${chown_log}"
+  grep -qx '\-R 10001:10001 app/static/uploads/raw_covers' "${chown_log}"
+  grep -qx '\-R 10001:10001 app/static/feedback_screenshots' "${chown_log}"
+  grep -qx '\-R 10001:10001 exports' "${chown_log}"
+  grep -qx '10001:10001 data' "${chown_log}"
+  ! grep -qx '\-R 10001:10001 data' "${chown_log}"
+  grep -qx '\-R 10001:10001 data/keys' "${chown_log}"
+  grep -qx '\-R 10001:10001 data/federation_keys' "${chown_log}"
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys")" = "700" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/keys/private.pem")" = "600" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/federation_keys")" = "700" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/data/federation_keys/actor.pem")" = "600" ]
+  [ "$(get_octal_mode "${TARGET_DIR}/app/static/feedback_screenshots")" = "750" ]
 }

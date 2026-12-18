@@ -5,18 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.1] - TBD
-
-### Added
-
-### Changed
+## [1.4.1] - 2026-12-18
 
 ### Fixed
 
 - **Non-Root Host Bind-Mount POSIX ACL Hardening (`nonroot-mount-acl-hardening-v141`)**:
   - Added shared `scripts/ensure_mount_perms.sh` helper (wired into `Makefile` `ensure-mount-perms` / `preview-up`, `scripts/clone.sh`, and `scripts/restore.sh`) supporting root `chown -R 10001:10001`, non-root Linux POSIX ACLs (`setfacl` with `u:10001:rwx`, default ACLs for host user and UID `10001`, and `m::rwx` after base `chmod`), safe skip on already-`10001`-owned production directories, explicit `sudo chown -R` remediation on third-party-owned directories, and sticky `1777` fallback when `setfacl` is unavailable.
-  - Added `app/static/feedback_screenshots` (and `app/static/uploads/raw_covers` in status checks) across `scripts/ensure_mount_perms.sh`, `deploy/docker-entrypoint.sh`, `scripts/pre_deploy_mounts.py`, and `scripts/iqoqo-status.sh`; updated remediation hints and `docs/INSTALL.md` / `docs/DEPLOYMENT.md` to recommend `acl` (`setfacl`) and `make ensure-mount-perms` instead of `chmod -R a+rwX`.
-  - Added `tests/bash/ensure_mount_perms.bats` and updated BATS/pytest mount and restore test suites (plus `docs/INSTALL.md` markdownlint fixes).
+  - Added `app/static/feedback_screenshots` (and `app/static/uploads/raw_covers` in status checks) across `scripts/ensure_mount_perms.sh`, `deploy/docker-entrypoint.sh`, `scripts/pre_deploy_mounts.py`, and `scripts/iqoqo-status.sh`; replaced legacy `chmod -R a+rwX` guidance in `docs/OPERATIONS.md`, `docs/INSTALL.md`, and `docs/DEPLOYMENT.md` with `acl` (`setfacl`), `make ensure-mount-perms`, and `sudo chown -R` remediation (and fixed the archived `UPGRADE_0.8.0.md` link in `docs/CHANGELOG.md`).
+  - Hardened `scripts/install.sh` (removed `chmod -R a+rwX` and `chmod 1777 data/keys`) to delegate to `scripts/ensure_mount_perms.sh` when present, with a standalone `curl | bash` fallback covering `app/static/feedback_screenshots`, `data/keys`, and `data/federation_keys` via root `chown 10001:10001` or non-root `setfacl` (with Linux `acl` install hint and sticky `1777` fallback).
+  - Added `tests/bash/ensure_mount_perms.bats` and expanded `tests/bash/install_sh.bats`, `tests/bash/cloud_backup.bats`, and `tests/test_pre_deploy_mounts.py` (using real runner UIDs instead of hardcoded `1000`, covering symlink skips, `setfacl` runtime failure fallbacks, nested `data/keys`/`data/federation_keys` protection, third-party/`10001`/root branches, and `restore.sh` delegation/fallback), plus `docs/INSTALL.md` markdownlint fixes.
 
 ## [1.4.0] - 2026-12-18
 
@@ -1000,7 +997,7 @@ failure mode, because "hardened the X" is not something a reader can verify.
 
 ### Changed
 
-- **FRBR F3 Manifestation Column Promotion** ⚠️ **BREAKING**: Promoted core physical attributes (`isbn13`, `publisher`, `format_type`) from unstructured JSONB `meta` to indexed typed relational columns on `Manifestation` with linear Alembic migration `v0_7_19_f3_column_promotion`, data backfilling, metadata key pruning, and backward-compatible API serialization. Custom SQL queries referencing `meta->>'isbn13'` should be updated to use the `isbn13` column directly. See [UPGRADE_0.8.0.md](UPGRADE_0.8.0.md) for migration details.
+- **FRBR F3 Manifestation Column Promotion** ⚠️ **BREAKING**: Promoted core physical attributes (`isbn13`, `publisher`, `format_type`) from unstructured JSONB `meta` to indexed typed relational columns on `Manifestation` with linear Alembic migration `v0_7_19_f3_column_promotion`, data backfilling, metadata key pruning, and backward-compatible API serialization. Custom SQL queries referencing `meta->>'isbn13'` should be updated to use the `isbn13` column directly. See [archive/UPGRADE_0.8.0.md](archive/UPGRADE_0.8.0.md) for migration details.
 
 ### Fixed
 

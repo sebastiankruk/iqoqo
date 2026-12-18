@@ -882,3 +882,125 @@ with tarfile.open("'"${evil_archive}"'", "w:gz") as tf:
   [[ "$output" =~ "Unsafe path entry" ]]
 }
 
+@test "scripts/restore.sh delegates to ensure_mount_perms.sh when present and setfacl is available" {
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+
+  local proj="${TEST_TEMP_DIR}/proj_restore_acl"
+  mkdir -p "${proj}/scripts"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  cp scripts/ensure_mount_perms.sh "${proj}/scripts/ensure_mount_perms.sh"
+
+  local acl_bin="${TEST_TEMP_DIR}/acl_bin"
+  local acl_log="${TEST_TEMP_DIR}/acl.log"
+  mkdir -p "${acl_bin}"
+  : > "${acl_log}"
+  cat > "${acl_bin}/id" <<EOF
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF
+  cat > "${acl_bin}/uname" <<'EOF'
+#!/bin/sh
+echo Linux
+EOF
+  cat > "${acl_bin}/setfacl" <<EOF
+#!/bin/sh
+echo "setfacl \$*" >> "${acl_log}"
+EOF
+  cat > "${acl_bin}/getfacl" <<'EOF'
+#!/bin/sh
+echo "user::rwx"
+echo "group::r-x"
+echo "other::---"
+EOF
+  chmod +x "${acl_bin}/id" "${acl_bin}/uname" "${acl_bin}/setfacl" "${acl_bin}/getfacl"
+
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_acl"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261218_120000.sql"
+  mkdir -p "${TEST_TEMP_DIR}/acl_src/app/static/feedback_screenshots" "${TEST_TEMP_DIR}/acl_src/data/keys" "${TEST_TEMP_DIR}/acl_src/data/federation_keys"
+  echo "shot" > "${TEST_TEMP_DIR}/acl_src/app/static/feedback_screenshots/s1.png"
+  echo "k1" > "${TEST_TEMP_DIR}/acl_src/data/keys/server.pem"
+  echo "k2" > "${TEST_TEMP_DIR}/acl_src/data/federation_keys/actor.pem"
+  tar -czf "${mock_backup_dir}/assets_20261218_120000.tar.gz" -C "${TEST_TEMP_DIR}/acl_src" app/static/feedback_screenshots data/keys data/federation_keys
+  local archive="${TEST_TEMP_DIR}/restore_acl.tar.gz"
+  tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_acl
+
+  run env PATH="${acl_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "Applying mount and key permissions via scripts/ensure_mount_perms.sh" ]]
+  [[ "$output" =~ "Federation keys restored with 0700 directory and 0600 file permissions (data/keys)" ]]
+  [[ "$output" =~ "Federation keys restored with 0700 directory and 0600 file permissions (data/federation_keys)" ]]
+  grep -q "feedback_screenshots" "${acl_log}"
+  grep -q "data/keys/server.pem" "${acl_log}"
+  grep -q "data/federation_keys/actor.pem" "${acl_log}"
+}
+
+@test "scripts/restore.sh falls back cleanly and warns when setfacl is unavailable on non-root Linux" {
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+
+  local proj="${TEST_TEMP_DIR}/proj_restore_noacl"
+  mkdir -p "${proj}/scripts"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  cp scripts/ensure_mount_perms.sh "${proj}/scripts/ensure_mount_perms.sh"
+
+  local noacl_bin="${TEST_TEMP_DIR}/noacl_bin"
+  mkdir -p "${noacl_bin}"
+  local tool tpath
+  for tool in bash sh date dirname basename find head tar gzip mktemp rm grep env cat printf tr sed pwd chmod chown stat mkdir; do
+    tpath="$(command -v "${tool}" || true)"
+    [ -n "${tpath}" ] && ln -sf "${tpath}" "${noacl_bin}/${tool}"
+  done
+  cp "${TEST_TEMP_DIR}/stub-bin/docker" "${noacl_bin}/docker"
+  cat > "${noacl_bin}/id" <<EOF
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF
+  cat > "${noacl_bin}/uname" <<'EOF'
+#!/bin/sh
+echo Linux
+EOF
+  chmod +x "${noacl_bin}/id" "${noacl_bin}/uname"
+
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_noacl"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261218_120000.sql"
+  mkdir -p "${TEST_TEMP_DIR}/noacl_src/app/static/covers" "${TEST_TEMP_DIR}/noacl_src/app/static/feedback_screenshots" "${TEST_TEMP_DIR}/noacl_src/data/keys" "${TEST_TEMP_DIR}/noacl_src/data/federation_keys"
+  echo "img" > "${TEST_TEMP_DIR}/noacl_src/app/static/covers/c1.jpg"
+  echo "shot" > "${TEST_TEMP_DIR}/noacl_src/app/static/feedback_screenshots/s1.png"
+  echo "k1" > "${TEST_TEMP_DIR}/noacl_src/data/keys/server.pem"
+  echo "k2" > "${TEST_TEMP_DIR}/noacl_src/data/federation_keys/actor.pem"
+  tar -czf "${mock_backup_dir}/assets_20261218_120000.tar.gz" -C "${TEST_TEMP_DIR}/noacl_src" app/static/covers app/static/feedback_screenshots data/keys data/federation_keys
+  local archive="${TEST_TEMP_DIR}/restore_noacl.tar.gz"
+  tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_noacl
+
+  run env PATH="${noacl_bin}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
+  [ "$status" -eq 0 ]
+  [[ ! "$output" =~ "Applying mount and key permissions via scripts/ensure_mount_perms.sh" ]]
+  [[ "$output" =~ "sudo apt-get install -y acl" ]]
+  [[ "$output" =~ "make ensure-mount-perms" ]]
+  [ "$(stat -c '%a' "${proj}/app/static/covers")" = "755" ]
+  [ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" = "644" ]
+  [ "$(stat -c '%a' "${proj}/app/static/feedback_screenshots")" = "750" ]
+  [ "$(stat -c '%a' "${proj}/app/static/feedback_screenshots/s1.png")" = "640" ]
+  [ "$(stat -c '%a' "${proj}/data/keys")" = "700" ]
+  [ "$(stat -c '%a' "${proj}/data/keys/server.pem")" = "600" ]
+  [ "$(stat -c '%a' "${proj}/data/federation_keys")" = "700" ]
+  [ "$(stat -c '%a' "${proj}/data/federation_keys/actor.pem")" = "600" ]
+}
+
