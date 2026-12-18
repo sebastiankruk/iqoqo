@@ -1,21 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
- Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
+  Copyright (C) 2026 Sebastian Ryszard Kruk (dev@kruk.me)
 
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU Affero General Public License as published
- by the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published
+  by the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
 
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU Affero General Public License for more details.
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
 
- You should have received a copy of the GNU Affero General Public License
- along with this program.  If not, see <https://www.gnu.org/licenses/>
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- SPDX-License-Identifier: AGPL-3.0-or-later | iqoqo v1.4.0 Architecture Blueprint -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1050" width="1600" height="1050" role="img" aria-labelledby="bp8-title bp8-desc">
   <title id="bp8-title">Blueprint 8 — Interactive FRBR Visual Relation Graph (/graph) Traversal &amp; Visibility Engine (iqoqo v1.4.0)</title>
   <desc id="bp8-desc">Graph traversal and data-flow diagram covering UI anchor launch, validation up to 6 hops (220 nodes / 800 edges), visibility and ContainerAggregation FederationConsent pruning, bounded BFS with LOD deduplication, 7 edge categories including owl:sameAs vs rdfs:seeAlso, and the radial UI canvas.</desc>

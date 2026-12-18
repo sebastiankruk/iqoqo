@@ -15,7 +15,9 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1160" width="1600" height="1160">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1180" width="1600" height="1180" role="img" aria-labelledby="bp4-title bp4-desc">
+  <title id="bp4-title">iqoqo v1.4.0 — Barcode, Serial, Household Duplicate Gate, Series Hints &amp; External Import Pipeline</title>
+  <desc id="bp4-desc">Swimlane process diagram for iqoqo v1.4.0 ingestion covering 8 scan formats, multi-provider waterfall with C189 series hints (Wikidata P179, TMDB, OpenLibrary, BN MARC 490/830), C175 owned-copy and C190 household_matches duplicate prompts, C176 series ETL plugin, and C160/C161 external import lane.</desc>
   <defs>
     <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
@@ -47,219 +49,234 @@
       .pill-txt { font: 700 10px 'JetBrains Mono', 'Fira Code', monospace; }
     </style>
   </defs>
-  <rect width="1600" height="1160" fill="#F8FAFC"/>
-  <rect width="1600" height="1160" fill="url(#dotGrid)"/>
+  <rect width="1600" height="1180" fill="#F8FAFC"/>
+  <rect width="1600" height="1180" fill="url(#dotGrid)"/>
 
   <!-- Header -->
   <rect x="24" y="20" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="44" y="50" class="title">iqoqo v1.4.0 — Barcode, Serial, Duplicate Gate &amp; External Import Ingestion Pipeline</text>
-  <text x="44" y="72" class="subtitle">Blueprint 4 of 12 • Single/Batch Scanner, Owned-Copy 409 Gate (C175), Mobile Shortcut (C174), &amp; Metadata Lake Import Lane (C160/C161)</text>
+  <text x="44" y="50" class="title">iqoqo v1.4.0 — Barcode, Serial, Household Gate, Series Hints &amp; Import Pipeline</text>
+  <text x="44" y="72" class="subtitle">Blueprint 4 of 12 • Scanner, Owned-Copy (C175) &amp; Household (C190) Gates, Series Hints (C189) &amp; Series ETL (C176)</text>
   <rect x="1374" y="34" width="182" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
   <text x="1465" y="54" text-anchor="middle" class="badge">iqoqo v1.4.0 • INGEST</text>
 
   <!-- LANE A: LIVE BARCODE & SERIAL SCANNER PIPELINE (Stages 1 - 6) -->
-  <rect x="24" y="108" width="1552" height="632" rx="12" fill="#EFF6FF" fill-opacity="0.55" stroke="#3B82F6" stroke-width="1.8"/>
-  <text x="42" y="132" class="zone-title" fill="#1D4ED8">LANE A: LIVE BARCODE, ISSN/977 SERIAL &amp; IDENTIFIER SCANNER PIPELINE</text>
+  <rect x="24" y="108" width="1552" height="656" rx="12" fill="#EFF6FF" fill-opacity="0.55" stroke="#3B82F6" stroke-width="1.8"/>
+  <text x="42" y="132" class="zone-title" fill="#1D4ED8">LANE A: LIVE BARCODE, ISSN/977 SERIAL, MULTI-PROVIDER SERIES HINTS &amp; DUPLICATE GATES</text>
 
   <!-- Stage 1: Entry & TopBar Controls -->
-  <rect x="42" y="148" width="235" height="260" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <rect x="42" y="148" width="230" height="296" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
   <text x="56" y="170" class="card-title">Stage 1: Entry &amp; TopBar</text>
   <rect x="56" y="180" width="142" height="20" rx="5" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1"/>
   <text x="127" y="194" text-anchor="middle" class="pill-txt" fill="#1E40AF">C174 MOBILE JUMP</text>
   <text x="56" y="216" class="body-txt">• Mobile thumb-search bar</text>
   <text x="56" y="231" class="body-txt">  "Barcode scan" jump -&gt; /scan</text>
   <text x="56" y="249" class="body-txt">• Modes: Single | Batch Scan</text>
-  <text x="56" y="267" class="card-sub">8 SCAN_FORMATS:</text>
-  <text x="56" y="283" class="mono-txt">book | magazine | audiobook</text>
-  <text x="56" y="298" class="mono-txt">music | movie | board_game</text>
-  <text x="56" y="313" class="mono-txt">puzzle | lego</text>
-  <text x="56" y="333" class="body-txt">• Default Item visibility toggle</text>
-  <text x="56" y="348" class="body-txt">• Serial Issue / Year hints</text>
-  <text x="56" y="366" class="mono-txt">API_TIMEOUT_MS = 15_000</text>
-  <text x="56" y="381" class="body-txt">  (AbortController guard)</text>
+  <text x="56" y="267" class="body-txt">• Policy: Shelf | Wishlist |</text>
+  <text x="56" y="282" class="body-txt">  Catalog Only</text>
+  <text x="56" y="302" class="card-sub">8 SCAN_FORMATS:</text>
+  <text x="56" y="318" class="mono-txt">book | magazine | audiobook</text>
+  <text x="56" y="333" class="mono-txt">music | movie | board_game</text>
+  <text x="56" y="348" class="mono-txt">puzzle | lego</text>
+  <text x="56" y="368" class="body-txt">• Default Item visibility toggle</text>
+  <text x="56" y="384" class="body-txt">• Serial Issue / Year hints</text>
+  <text x="56" y="404" class="mono-txt">API_TIMEOUT_MS = 15_000</text>
+  <text x="56" y="419" class="body-txt">  (AbortController guard)</text>
 
-  <path d="M 277 278 L 301 278" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 272 296 L 296 296" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
   <!-- Stage 2: Capture & Prefix Normalization -->
-  <rect x="307" y="148" width="235" height="260" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
-  <text x="321" y="170" class="card-title">Stage 2: Capture &amp; Routing</text>
-  <text x="321" y="192" class="body-txt">• Web html5-qrcode / Capacitor</text>
-  <text x="321" y="207" class="body-txt">  native camera + torch + haptics</text>
-  <text x="321" y="225" class="body-txt">• Prefix &amp; Checksum Router:</text>
-  <text x="321" y="243" class="mono-txt">978/979 -&gt; ISBN-13 / ISBN-10</text>
-  <text x="321" y="259" class="mono-txt">977     -&gt; ISSN + Add-On Issue</text>
-  <text x="321" y="275" class="mono-txt">EAN/UPC -&gt; Discogs/BGG/TMDB</text>
-  <text x="321" y="291" class="mono-txt">4–7 dig -&gt; LEGO Set Number</text>
-  <text x="321" y="311" class="body-txt">• Carrier detection:</text>
-  <text x="321" y="327" class="mono-txt">cd_dvd_combo, vcd, Blu-ray</text>
-  <text x="321" y="343" class="body-txt">  (live_performance deferral)</text>
-  <text x="321" y="363" class="mono-txt">GET /api/lookup/&lt;barcode&gt;</text>
-  <text x="321" y="379" class="body-txt">  + Valkey RedisCache check</text>
+  <rect x="302" y="148" width="230" height="296" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="316" y="170" class="card-title">Stage 2: Capture &amp; Routing</text>
+  <text x="316" y="192" class="body-txt">• Web html5-qrcode / Capacitor</text>
+  <text x="316" y="207" class="body-txt">  native camera + torch + haptics</text>
+  <text x="316" y="225" class="body-txt">• Local fast-path check:</text>
+  <text x="316" y="241" class="mono-txt">  GET /api/scanner/preview/&lt;bc&gt;</text>
+  <text x="316" y="259" class="body-txt">• Prefix &amp; Checksum Router:</text>
+  <text x="316" y="277" class="mono-txt">978/979 -&gt; ISBN-13 / ISBN-10</text>
+  <text x="316" y="293" class="mono-txt">977     -&gt; ISSN + Add-On Issue</text>
+  <text x="316" y="309" class="mono-txt">EAN/UPC -&gt; Discogs/BGG/TMDB</text>
+  <text x="316" y="325" class="mono-txt">570201  -&gt; LEGO Set Number</text>
+  <text x="316" y="345" class="body-txt">• Carrier detection:</text>
+  <text x="316" y="361" class="mono-txt">cd_dvd_combo, vcd, Blu-ray</text>
+  <text x="316" y="377" class="body-txt">  (live_performance deferral)</text>
+  <text x="316" y="397" class="body-txt">• Shared Valkey RedisCache</text>
+  <text x="316" y="413" class="body-txt">  lookup hit / miss check</text>
 
-  <path d="M 542 278 L 566 278" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <path d="M 532 296 L 556 296" stroke="#2563EB" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
-  <!-- Stage 3: Multi-Provider Waterfall & Metadata Lake -->
-  <rect x="572" y="148" width="320" height="260" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5"/>
-  <text x="586" y="170" class="card-title">Stage 3: Multi-Provider &amp; Lake</text>
-  <text x="586" y="192" class="body-txt">• SSRF-guarded http_client.py</text>
-  <text x="586" y="207" class="mono-txt">  max_duration=6.0s, retries=0</text>
-  <text x="586" y="225" class="card-sub">Domain Strategy Waterfall:</text>
-  <text x="586" y="242" class="body-txt">• Books/Serials: BN (&gt;=1.5s budget)</text>
-  <text x="586" y="257" class="body-txt">  + Primo VE (katalogi.bn.org.pl),</text>
-  <text x="586" y="272" class="body-txt">  OpenLibrary, Google Books, Nukat</text>
-  <text x="586" y="289" class="body-txt">• Music: Discogs, MusicBrainz</text>
-  <text x="586" y="305" class="body-txt">• Movies/Games: TMDB, BGG2, IGDB</text>
-  <text x="586" y="321" class="body-txt">• LEGO: Rebrickable + Allegro</text>
-  <rect x="586" y="335" width="292" height="58" rx="6" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
-  <text x="596" y="352" class="pill-txt" fill="#065F46">C160 METADATA LAKE CAPTURE</text>
-  <text x="596" y="368" class="body-txt">Raw provider JSONB persisted to</text>
-  <text x="596" y="382" class="mono-txt">catalog.raw_metadata_snapshots</text>
+  <!-- Stage 3: Multi-Provider Waterfall, C189 Series Hints & Metadata Lake -->
+  <rect x="562" y="148" width="334" height="296" rx="9" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.6"/>
+  <text x="576" y="170" class="card-title">Stage 3: Multi-Provider &amp; Series Hints</text>
+  <text x="576" y="190" class="mono-txt">http_client.py • max_duration=6.0s, retries=0</text>
+  <text x="576" y="208" class="body-txt">• Books/Serials: BN (&gt;=1.5s) + Primo VE,</text>
+  <text x="576" y="223" class="body-txt">  Crossref, OpenLibrary, Google Books, Allegro</text>
+  <text x="576" y="239" class="body-txt">• Music: Discogs, MusicBrainz • Games: BGG/IGDB</text>
+  <text x="576" y="255" class="body-txt">• Video: TMDB, UPC • LEGO: Rebrickable, Allegro</text>
 
-  <path d="M 892 278 L 916 278" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmber)"/>
+  <rect x="576" y="268" width="306" height="84" rx="6" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="586" y="285" class="pill-txt" fill="#1E40AF">NEW v1.4.0 • C189 SERIES HINTS</text>
+  <text x="586" y="302" class="body-txt">Extracts ordered series hints across providers:</text>
+  <text x="586" y="318" class="mono-txt">• Wikidata P179 • TMDB belongs_to_collection</text>
+  <text x="586" y="334" class="mono-txt">• OpenLibrary   • BN MARC 490 / 830 fields</text>
 
-  <!-- Stage 4: C175 Owned-Copy Duplicate Confirmation Gate -->
-  <rect x="922" y="148" width="335" height="260" rx="9" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
-  <rect x="936" y="160" width="174" height="20" rx="5" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.2"/>
-  <text x="1023" y="174" text-anchor="middle" class="pill-txt" fill="#92400E">NEW v1.3.1 • C175 GATE</text>
-  <text x="936" y="198" class="card-title">Stage 4: Owned-Copy Gate</text>
-  <text x="936" y="218" class="body-txt">Checks if authenticated user already</text>
-  <text x="936" y="233" class="body-txt">owns an F5 Item for the matched F3</text>
-  <text x="936" y="248" class="body-txt">Manifestation before minting copies:</text>
+  <rect x="576" y="362" width="306" height="68" rx="6" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+  <text x="586" y="379" class="pill-txt" fill="#065F46">C160 METADATA LAKE CAPTURE</text>
+  <text x="586" y="395" class="body-txt">Raw provider JSONB persisted idempotently to</text>
+  <text x="586" y="411" class="mono-txt">catalog.raw_metadata_snapshots</text>
 
-  <rect x="936" y="260" width="307" height="62" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
-  <text x="946" y="277" class="card-sub" fill="#B45309">Batch Scan Mode (POST /api/items)</text>
-  <text x="946" y="293" class="mono-txt">HTTP 409 duplicate_item_confirmation_required</text>
-  <text x="946" y="309" class="body-txt">Prompts user; retries with confirm_duplicate=true</text>
+  <path d="M 896 296 L 920 296" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmber)"/>
 
-  <rect x="936" y="330" width="307" height="62" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
-  <text x="946" y="347" class="card-sub" fill="#B45309">Single-Scan SuccessCard UX</text>
-  <text x="946" y="363" class="body-txt">Surfaces existing copy badge + explicit</text>
-  <text x="946" y="379" class="mono-txt">"Add Another Copy" confirmation action</text>
+  <!-- Stage 4: C175 Owned-Copy & C190 Household Duplicate Gate -->
+  <rect x="926" y="148" width="335" height="296" rx="9" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+  <rect x="940" y="160" width="214" height="20" rx="5" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.2"/>
+  <text x="1047" y="174" text-anchor="middle" class="pill-txt" fill="#92400E">C175 OWNED + C190 HOUSEHOLD</text>
+  <text x="940" y="198" class="card-title">Stage 4: Duplicate Prompt Gate</text>
+  <text x="940" y="216" class="body-txt">Checks personal F5 copies AND shared family</text>
+  <text x="940" y="231" class="body-txt">household shelves before minting new copies:</text>
 
-  <path d="M 1257 278 L 1281 278" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmerald)"/>
+  <rect x="940" y="242" width="307" height="58" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
+  <text x="950" y="259" class="card-sub" fill="#B45309">1. Batch Mode (C175 POST /api/items)</text>
+  <text x="950" y="274" class="mono-txt">409 duplicate_item_confirmation_required</text>
+  <text x="950" y="290" class="body-txt">Retries only with confirm_duplicate=true</text>
+
+  <rect x="940" y="308" width="307" height="58" rx="6" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
+  <text x="950" y="325" class="card-sub" fill="#B45309">2. Single-Scan SuccessCard (C175)</text>
+  <text x="950" y="340" class="body-txt">Shows existing copy badge + explicit</text>
+  <text x="950" y="356" class="mono-txt">"Add Another Copy" confirmation button</text>
+
+  <rect x="940" y="374" width="307" height="58" rx="6" fill="#F0FDF4" stroke="#10B981" stroke-width="1.3"/>
+  <text x="950" y="391" class="card-sub" fill="#065F46">3. Household Matches Prompt (C190)</text>
+  <text x="950" y="406" class="mono-txt">household_matches in /scan preview</text>
+  <text x="950" y="422" class="body-txt">Warns if a household member owns this title</text>
+
+  <path d="M 1261 296 L 1285 296" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmerald)"/>
 
   <!-- Stage 5: FRBR Persistence & Async Side-Effects -->
-  <rect x="1287" y="148" width="271" height="260" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.6"/>
-  <text x="1301" y="170" class="card-title">Stage 5: FRBR Commit</text>
-  <text x="1301" y="192" class="body-txt">• Atomic 4-Tier Upsert:</text>
-  <text x="1301" y="208" class="mono-txt">  Work (F1) -&gt; Expression (F2)</text>
-  <text x="1301" y="224" class="mono-txt">  -&gt; Manifestation (F3) -&gt; Item</text>
-  <text x="1301" y="244" class="body-txt">• Links raw_metadata_snapshots</text>
-  <text x="1301" y="259" class="mono-txt">  (work_id, manifestation_id)</text>
-  <text x="1301" y="279" class="body-txt">• Writes inventory.item_status_logs</text>
-  <text x="1301" y="299" class="body-txt">• Async Celery Tasks:</text>
-  <text x="1301" y="315" class="body-txt">  - Cover download / T1–T7 cascade</text>
-  <text x="1301" y="331" class="body-txt">  - PostgreSQL tsvector FTS index</text>
-  <text x="1301" y="347" class="body-txt">  - SSE live progress push</text>
-  <text x="1301" y="367" class="body-txt">• Guarded by FEDERATION_HEAD_MODE</text>
-  <text x="1301" y="382" class="mono-txt">  (403 read-only hub protection)</text>
+  <rect x="1291" y="148" width="267" height="296" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.6"/>
+  <text x="1305" y="170" class="card-title">Stage 5: FRBR Commit &amp; ETL</text>
+  <text x="1305" y="192" class="body-txt">• Atomic 4-Tier Upsert:</text>
+  <text x="1305" y="208" class="mono-txt">  Work (F1) -&gt; Expression (F2)</text>
+  <text x="1305" y="224" class="mono-txt">  -&gt; Manifestation (F3) -&gt; Item</text>
+  <text x="1305" y="244" class="body-txt">• Auto-fulfills UserWorkIntent &amp;</text>
+  <text x="1305" y="259" class="body-txt">  upserts WorkSeriesMembership</text>
+  <text x="1305" y="279" class="body-txt">• Links raw_metadata_snapshots</text>
+  <text x="1305" y="294" class="mono-txt">  (work_id, manifestation_id)</text>
+  <text x="1305" y="314" class="body-txt">• Async Celery + C176 Nightly ETL:</text>
+  <text x="1305" y="330" class="body-txt">  - "series" ETL plugin (C176/C189)</text>
+  <text x="1305" y="346" class="body-txt">  - T1–T7 covers, FTS &amp; SSE push</text>
+  <text x="1305" y="362" class="body-txt">  - offline_scan_stubs enrichment</text>
+  <text x="1305" y="382" class="body-txt">• Guarded by FEDERATION_HEAD_MODE</text>
+  <text x="1305" y="397" class="mono-txt">  (403 read-only hub protection)</text>
 
   <!-- Stage 6: Serials / Periodicals & Offline Queue Sub-Row inside Lane A -->
-  <rect x="42" y="424" width="745" height="296" rx="9" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4"/>
-  <text x="58" y="446" class="card-title">ISSN / EAN-977 Periodical &amp; Serial Issue Resolution Rules</text>
-  <text x="58" y="466" class="body-txt">• EAN-13 starting with 977 strips prefix + 2-digit price/sequence code, computes ISSN-8 check digit, and extracts 2/5-digit Add-On issue number.</text>
-  <text x="58" y="484" class="body-txt">• Serial Work vs. Issue Manifestation: Parent periodical modeled as Work (work_kind="serial", iqoqo:SerialWork); each issue/volume modeled</text>
-  <text x="58" y="500" class="body-txt">  as a distinct Manifestation (iqoqo:PublicationIssue) with issue_number, publication_year, and publication_month.</text>
-  <text x="58" y="518" class="body-txt">• Fallback when barcode lacks issue number: 3-tier Vision/OCR waterfall extracts ISSN + issue/date from magazine cover photo.</text>
-  <text x="58" y="538" class="card-sub" fill="#1E40AF">Offline Mobile Resilience (Capacitor 7):</text>
-  <text x="58" y="556" class="body-txt">• Unresolved scans in dead zones queue in per-server scoped local storage (scopedCacheKey(serverId, ...)) and replay automatically on reconnect.</text>
-  <text x="58" y="574" class="body-txt">• Duplicate confirmation gate (C175) applies identically when offline queued scans flush to POST /api/items.</text>
+  <rect x="42" y="460" width="745" height="288" rx="9" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4"/>
+  <text x="58" y="482" class="card-title">ISSN / EAN-977 Periodical Disambiguation &amp; Offline Mobile Queue</text>
+  <text x="58" y="502" class="body-txt">• EAN-13 (977) strips prefix + 2-digit code, computes Modulo-11 ISSN-8, and reads 2/5-digit Add-On.</text>
+  <text x="58" y="520" class="body-txt">• Bare 13-digit 977 opens SerialDisambiguationModal: pick issue, Add New Issue, or Snap Cover.</text>
+  <text x="58" y="538" class="body-txt">• Parent periodical = Work (work_kind="serial"); each issue = Manifestation (PublicationIssue).</text>
+  <text x="58" y="556" class="body-txt">• Fallback without issue add-on: 3-tier Vision/OCR extracts ISSN + issue/date from cover photo.</text>
+  <text x="58" y="580" class="card-sub" fill="#1E40AF">Offline Mobile Resilience &amp; C176 Offline Stub Enrichment:</text>
+  <text x="58" y="598" class="body-txt">• Unresolved scans queue in scopedCacheKey(serverId, ...) and flush via mutex on reconnect.</text>
+  <text x="58" y="616" class="body-txt">• Unmatched barcodes persist as inventory.offline_scan_stubs for async retry by the Nightly ETL orchestrator (C176).</text>
+  <text x="58" y="634" class="body-txt">• Both C175 owned-copy and C190 household_matches duplicate gates apply identically when queued scans replay.</text>
 
   <!-- Summary Matrix inside Lane A right -->
-  <rect x="804" y="424" width="754" height="296" rx="9" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4"/>
-  <text x="820" y="446" class="card-title">Ingestion Entrypoints &amp; Deduplication Guarantees</text>
-  <text x="820" y="468" class="mono-txt">1. /scan (Web &amp; Capacitor)   -&gt; Single/Batch camera + manual ISBN/ISSN/UPC/LEGO</text>
-  <text x="820" y="486" class="mono-txt">2. Mobile Thumb-Search (C174) -&gt; Instant "Barcode scan" shortcut jump to /scan</text>
-  <text x="820" y="504" class="mono-txt">3. /import (C160/C161)        -&gt; Bulk Goodreads CSV, Discogs CSV, &amp; Discogs API</text>
-  <text x="820" y="526" class="card-sub" fill="#065F46">Multi-Layer Deduplication:</text>
-  <text x="820" y="544" class="body-txt">• Snapshot layer: uq_raw_metadata_snapshot_dedup (source, external_id, identifier_norm, sha256)</text>
-  <text x="820" y="562" class="body-txt">• Manifestation layer: Normalized ISBN-13 / ISSN / EAN / UPC + format_type match</text>
-  <text x="820" y="580" class="body-txt">• Item layer (C175): Owned-copy check prevents accidental double-scanning of the same</text>
-  <text x="820" y="596" class="body-txt">  physical book/record while allowing intentional multi-copy ownership with confirmation.</text>
+  <rect x="804" y="460" width="754" height="288" rx="9" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4"/>
+  <text x="820" y="482" class="card-title">Ingestion Entrypoints, C176 "series" ETL Plugin &amp; Deduplication</text>
+  <text x="820" y="504" class="mono-txt">1. /scan (Web &amp; Capacitor)   -&gt; Single/Batch camera + manual ISBN/ISSN/UPC/LEGO</text>
+  <text x="820" y="522" class="mono-txt">2. Mobile Thumb-Search (C174) -&gt; Instant "Barcode scan" shortcut jump to /scan</text>
+  <text x="820" y="540" class="mono-txt">3. /import (C160/C161)        -&gt; Bulk Goodreads CSV, Discogs CSV, &amp; Discogs API</text>
+  <text x="820" y="562" class="card-sub" fill="#1D4ED8">C176 Pluggable Nightly ETL ("series" + 5 Plugins):</text>
+  <text x="820" y="580" class="body-txt">• Time-boxed Celery Beat runs logged in inventory.etl_plugin_runs: series (C189</text>
+  <text x="820" y="596" class="body-txt">  Wikidata P179 / TMDB / OL / BN MARC 490/830), covers, lod, metadata, duplicates, stubs.</text>
+  <text x="820" y="618" class="card-sub" fill="#065F46">Multi-Layer Deduplication:</text>
+  <text x="820" y="636" class="body-txt">• Snapshot layer: uq_raw_metadata_snapshot_dedup (source, external_id, norm, sha256)</text>
+  <text x="820" y="654" class="body-txt">• Manifestation layer: Normalized ISBN-13 / ISSN / EAN / UPC + format_type match</text>
+  <text x="820" y="672" class="body-txt">• Item layer (C175 + C190): Owned-copy 409 gate + household_matches family warning</text>
 
   <!-- LANE B: EXTERNAL COLLECTION IMPORT LANE (C160 / C161) -->
-  <rect x="24" y="758" width="1552" height="380" rx="12" fill="#ECFDF5" fill-opacity="0.7" stroke="#059669" stroke-width="2"/>
-  <rect x="42" y="772" width="215" height="22" rx="6" fill="#D1FAE5" stroke="#10B981" stroke-width="1.2"/>
-  <text x="149" y="787" text-anchor="middle" class="pill-txt" fill="#065F46">NEW v1.3.1 • C160 / C161 LANE</text>
-  <text x="270" y="788" class="zone-title" fill="#047857">LANE B: EXTERNAL COLLECTION IMPORT PIPELINE (/import -&gt; Preview -&gt; Celery -&gt; WEMI + Social + Intent)</text>
+  <rect x="24" y="782" width="1552" height="376" rx="12" fill="#ECFDF5" fill-opacity="0.7" stroke="#059669" stroke-width="2"/>
+  <rect x="42" y="796" width="215" height="22" rx="6" fill="#D1FAE5" stroke="#10B981" stroke-width="1.2"/>
+  <text x="149" y="811" text-anchor="middle" class="pill-txt" fill="#065F46">C160 / C161 IMPORT LANE</text>
+  <text x="270" y="812" class="zone-title" fill="#047857">LANE B: EXTERNAL COLLECTION IMPORT PIPELINE (/import -&gt; Preview -&gt; Celery -&gt; WEMI + Social + Intent)</text>
 
   <!-- Import Step 1: Sources -->
-  <rect x="42" y="808" width="320" height="310" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="56" y="830" class="card-title">1. /import Source Connectors</text>
-  <text x="56" y="852" class="card-sub" fill="#065F46">Supported Import Formats:</text>
-  <text x="56" y="872" class="body-txt">• Goodreads Library Export CSV</text>
-  <text x="56" y="888" class="body-txt">  (ISBN/ISBN13, Exclusive Shelf, My</text>
-  <text x="56" y="903" class="body-txt">   Rating, My Review, Date Read)</text>
-  <text x="56" y="925" class="body-txt">• Discogs Collection Export CSV</text>
-  <text x="56" y="941" class="body-txt">  (Catalog#, Release ID, Format,</text>
-  <text x="56" y="956" class="body-txt">   Media/Sleeve Condition, Rating)</text>
-  <text x="56" y="978" class="body-txt">• Discogs Live API Sync</text>
-  <text x="56" y="994" class="body-txt">  (Authenticated user collection</text>
-  <text x="56" y="1009" class="body-txt">   folders via SSRF-safe client)</text>
-  <text x="56" y="1032" class="card-sub">Shelf &amp; Status Mapping:</text>
-  <text x="56" y="1048" class="mono-txt">read / collection -&gt; F5 Item</text>
-  <text x="56" y="1064" class="mono-txt">to-read / wantlist -&gt; UserWorkIntent</text>
-  <text x="56" y="1080" class="mono-txt">ratings / reviews -&gt; SocialFeedback</text>
+  <rect x="42" y="832" width="320" height="306" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="56" y="854" class="card-title">1. /import Source Connectors</text>
+  <text x="56" y="876" class="card-sub" fill="#065F46">Supported Import Formats:</text>
+  <text x="56" y="896" class="body-txt">• Goodreads Library Export CSV</text>
+  <text x="56" y="912" class="body-txt">  (ISBN/ISBN13, Exclusive Shelf, My</text>
+  <text x="56" y="927" class="body-txt">   Rating, My Review, Date Read)</text>
+  <text x="56" y="949" class="body-txt">• Discogs Collection Export CSV</text>
+  <text x="56" y="965" class="body-txt">  (Catalog#, Release ID, Format,</text>
+  <text x="56" y="980" class="body-txt">   Media/Sleeve Condition, Rating)</text>
+  <text x="56" y="1002" class="body-txt">• Discogs Live API Sync</text>
+  <text x="56" y="1018" class="body-txt">  (Authenticated user collection</text>
+  <text x="56" y="1033" class="body-txt">   folders via SSRF-safe client)</text>
+  <text x="56" y="1056" class="card-sub">Shelf &amp; Status Mapping:</text>
+  <text x="56" y="1072" class="mono-txt">read / collection -&gt; F5 Item</text>
+  <text x="56" y="1088" class="mono-txt">to-read / wantlist -&gt; UserWorkIntent</text>
+  <text x="56" y="1104" class="mono-txt">ratings / reviews -&gt; SocialFeedback</text>
 
-  <path d="M 362 963 L 404 963" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 362 985 L 404 985" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
 
   <!-- Import Step 2: POST /api/imports/preview -->
-  <rect x="410" y="808" width="375" height="310" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="424" y="830" class="card-title">2. POST /api/imports/preview</text>
-  <text x="424" y="852" class="mono-txt">Dual Cross-Worker Staging (C161):</text>
-  <rect x="424" y="864" width="347" height="106" rx="7" fill="#F0FDF4" stroke="#6EE7B7" stroke-width="1.2"/>
-  <text x="436" y="883" class="card-sub" fill="#065F46">PostgreSQL + Valkey RedisCache</text>
-  <text x="436" y="901" class="body-txt">• Persists raw rows to catalog.raw_metadata_snapshots</text>
-  <text x="436" y="917" class="body-txt">  (with payload_sha256 dedup &amp; source metadata).</text>
-  <text x="436" y="933" class="body-txt">• Caches session preview state in Valkey RedisCache</text>
-  <text x="436" y="949" class="body-txt">  so multi-worker Gunicorn never loses preview state.</text>
+  <rect x="410" y="832" width="375" height="306" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="424" y="854" class="card-title">2. POST /api/imports/preview</text>
+  <text x="424" y="876" class="mono-txt">Dual Cross-Worker Staging (C161):</text>
+  <rect x="424" y="888" width="347" height="104" rx="7" fill="#F0FDF4" stroke="#6EE7B7" stroke-width="1.2"/>
+  <text x="436" y="907" class="card-sub" fill="#065F46">PostgreSQL + Valkey RedisCache</text>
+  <text x="436" y="925" class="body-txt">• Persists raw rows to catalog.raw_metadata_snapshots</text>
+  <text x="436" y="941" class="body-txt">  (with payload_sha256 dedup &amp; source metadata).</text>
+  <text x="436" y="957" class="body-txt">• Caches session preview state in Valkey RedisCache</text>
+  <text x="436" y="973" class="body-txt">  so multi-worker Gunicorn never loses preview state.</text>
 
-  <text x="424" y="990" class="card-sub">Interactive Curator Reconciliation:</text>
-  <text x="424" y="1008" class="body-txt">• Matches existing catalog Manifestations via ISBN/ReleaseID.</text>
-  <text x="424" y="1024" class="body-txt">• Flags already-owned copies &amp; lets user toggle per-row</text>
-  <text x="424" y="1040" class="body-txt">  import action (create, skip, add copy, wishlist-only).</text>
-  <text x="424" y="1058" class="mono-txt">POST /api/imports/commit -&gt; enqueues Celery job</text>
-  <text x="424" y="1076" class="body-txt">• Returns 202 Accepted + task_id for SSE progress tracking.</text>
+  <text x="424" y="1012" class="card-sub">Interactive Curator Reconciliation:</text>
+  <text x="424" y="1030" class="body-txt">• Matches existing catalog Manifestations via ISBN/ReleaseID.</text>
+  <text x="424" y="1046" class="body-txt">• Flags already-owned copies &amp; lets user toggle per-row</text>
+  <text x="424" y="1062" class="body-txt">  import action (create, skip, add copy, wishlist-only).</text>
+  <text x="424" y="1080" class="mono-txt">POST /api/imports/commit -&gt; enqueues Celery job</text>
+  <text x="424" y="1098" class="body-txt">• Returns 202 Accepted + task_id for SSE progress tracking.</text>
 
-  <path d="M 785 963 L 827 963" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 785 985 L 827 985" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
 
   <!-- Import Step 3: Celery import_external_collection_task -->
-  <rect x="833" y="808" width="350" height="310" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="847" y="830" class="card-title">3. Celery Async Import Worker</text>
-  <text x="847" y="852" class="mono-txt">import_external_collection_task</text>
-  <text x="847" y="874" class="body-txt">• Reads staged snapshot IDs directly from</text>
-  <text x="847" y="890" class="mono-txt">  catalog.raw_metadata_snapshots</text>
-  <text x="847" y="906" class="body-txt">  (survives worker restarts &amp; cache TTLs).</text>
-  <text x="847" y="928" class="body-txt">• Enriches missing fields via rate-limited</text>
-  <text x="847" y="944" class="body-txt">  external strategies (BN, OpenLibrary, Discogs).</text>
-  <text x="847" y="966" class="body-txt">• Normalizes FRBR tiers strictly (C170):</text>
-  <text x="847" y="982" class="body-txt">  language/topics on F2 Expression; format,</text>
-  <text x="847" y="998" class="body-txt">  publisher &amp; identifiers on F3 Manifestation.</text>
-  <text x="847" y="1020" class="body-txt">• Emits real-time SSE progress events to</text>
-  <text x="847" y="1036" class="body-txt">  /import UI (processed / created / skipped / errors).</text>
-  <text x="847" y="1058" class="body-txt">• Queues cover downloads &amp; FTS re-indexing.</text>
+  <rect x="833" y="832" width="350" height="306" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="847" y="854" class="card-title">3. Celery Async Import Worker</text>
+  <text x="847" y="876" class="mono-txt">import_external_collection_task</text>
+  <text x="847" y="898" class="body-txt">• Reads staged snapshot IDs directly from</text>
+  <text x="847" y="914" class="mono-txt">  catalog.raw_metadata_snapshots</text>
+  <text x="847" y="930" class="body-txt">  (survives worker restarts &amp; cache TTLs).</text>
+  <text x="847" y="952" class="body-txt">• Enriches missing fields &amp; C189 series hints</text>
+  <text x="847" y="968" class="body-txt">  via rate-limited strategies (BN, OL, Discogs).</text>
+  <text x="847" y="990" class="body-txt">• Normalizes FRBR tiers strictly (C170):</text>
+  <text x="847" y="1006" class="body-txt">  language/topics on F2 Expression; format,</text>
+  <text x="847" y="1022" class="body-txt">  publisher &amp; identifiers on F3 Manifestation.</text>
+  <text x="847" y="1044" class="body-txt">• Emits real-time SSE progress events to</text>
+  <text x="847" y="1060" class="body-txt">  /import UI (processed / created / skipped).</text>
+  <text x="847" y="1082" class="body-txt">• Queues cover downloads &amp; FTS re-indexing.</text>
 
-  <path d="M 1183 963 L 1225 963" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrowViolet)"/>
+  <path d="M 1183 985 L 1225 985" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrowViolet)"/>
 
   <!-- Import Step 4: Four-Domain Database Outputs -->
-  <rect x="1231" y="808" width="327" height="310" rx="9" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.6"/>
-  <text x="1245" y="830" class="card-title">4. Multi-Schema Outputs</text>
-  <text x="1245" y="852" class="body-txt">Each committed row populates up to 4</text>
-  <text x="1245" y="868" class="body-txt">linked domain records atomically:</text>
+  <rect x="1231" y="832" width="327" height="306" rx="9" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.6"/>
+  <text x="1245" y="854" class="card-title">4. Multi-Schema Outputs</text>
+  <text x="1245" y="876" class="body-txt">Each committed row populates up to 4</text>
+  <text x="1245" y="892" class="body-txt">linked domain records atomically:</text>
 
-  <rect x="1245" y="880" width="299" height="48" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
-  <text x="1255" y="898" class="card-sub" fill="#1D4ED8">1. WEMI Core (catalog + inventory)</text>
-  <text x="1255" y="914" class="body-txt">Work -&gt; Expression -&gt; Manifestation -&gt; Item</text>
+  <rect x="1245" y="904" width="299" height="48" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="1255" y="922" class="card-sub" fill="#1D4ED8">1. WEMI Core + Series (catalog/inv.)</text>
+  <text x="1255" y="938" class="body-txt">Work -&gt; Expression -&gt; Manifestation -&gt; Item</text>
 
-  <rect x="1245" y="936" width="299" height="48" rx="6" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1"/>
-  <text x="1255" y="954" class="card-sub" fill="#065F46">2. inventory.item_status_logs</text>
-  <text x="1255" y="970" class="body-txt">Initial acquisition, condition &amp; provenance log</text>
+  <rect x="1245" y="960" width="299" height="48" rx="6" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1"/>
+  <text x="1255" y="978" class="card-sub" fill="#065F46">2. inventory.item_status_logs</text>
+  <text x="1255" y="994" class="body-txt">Initial acquisition, condition &amp; provenance log</text>
 
-  <rect x="1245" y="992" width="299" height="48" rx="6" fill="#FAF5FF" stroke="#D8B4FE" stroke-width="1"/>
-  <text x="1255" y="1010" class="card-sub" fill="#6D28D9">3. social.feedback_items (SocialFeedback)</text>
-  <text x="1255" y="1026" class="body-txt">Migrated star ratings &amp; written Work reviews</text>
+  <rect x="1245" y="1016" width="299" height="48" rx="6" fill="#FAF5FF" stroke="#D8B4FE" stroke-width="1"/>
+  <text x="1255" y="1034" class="card-sub" fill="#6D28D9">3. inventory.social_feedbacks</text>
+  <text x="1255" y="1050" class="body-txt">Migrated star ratings &amp; written Work reviews</text>
 
-  <rect x="1245" y="1048" width="299" height="48" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
-  <text x="1255" y="1066" class="card-sub" fill="#B45309">4. inventory.user_work_intents</text>
-  <text x="1255" y="1082" class="body-txt">Wishlist / to-read / wantlist Work intents</text>
+  <rect x="1245" y="1072" width="299" height="48" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
+  <text x="1255" y="1090" class="card-sub" fill="#B45309">4. inventory.user_work_intents</text>
+  <text x="1255" y="1106" class="body-txt">Wishlist / to-read / wantlist Work intents</text>
 </svg>
