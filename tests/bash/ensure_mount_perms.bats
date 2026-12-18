@@ -96,27 +96,31 @@ EOF
 }
 
 @test "ensure_mount_perms.sh applies base chmod BEFORE setfacl on non-root Linux host" {
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
   mkdir -p "${TARGET_DIR}/app/static/covers" "${TARGET_DIR}/app/static/feedback_screenshots" "${TARGET_DIR}/data/keys"
   echo "cover" > "${TARGET_DIR}/app/static/covers/a.jpg"
   echo "key" > "${TARGET_DIR}/data/keys/server.pem"
 
-  cat > "${MOCK_BIN}/id" <<'EOF'
+  cat > "${MOCK_BIN}/id" <<EOF
 #!/bin/sh
-case "$1" in
-  -u) echo 1000 ;;
-  -un) echo testuser ;;
-  -gn) echo testgroup ;;
-  *) echo 1000 ;;
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
 esac
 EOF
-  cat > "${MOCK_BIN}/stat" <<'EOF'
+  cat > "${MOCK_BIN}/stat" <<EOF
 #!/bin/sh
-if [ "$1" = "-c" ] && [ "$2" = "%u" ]; then
-  echo 1000
-elif [ "$1" = "-c" ] && [ "$2" = "%a" ]; then
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  echo ${real_uid}
+elif [ "\$1" = "-c" ] && [ "\$2" = "%a" ]; then
   echo 755
 else
-  /usr/bin/stat "$@"
+  /usr/bin/stat "\$@"
 fi
 EOF
   cat > "${MOCK_BIN}/uname" <<'EOF'
@@ -146,7 +150,7 @@ EOF
 
   # Verify chmod ran BEFORE setfacl for covers
   chmod_line="$(grep -n "chmod 0755 ${TARGET_DIR}/app/static/covers" "${CALL_LOG}" | head -n1 | cut -d: -f1)"
-  setfacl_line="$(grep -n "setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:1000:rwx,m::rwx ${TARGET_DIR}/app/static/covers" "${CALL_LOG}" | head -n1 | cut -d: -f1)"
+  setfacl_line="$(grep -n "setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:${real_uid}:rwx,m::rwx ${TARGET_DIR}/app/static/covers" "${CALL_LOG}" | head -n1 | cut -d: -f1)"
   [ -n "${chmod_line}" ]
   [ -n "${setfacl_line}" ]
   [ "${chmod_line}" -lt "${setfacl_line}" ]
@@ -154,7 +158,7 @@ EOF
   grep -q "chmod 0644 ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
   grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
   grep -q "chmod 0750 ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
-  grep -q "setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:1000:rwx,m::rwx ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
+  grep -q "setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:${real_uid}:rwx,m::rwx ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
   grep -q "chmod 0700 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
   grep -q "chmod 0600 ${TARGET_DIR}/data/keys/server.pem" "${CALL_LOG}"
   grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/data/keys/server.pem" "${CALL_LOG}"
