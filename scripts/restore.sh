@@ -191,65 +191,80 @@ while IFS= read -r -d '' asset_archive; do
     tar -xzf "${asset_archive}" --no-same-owner -C "${PROJECT_ROOT}"
 done < <(find "${UNPACKED_DIR}" -maxdepth 1 -type f -name "*_*.tar.gz" -print0 2>/dev/null || true)
 
-# 3. Enforce nginx-readable public media (0755/0644) and UID 10001 internal media permissions (0750/0640)
-if [ -d "${PROJECT_ROOT}/app/static" ]; then
-    chmod 0755 "${PROJECT_ROOT}/app/static" 2>/dev/null || true
-fi
-if [ -d "${PROJECT_ROOT}/app/static/uploads" ]; then
-    chmod 0750 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
-    if [ "$(id -u)" -eq 0 ]; then
-        chown 10001:10001 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
-    fi
-fi
-for media_rel in "app/static/covers" "app/static/gallery"; do
-    media_dir="${PROJECT_ROOT}/${media_rel}"
-    if [ -d "${media_dir}" ]; then
-        log "🔓 Setting nginx & container readable media permissions on ${media_rel} (0755/0644)..."
-        if [ "$(id -u)" -eq 0 ]; then
-            chown -R 10001:10001 "${media_dir}" 2>/dev/null || true
+# 3. Enforce nginx-readable public media (0755/0644), private media/data (0750/0640),
+# and strict key directory permissions (0700/0600, UID 10001 or POSIX ACLs).
+MOUNT_PERMS_SCRIPT="$(dirname "$0")/ensure_mount_perms.sh"
+if [ -f "${MOUNT_PERMS_SCRIPT}" ] && { [ "$(id -u)" -eq 0 ] || command -v setfacl >/dev/null 2>&1; }; then
+    log "🔐 Applying mount and key permissions via scripts/ensure_mount_perms.sh..."
+    bash "${MOUNT_PERMS_SCRIPT}" "${PROJECT_ROOT}"
+    for key_rel in "data/keys" "data/federation_keys"; do
+        if [ -d "${PROJECT_ROOT}/${key_rel}" ]; then
+            log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
         fi
-        find "${media_dir}" -type d -exec chmod 0755 {} + 2>/dev/null || true
-        find "${media_dir}" -type f -exec chmod 0644 {} + 2>/dev/null || true
+    done
+else
+    if [ -d "${PROJECT_ROOT}/app/static" ]; then
+        chmod 0755 "${PROJECT_ROOT}/app/static" 2>/dev/null || true
     fi
-done
-raw_covers_dir="${PROJECT_ROOT}/app/static/uploads/raw_covers"
-if [ -d "${raw_covers_dir}" ]; then
-    log "🔓 Setting container-readable media permissions on app/static/uploads/raw_covers (0750/0640)..."
-    if [ "$(id -u)" -eq 0 ]; then
-        chown -R 10001:10001 "${raw_covers_dir}" 2>/dev/null || true
+    if [ -d "${PROJECT_ROOT}/app/static/uploads" ]; then
+        chmod 0750 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
+        if [ "$(id -u)" -eq 0 ]; then
+            chown 10001:10001 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
+        fi
     fi
-    find "${raw_covers_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
-    find "${raw_covers_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
-fi
-feedback_dir="${PROJECT_ROOT}/app/static/feedback_screenshots"
-if [ -d "${feedback_dir}" ]; then
-    log "🔒 Setting container-only permissions on app/static/feedback_screenshots (0750/0640)..."
-    if [ "$(id -u)" -eq 0 ]; then
-        chown -R 10001:10001 "${feedback_dir}" 2>/dev/null || true
+    for media_rel in "app/static/covers" "app/static/gallery"; do
+        media_dir="${PROJECT_ROOT}/${media_rel}"
+        if [ -d "${media_dir}" ]; then
+            log "🔓 Setting nginx & container readable media permissions on ${media_rel} (0755/0644)..."
+            if [ "$(id -u)" -eq 0 ]; then
+                chown -R 10001:10001 "${media_dir}" 2>/dev/null || true
+            fi
+            find "${media_dir}" -type d -exec chmod 0755 {} + 2>/dev/null || true
+            find "${media_dir}" -type f -exec chmod 0644 {} + 2>/dev/null || true
+        fi
+    done
+    raw_covers_dir="${PROJECT_ROOT}/app/static/uploads/raw_covers"
+    if [ -d "${raw_covers_dir}" ]; then
+        log "🔓 Setting container-readable media permissions on app/static/uploads/raw_covers (0750/0640)..."
+        if [ "$(id -u)" -eq 0 ]; then
+            chown -R 10001:10001 "${raw_covers_dir}" 2>/dev/null || true
+        fi
+        find "${raw_covers_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+        find "${raw_covers_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
     fi
-    find "${feedback_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
-    find "${feedback_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
-fi
+    feedback_dir="${PROJECT_ROOT}/app/static/feedback_screenshots"
+    if [ -d "${feedback_dir}" ]; then
+        log "🔒 Setting container-only permissions on app/static/feedback_screenshots (0750/0640)..."
+        if [ "$(id -u)" -eq 0 ]; then
+            chown -R 10001:10001 "${feedback_dir}" 2>/dev/null || true
+        fi
+        find "${feedback_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+        find "${feedback_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+    fi
 
-# 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
-if [ -d "${PROJECT_ROOT}/data" ]; then
-    chmod 0750 "${PROJECT_ROOT}/data" 2>/dev/null || true
-    if [ "$(id -u)" -eq 0 ]; then
-        chown 10001:10001 "${PROJECT_ROOT}/data" 2>/dev/null || true
+    # 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
+    if [ -d "${PROJECT_ROOT}/data" ]; then
+        chmod 0750 "${PROJECT_ROOT}/data" 2>/dev/null || true
+        if [ "$(id -u)" -eq 0 ]; then
+            chown 10001:10001 "${PROJECT_ROOT}/data" 2>/dev/null || true
+        fi
+    fi
+    for key_rel in "data/keys" "data/federation_keys"; do
+        key_dir="${PROJECT_ROOT}/${key_rel}"
+        if [ -d "${key_dir}" ]; then
+            log "🔒 Enforcing secure permissions on ${key_rel}..."
+            if [ "$(id -u)" -eq 0 ]; then
+                chown -R 10001:10001 "${key_dir}" 2>/dev/null || true
+            fi
+            chmod 0700 "${key_dir}"
+            find "${key_dir}" -type d -exec chmod 0700 {} + 2>/dev/null || true
+            find "${key_dir}" -type f -exec chmod 0600 {} + 2>/dev/null || true
+            log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
+        fi
+    done
+    if [ "$(id -u)" -ne 0 ] && [ "$(uname -s)" = "Linux" ] && ! command -v setfacl >/dev/null 2>&1; then
+        log_err "⚠️  'setfacl' (acl package) is not installed; install it ('sudo apt-get install -y acl') and run 'make ensure-mount-perms' so container UID 10001 can access restored directories."
     fi
 fi
-for key_rel in "data/keys" "data/federation_keys"; do
-    key_dir="${PROJECT_ROOT}/${key_rel}"
-    if [ -d "${key_dir}" ]; then
-        log "🔒 Enforcing secure permissions on ${key_rel}..."
-        if [ "$(id -u)" -eq 0 ]; then
-            chown -R 10001:10001 "${key_dir}" 2>/dev/null || true
-        fi
-        chmod 0700 "${key_dir}"
-        find "${key_dir}" -type d -exec chmod 0700 {} + 2>/dev/null || true
-        find "${key_dir}" -type f -exec chmod 0600 {} + 2>/dev/null || true
-        log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
-    fi
-done
 
 log "🎉 Disaster recovery restore completed successfully."

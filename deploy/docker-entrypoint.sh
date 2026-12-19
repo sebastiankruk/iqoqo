@@ -88,11 +88,12 @@ fi
 #
 # The container backend and worker processes run as unprivileged appuser
 # (UID 10001, GID 10001). Host bind-mounted directories (app/static/covers,
-# app/static/gallery, exports, data, app/static/uploads/raw_covers) are frequently created with host UID 1000
-# and 0755 mode, causing unhandled PermissionError: [Errno 13] at runtime.
-# Failing fast here guarantees instant visibility at container startup before
-# accepting requests.
-STORAGE_MOUNT_DIRS="app/static/covers app/static/gallery exports data app/static/uploads/raw_covers"
+# app/static/gallery, app/static/uploads/raw_covers,
+# app/static/feedback_screenshots, exports, data) are frequently created with
+# host UID 1000 and 0755/0750 mode, causing unhandled PermissionError: [Errno 13]
+# at runtime. Failing fast here guarantees instant visibility at container
+# startup before accepting requests.
+STORAGE_MOUNT_DIRS="app/static/covers app/static/gallery app/static/uploads/raw_covers app/static/feedback_screenshots exports data"
 UNWRITABLE_DIRS=""
 
 # Non-server tasks (such as database migrations or ad-hoc CLI commands) do not
@@ -130,10 +131,13 @@ if [ -n "$UNWRITABLE_DIRS" ]; then
   done
   echo "" >&2
   echo "Remediation (on Docker host):" >&2
-  echo "  Grant write access to the unprivileged container user:" >&2
-  echo "    chmod -R a+rwX $UNWRITABLE_DIRS" >&2
-  echo "  Or run from project root:" >&2
+  echo "  Recommended: run from project root:" >&2
   echo "    make ensure-mount-perms" >&2
+  echo "  On Linux (non-root host, install 'acl' if needed: sudo apt-get install -y acl):" >&2
+  echo "    setfacl -R -m u:${cur_uid}:rwX,m::rwX $UNWRITABLE_DIRS" >&2
+  echo "    find $UNWRITABLE_DIRS -type d -exec setfacl -m d:u:${cur_uid}:rwx,d:u:\$(id -u):rwx,d:m::rwx {} +" >&2
+  echo "  Or as root, align ownership to container user:" >&2
+  echo "    sudo chown -R ${cur_uid}:${cur_gid} $UNWRITABLE_DIRS" >&2
   exit 1
 fi
 

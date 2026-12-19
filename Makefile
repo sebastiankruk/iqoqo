@@ -324,16 +324,7 @@ ensure-secrets: ## Ensure required secrets exist in environment file (ENV_FILE d
 	fi
 
 ensure-mount-perms: ## Ensure host bind-mount paths exist with container-safe permissions
-	@mkdir -p app/static/covers app/static/gallery app/static/uploads/raw_covers exports data/keys
-	@chmod 0755 app/static app/static/uploads 2>/dev/null || true
-	@find app/static/covers app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true
-	@find app/static/covers app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true
-	@find app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true
-	@find app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true
-	@chmod 0750 exports data 2>/dev/null || true
-	@if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 app/static/covers app/static/gallery app/static/uploads/raw_covers exports data 2>/dev/null || true; fi
-	@if [ -d data/federation_keys ]; then chmod 0700 data/federation_keys 2>/dev/null || true; find data/federation_keys -type f -exec chmod 0600 {} + 2>/dev/null || true; fi
-	@if [ -d data/keys ]; then if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 data/keys 2>/dev/null || true; chmod 0700 data/keys 2>/dev/null || true; else chmod 1777 data/keys 2>/dev/null || true; fi; chmod 0600 data/keys/*.pem 2>/dev/null || true; fi
+	@bash scripts/ensure_mount_perms.sh .
 
 ifeq ($(filter prebuilt,$(MAKECMDGOALS)),prebuilt)
 ABS_COMPOSE_ENV_FILE = $(if $(filter /%,$(COMPOSE_ENV_FILE)),$(COMPOSE_ENV_FILE),$(CURDIR)/$(COMPOSE_ENV_FILE))
@@ -411,16 +402,7 @@ endif
 
 preview-up: ensure-mount-perms ## Start preview stack in DEPLOY_DIR (/opt/pre.iqoqo) using local preview images
 	@if [ -d "$(DEPLOY_DIR)" ]; then \
-		mkdir -p $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data/keys; \
-		chmod 0755 $(DEPLOY_DIR)/app/static $(DEPLOY_DIR)/app/static/uploads 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type d -exec chmod 0755 {} + 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery -type f -exec chmod 0644 {} + 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type d -exec chmod 0750 {} + 2>/dev/null || true; \
-		find $(DEPLOY_DIR)/app/static/uploads/raw_covers -type f -exec chmod 0640 {} + 2>/dev/null || true; \
-		chmod 0750 $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; \
-		if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 $(DEPLOY_DIR)/app/static/covers $(DEPLOY_DIR)/app/static/gallery $(DEPLOY_DIR)/app/static/uploads/raw_covers $(DEPLOY_DIR)/exports $(DEPLOY_DIR)/data 2>/dev/null || true; fi; \
-		if [ -d "$(DEPLOY_DIR)/data/federation_keys" ]; then chmod 0700 "$(DEPLOY_DIR)/data/federation_keys" 2>/dev/null || true; find "$(DEPLOY_DIR)/data/federation_keys" -type f -exec chmod 0600 {} + 2>/dev/null || true; fi; \
-		if [ -d "$(DEPLOY_DIR)/data/keys" ]; then if [ "$$(id -u)" -eq 0 ]; then chown -R 10001:10001 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; chmod 0700 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; else chmod 1777 "$(DEPLOY_DIR)/data/keys" 2>/dev/null || true; fi; chmod 0600 $(DEPLOY_DIR)/data/keys/*.pem 2>/dev/null || true; fi; \
+		bash scripts/ensure_mount_perms.sh "$(DEPLOY_DIR)"; \
 	fi
 	@if command -v python3 >/dev/null 2>&1 && [ -f scripts/sync_deploy_dir.py ]; then \
 		python3 scripts/sync_deploy_dir.py $(CURDIR) $(DEPLOY_DIR); \

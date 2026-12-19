@@ -162,6 +162,7 @@ For detailed configuration and development setup, continue reading below. For de
 - **PostgreSQL 18-alpine+** - Can be run via Docker (recommended) or installed locally
 - **Docker & Docker Compose** - For containerized deployment
 - **Git** - For version control
+- **`acl` (`setfacl`)** *(recommended on Linux hosts)* - Enables least-privilege POSIX ACL bind-mount sharing between non-root host operators (e.g., UID `1000`) and container `appuser` (UID `10001`) without `chmod -R a+rwX` (`sudo apt-get install -y acl` on Debian/Ubuntu)
 
 ## Docker Installation
 
@@ -175,7 +176,24 @@ Docker is required to run the PostgreSQL database in a container.
   colima start
   ```
 
-- **Ubuntu**: Follow the instructions to install [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) and the [Docker Compose plugin](https://docs.docker.com/compose/install/linux/).
+- **Ubuntu**: Follow the instructions to install [Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) and the [Docker Compose plugin](https://docs.docker.com/compose/install/linux/). For non-root Linux deployments, also install the `acl` package so `make ensure-mount-perms` can grant container UID `10001` access via POSIX ACLs:
+
+  ```bash
+  sudo apt-get update && sudo apt-get install -y acl
+  ```
+
+### Non-Root Linux Upgrade Remediation (`v1.4.0+`)
+
+If upgrading a non-root Linux host (e.g., UID `1000`) and `web`/`worker` fail container writability checks on host-owned bind mounts (or on `app/static/feedback_screenshots` created by Docker as `root`/`nobody`), install `acl`, reclaim ownership of any third-party-owned empty directories, and re-run `make ensure-mount-perms`:
+
+```bash
+sudo apt-get update && sudo apt-get install -y acl
+# Only if a directory is owned by root/nobody instead of your user or UID 10001:
+sudo chown -R "$(id -un):$(id -gn)" app/static/feedback_screenshots
+make ensure-mount-perms
+```
+
+Directories already owned by container UID `10001` (such as an existing production tree) are left untouched by `make ensure-mount-perms`.
 
 After installation, make sure the Docker daemon is running.
 
@@ -262,7 +280,7 @@ After installation, make sure the Docker daemon is running.
      - [upcdatabase.org](https://upcdatabase.org/) (Tier 1a Open Data)
      - [upcitemdb.com](https://upcitemdb.com/) (Tier 1b high-quality data)
      - [Allegro Developer](https://apps.developer.allegro.pl/) (Tier 2 retail resolve & covers)
-       > **Allegro Setup Note:** The Allegro Developer portal requires you to select _at least one_ permission, such as **`allegro:api:sale:offers:read`**. Set the **Redirect URI** to `http://localhost`.
+       > **Allegro Setup Note:** The Allegro Developer portal requires you to select *at least one* permission, such as **`allegro:api:sale:offers:read`**. Set the **Redirect URI** to `http://localhost`.
        > **⚠️ IMPORTANT:** Allegro requires "User Context" for search. After setting your `CLIENT_ID` and `CLIENT_SECRET` in `.env`, authenticate via the web UI device flow (`/allegro/device-flow` in Admin Settings) or run the authentication script once:
        >
        > ```bash

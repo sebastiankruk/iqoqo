@@ -387,7 +387,7 @@ ERROR: Storage volume writability verification failed.
 ```
 
 **Cause:**
-Backend services run as unprivileged `appuser` (UID 10001, GID 10001). When host bind mounts (`./app/static/covers`, `./app/static/gallery`, `./app/static/uploads/raw_covers`, `./exports`, `./data`) are created with default host permissions (`0755` owned by UID 1000 or `root`), the container user cannot create or modify files.
+Backend services run as unprivileged `appuser` (UID 10001, GID 10001). When host bind mounts (`./app/static/covers`, `./app/static/gallery`, `./app/static/uploads/raw_covers`, `./app/static/feedback_screenshots`, `./exports`, `./data`, `./data/keys`, `./data/federation_keys`) are created with default host permissions (`0755` owned by UID 1000 or `root`), the container user cannot create or modify files.
 
 **Diagnostic:**
 Run `make status` to inspect active container mount permissions:
@@ -403,18 +403,30 @@ Look for `Mount permissions` under the `Covers` section.
 
 **Resolution:**
 
-1. **Automated Fix:**
-   Run the Makefile target to ensure all bind-mount paths exist and possess permissive write access:
+1. **Automated Fix (POSIX ACLs on Linux, root `chown` when run as root):**
+   Install the `acl` package on non-root Linux hosts so least-privilege POSIX ACLs can be applied, then run the Makefile target (delegates to `scripts/ensure_mount_perms.sh`):
 
    ```bash
+   # Debian/Ubuntu (recommended for non-root Linux hosts):
+   sudo apt-get update && sudo apt-get install -y acl
+
    make ensure-mount-perms
    ```
 
-2. **Manual Host Remediation:**
-   Alternatively, grant write permissions directly on the host:
+   This grants `u:10001:rwx` (plus default ACLs for the host user and UID `10001`, and `m::rwx` after base `chmod`) on host-owned writable directories, leaves directories already owned by UID `10001` untouched, and preserves `data/keys` and `data/federation_keys` isolation. When `setfacl` is unavailable (e.g., macOS or minimal Linux), it warns on Linux and falls back to sticky `1777` on host-owned writable directories.
+
+2. **Manual Host Remediation (Third-Party-Owned Directories):**
+   If `make ensure-mount-perms` reports a directory owned by a third-party UID (e.g., `root` or `nobody`) that lacks write access for UID `10001`, reclaim ownership as your host user and re-run `make ensure-mount-perms` (or apply `setfacl` directly):
 
    ```bash
-   chmod -R a+rwX app/static/covers app/static/gallery app/static/uploads/raw_covers exports data
+   sudo chown -R "$(id -un):$(id -gn)" app/static/feedback_screenshots
+   make ensure-mount-perms
+
+   # Or grant POSIX ACLs directly on specific host-owned paths (no chmod -R a+rwX;
+   # omit -R on data/ so data/keys and data/federation_keys stay isolated at 0700/0600):
+   setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:"$(id -u)":rwx,m::rwx \
+     app/static/covers app/static/gallery app/static/uploads/raw_covers \
+     app/static/feedback_screenshots exports data
    ```
 
 3. **Restart Containers:**
