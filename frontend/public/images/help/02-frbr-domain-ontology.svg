@@ -16,7 +16,7 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1080" width="1600" height="1080" role="img" aria-labelledby="bp2-title bp2-desc">
-  <title id="bp2-title">Blueprint 2 — FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions (iqoqo v1.4.1)</title>
+  <title id="bp2-title">Blueprint 2 — FRBR &amp; FRBRoo Four-Tier Ontology &amp; Domain Extensions (iqoqo v1.4.2)</title>
   <desc id="bp2-desc">Domain class and conceptual ER diagram showing the four-tier WEMI backbone (F1 Work, F2 Expression, F3 Manifestation, F5 Item with Household and UserItemReadingState), WorkSeriesMembership decimal sequence and scoped schema:CreativeWorkSeries/ListItem, and 4-tier Linked Open Data.</desc>
   <defs>
     <pattern id="grid2" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -58,7 +58,7 @@
   <text x="36" y="62" class="font-sans subtitle">WEMI Backbone (F1 Work -&gt; F2 Expression -&gt; F3 Manifestation -&gt; F5 Item) • Decimal Multi-Series (C189), Household Reading States (C190) &amp; 4-Tier LOD</text>
   <rect x="1392" y="20" width="172" height="32" rx="16" fill="#273647"/>
   <circle cx="1410" cy="36" r="4" fill="#ea580c"/>
-  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.4.1</text>
+  <text x="1422" y="40" class="font-sans" font-size="12" font-weight="700" fill="#ffffff">iqoqo v1.4.2</text>
 
   <!-- LEFT ZONE: DOMAIN EXTENSIONS -->
   <rect x="36" y="84" width="404" height="914" rx="14" fill="#f3efe6" stroke="#c8bfb0" stroke-width="1.2" stroke-dasharray="5 3"/>
