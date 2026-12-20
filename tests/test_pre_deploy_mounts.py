@@ -328,3 +328,48 @@ def test_prepare_deploy_mounts_root_chowns_without_setfacl(tmp_path: Path, monke
     assert fed_keys_dir.stat().st_mode & 0o777 == 0o700
     assert pem_file.stat().st_mode & 0o777 == 0o600
     assert not run_calls
+
+
+def test_prepare_deploy_mounts_sets_traversal_under_strict_umask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/static and app/static/uploads stay traversable for UID 10001 under umask 0077."""
+    monkeypatch.setattr("scripts.pre_deploy_mounts.platform.system", lambda: "Linux")
+    monkeypatch.setattr("scripts.pre_deploy_mounts.shutil.which", lambda _cmd: None)
+    old_umask = os.umask(0o077)
+    try:
+        assert prepare_deploy_mounts(tmp_path) == 0
+    finally:
+        os.umask(old_umask)
+
+    assert (tmp_path / "app" / "static").stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "app" / "static" / "uploads").stat().st_mode & 0o777 == 0o755
+
+
+def test_prepare_deploy_mounts_skips_symlinked_pem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A symlinked *.pem must never be chmod'ed (would change the link target)."""
+    monkeypatch.setattr("scripts.pre_deploy_mounts.platform.system", lambda: "Linux")
+    monkeypatch.setattr("scripts.pre_deploy_mounts.shutil.which", lambda _cmd: None)
+    keys_dir = tmp_path / "data" / "keys"
+    keys_dir.mkdir(parents=True)
+    os.chmod(keys_dir, 0o700)
+    outside = tmp_path / "outside_secret.txt"
+    outside.write_text("x", encoding="utf-8")
+    os.chmod(outside, 0o644)
+    (keys_dir / "linked.pem").symlink_to(outside)
+
+    assert prepare_deploy_mounts(tmp_path) == 0
+    assert outside.stat().st_mode & 0o777 == 0o644
+
+
+def test_ownership_hint_shell_quotes_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The sudo chown remediation hint quotes paths containing spaces."""
+    from scripts import pre_deploy_mounts as mod
+
+    monkeypatch.setattr(mod.Path, "stat", lambda self, **_kw: MagicMock(st_uid=65534), raising=False)
+    spaced = tmp_path / "dir with space"
+    spaced.mkdir()
+    mod._ensure_writable_dir_perms(
+        spaced, 0o750, is_linux=True, host_uid=os.getuid() + 1, setfacl_bin=None, warned_no_acl=[False]
+    )
+    err = capsys.readouterr().err
+    assert "sudo chown -R" in err
+    assert f"'{spaced}'" in err

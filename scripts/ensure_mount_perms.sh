@@ -18,14 +18,32 @@
 # appuser (UID 10001, GID 10001) and nginx (read-only on covers/gallery)
 # without requiring unsafe `chmod -R a+rwX`.
 #
-# Usage: scripts/ensure_mount_perms.sh [target_dir]
+# Usage: scripts/ensure_mount_perms.sh [--force] [target_dir]
+#
+#   --force  Bypass the ACL fast-skip so every file is re-normalised (used by
+#            restore.sh: files extracted under `umask 077` inside directories
+#            that already carry the expected top-level ACLs would otherwise be
+#            left unreadable by container UID 10001).
 
 set -euo pipefail
 
 APP_UID=10001
 APP_GID=10001
 
-TARGET_DIR="${1:-.}"
+FORCE=false
+TARGET_ARG=""
+for arg in "$@"; do
+    case "$arg" in
+        --force|--no-skip)
+            FORCE=true
+            ;;
+        *)
+            TARGET_ARG="$arg"
+            ;;
+    esac
+done
+
+TARGET_DIR="${TARGET_ARG:-.}"
 if [ ! -d "$TARGET_DIR" ]; then
     echo "ERROR: Target directory '$TARGET_DIR' does not exist." >&2
     exit 1
@@ -79,7 +97,7 @@ third_party_dir_writable_by_app() {
     local dir="$1"
     local mode other_digit acl_out
     if [ "$HAS_GETFACL" = true ]; then
-        acl_out="$(getfacl -c "$dir" 2>/dev/null || true)"
+        acl_out="$(getfacl -nc "$dir" 2>/dev/null || true)"
         if printf '%s\n' "$acl_out" | grep -qx "user:${APP_UID}:rwx" && \
            printf '%s\n' "$acl_out" | grep -qE "^mask::rwx"; then
             return 0
@@ -100,8 +118,9 @@ dir_has_expected_acls() {
     local dir="$1"
     local expected_other="$2"
     local acl_out
+    [ "$FORCE" = false ] || return 1
     [ "$HAS_GETFACL" = true ] || return 1
-    acl_out="$(getfacl -c "$dir" 2>/dev/null || true)"
+    acl_out="$(getfacl -nc "$dir" 2>/dev/null || true)"
     [ -n "$acl_out" ] || return 1
     printf '%s\n' "$acl_out" | grep -qx "user:${APP_UID}:rwx" && \
         printf '%s\n' "$acl_out" | grep -qx "mask::rwx" && \
@@ -234,6 +253,8 @@ prepare_dir_root() {
         return 0
     fi
     if [ ! -d "$dir" ]; then
+        echo "ERROR: Required mount directory '$dir' does not exist and could not be created." >&2
+        HAD_ERROR=1
         return 0
     fi
 

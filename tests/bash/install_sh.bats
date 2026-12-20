@@ -21,6 +21,7 @@ setup() {
   export TARGET_DIR="${TEST_TEMP_DIR}/deploy_target"
   export CURL_LOG="${TEST_TEMP_DIR}/curl.log"
   export PY_LOG="${TEST_TEMP_DIR}/py.log"
+  export ENSURE_PERMS_SRC="${BATS_TEST_DIRNAME}/../../scripts/ensure_mount_perms.sh"
   mkdir -p "${MOCK_BIN}" "${TARGET_DIR}"
 }
 
@@ -66,6 +67,13 @@ if [[ "$url" == *"/nonexistent-branch/"* && "$url" == *"iqoqo_installer.py" ]]; 
   exit 22
 fi
 mkdir -p "$(dirname "$out")"
+if [[ "$url" == *"/scripts/ensure_mount_perms.sh" ]]; then
+  if [[ -n "${ENSURE_PERMS_SRC:-}" && -f "${ENSURE_PERMS_SRC}" ]]; then
+    cp "${ENSURE_PERMS_SRC}" "$out"
+    exit 0
+  fi
+  exit 22
+fi
 printf '#!/usr/bin/env python3\n' > "$out"
 exit 0
 EOF
@@ -227,7 +235,7 @@ EOF
   printf 'img' > "${TARGET_DIR}/app/static/covers/book.jpg"
 
   local cmd
-  for cmd in bash mkdir chmod chown find stat id dirname grep cat printf; do
+  for cmd in bash mkdir chmod chown find stat id dirname grep cat printf mktemp cp rm sed tr basename; do
     ln -s "$(command -v "$cmd")" "${no_acl_bin}/${cmd}"
   done
   ln -s "${MOCK_BIN}/python3" "${no_acl_bin}/python3"
@@ -238,7 +246,7 @@ echo "Linux"
 EOF
   chmod +x "${no_acl_bin}/uname"
 
-  run env -i PATH="${no_acl_bin}" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" \
+  run env -i PATH="${no_acl_bin}" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" ENSURE_PERMS_SRC="${ENSURE_PERMS_SRC}" \
     "${no_acl_bin}/bash" "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
 
   [ "$status" -eq 0 ]
@@ -325,4 +333,42 @@ EOF
   [ "$(get_octal_mode "${TARGET_DIR}/data/federation_keys")" = "700" ]
   [ "$(get_octal_mode "${TARGET_DIR}/data/federation_keys/actor.pem")" = "600" ]
   [ "$(get_octal_mode "${TARGET_DIR}/app/static/feedback_screenshots")" = "750" ]
+}
+
+@test "install.sh fetches ensure_mount_perms.sh from the matching ref instead of embedding it" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  mkdir -p "${standalone_dir}"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" \
+    bash "${standalone_dir}/install.sh" -d "${TARGET_DIR}" -b "release/1.4.2" --non-interactive
+  [ "$status" -eq 0 ]
+  grep -q 'sebastiankruk/iqoqo/release/1.4.2/scripts/ensure_mount_perms.sh' "${CURL_LOG}"
+  [ -d "${TARGET_DIR}/data/federation_keys" ]
+}
+
+@test "install.sh rejects a fetched helper that fails bash -n and uses the minimal fallback" {
+  setup_common_mocks
+  seed_target_manifests
+
+  local standalone_dir="${TEST_TEMP_DIR}/standalone"
+  local bad_helper="${TEST_TEMP_DIR}/bad_helper.sh"
+  mkdir -p "${standalone_dir}"
+  cp "${BATS_TEST_DIRNAME}/../../scripts/install.sh" "${standalone_dir}/install.sh"
+  printf 'if then fi (((\n' > "${bad_helper}"
+
+  run env PATH="${MOCK_BIN}:$PATH" CURL_LOG="${CURL_LOG}" PY_LOG="${PY_LOG}" ENSURE_PERMS_SRC="${bad_helper}" \
+    bash "${standalone_dir}/install.sh" -d "${TARGET_DIR}" --non-interactive
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "minimal mount setup" ]]
+  [ -d "${TARGET_DIR}/data/keys" ]
+  [ -d "${TARGET_DIR}/app/static/feedback_screenshots" ]
+}
+
+@test "install.sh no longer embeds a duplicate ACL helper" {
+  run grep -c 'setfacl' "${BATS_TEST_DIRNAME}/../../scripts/install.sh"
+  [ "$output" -le 2 ]
 }

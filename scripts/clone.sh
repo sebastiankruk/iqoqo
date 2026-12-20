@@ -298,6 +298,9 @@ else
         chown -R 10001:10001 "${DST_DIR}/app/static" "${DST_DIR}/exports" 2>/dev/null || true
     fi
     chmod 0755 "${DST_DIR}/app/static" 2>/dev/null || true
+    if [ "$(id -u)" -ne 0 ] && [ "$(uname -s)" = "Linux" ] && ! command -v setfacl >/dev/null 2>&1; then
+        echo "⚠️  'setfacl' (acl package) is not installed; run 'sudo apt-get install -y acl' and 'make ensure-mount-perms' so container UID 10001 can access cloned directories." >&2
+    fi
 fi
 
 echo "🎉 Data clone complete from '$SRC_NAME' to '$DST_NAME'!"

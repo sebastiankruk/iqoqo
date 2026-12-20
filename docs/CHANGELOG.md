@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Celery worker deadlock & health probe 429s (`fix-celery-app-lock-deadlock`)**:
+  - Made `ContextTask._app_lock` reentrant (`threading.RLock`) so a fresh Celery worker can run `get_app() -> create_app() -> init_celery()` without self-deadlocking (previously hung until the 540s soft time limit, leaving cover/FTS/taxonomy/token tasks unexecuted).
+  - Exempted `GET /api/health` from Flask-Limiter so container/orchestrator probes never receive HTTP 429; the expensive `?check_drift=1` path remains protected by `X-Deploy-Token`.
+  - Added `tests/test_celery_app_lock_deadlock.py` regression coverage for cold-start/concurrent `get_app()` and health-probe exemption.
+
 ## [1.4.1] - 2026-12-18
 
 ### Fixed

@@ -19,7 +19,7 @@
 #
 # Restores:
 #   1. PostgreSQL full database dump (including public, auth, social, federation schemas)
-#   2. Uploaded assets (covers, gallery, raw_covers)
+#   2. Uploaded assets (covers, gallery, raw_covers, feedback_screenshots)
 #   3. Instance cryptographic keys (data/federation_keys with 0700/0600 permissions)
 
 set -euo pipefail
@@ -196,17 +196,19 @@ done < <(find "${UNPACKED_DIR}" -maxdepth 1 -type f -name "*_*.tar.gz" -print0 2
 MOUNT_PERMS_SCRIPT="$(dirname "$0")/ensure_mount_perms.sh"
 if [ -f "${MOUNT_PERMS_SCRIPT}" ] && { [ "$(id -u)" -eq 0 ] || command -v setfacl >/dev/null 2>&1; }; then
     log "🔐 Applying mount and key permissions via scripts/ensure_mount_perms.sh..."
-    bash "${MOUNT_PERMS_SCRIPT}" "${PROJECT_ROOT}"
+    # --force: files extracted under `umask 077` inside directories that already
+    # carry the expected ACLs must still be normalised for container UID 10001.
+    bash "${MOUNT_PERMS_SCRIPT}" --force "${PROJECT_ROOT}"
     for key_rel in "data/keys" "data/federation_keys"; do
         if [ -d "${PROJECT_ROOT}/${key_rel}" ]; then
-            log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
+            log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel}) - base mode, other::---; a POSIX ACL mask may display 0770/0660 for UID 10001."
         fi
     done
 else
-    if [ -d "${PROJECT_ROOT}/app/static" ]; then
+    if [ -d "${PROJECT_ROOT}/app/static" ] && [ ! -L "${PROJECT_ROOT}/app/static" ]; then
         chmod 0755 "${PROJECT_ROOT}/app/static" 2>/dev/null || true
     fi
-    if [ -d "${PROJECT_ROOT}/app/static/uploads" ]; then
+    if [ -d "${PROJECT_ROOT}/app/static/uploads" ] && [ ! -L "${PROJECT_ROOT}/app/static/uploads" ]; then
         chmod 0750 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
         if [ "$(id -u)" -eq 0 ]; then
             chown 10001:10001 "${PROJECT_ROOT}/app/static/uploads" 2>/dev/null || true
@@ -214,7 +216,7 @@ else
     fi
     for media_rel in "app/static/covers" "app/static/gallery"; do
         media_dir="${PROJECT_ROOT}/${media_rel}"
-        if [ -d "${media_dir}" ]; then
+        if [ -d "${media_dir}" ] && [ ! -L "${media_dir}" ]; then
             log "🔓 Setting nginx & container readable media permissions on ${media_rel} (0755/0644)..."
             if [ "$(id -u)" -eq 0 ]; then
                 chown -R 10001:10001 "${media_dir}" 2>/dev/null || true
@@ -224,7 +226,7 @@ else
         fi
     done
     raw_covers_dir="${PROJECT_ROOT}/app/static/uploads/raw_covers"
-    if [ -d "${raw_covers_dir}" ]; then
+    if [ -d "${raw_covers_dir}" ] && [ ! -L "${raw_covers_dir}" ]; then
         log "🔓 Setting container-readable media permissions on app/static/uploads/raw_covers (0750/0640)..."
         if [ "$(id -u)" -eq 0 ]; then
             chown -R 10001:10001 "${raw_covers_dir}" 2>/dev/null || true
@@ -233,7 +235,7 @@ else
         find "${raw_covers_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
     fi
     feedback_dir="${PROJECT_ROOT}/app/static/feedback_screenshots"
-    if [ -d "${feedback_dir}" ]; then
+    if [ -d "${feedback_dir}" ] && [ ! -L "${feedback_dir}" ]; then
         log "🔒 Setting container-only permissions on app/static/feedback_screenshots (0750/0640)..."
         if [ "$(id -u)" -eq 0 ]; then
             chown -R 10001:10001 "${feedback_dir}" 2>/dev/null || true
@@ -242,8 +244,18 @@ else
         find "${feedback_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
     fi
 
+    exports_dir="${PROJECT_ROOT}/exports"
+    if [ -d "${exports_dir}" ] && [ ! -L "${exports_dir}" ]; then
+        log "🔒 Setting container-only permissions on exports (0750/0640)..."
+        if [ "$(id -u)" -eq 0 ]; then
+            chown -R 10001:10001 "${exports_dir}" 2>/dev/null || true
+        fi
+        find "${exports_dir}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+        find "${exports_dir}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+    fi
+
     # 4. Enforce strict permissions on restored federation keys (0700/0600, UID 10001)
-    if [ -d "${PROJECT_ROOT}/data" ]; then
+    if [ -d "${PROJECT_ROOT}/data" ] && [ ! -L "${PROJECT_ROOT}/data" ]; then
         chmod 0750 "${PROJECT_ROOT}/data" 2>/dev/null || true
         if [ "$(id -u)" -eq 0 ]; then
             chown 10001:10001 "${PROJECT_ROOT}/data" 2>/dev/null || true
@@ -251,7 +263,7 @@ else
     fi
     for key_rel in "data/keys" "data/federation_keys"; do
         key_dir="${PROJECT_ROOT}/${key_rel}"
-        if [ -d "${key_dir}" ]; then
+        if [ -d "${key_dir}" ] && [ ! -L "${key_dir}" ]; then
             log "🔒 Enforcing secure permissions on ${key_rel}..."
             if [ "$(id -u)" -eq 0 ]; then
                 chown -R 10001:10001 "${key_dir}" 2>/dev/null || true

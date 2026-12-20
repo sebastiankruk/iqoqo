@@ -33,7 +33,10 @@ class ContextTask(Task):  # type: ignore[misc]
     """Celery task that automatically ensures an active Flask application context."""
 
     _flask_app = None
-    _app_lock = threading.Lock()
+    # Reentrant: get_app() -> create_app() -> init_celery() re-acquires this
+    # lock on the same thread; a plain Lock deadlocked the first task of a
+    # fresh worker until SoftTimeLimitExceeded.
+    _app_lock = threading.RLock()
 
     @classmethod
     def get_app(cls):

@@ -1004,3 +1004,14 @@ EOF
   [ "$(stat -c '%a' "${proj}/data/federation_keys/actor.pem")" = "600" ]
 }
 
+
+@test "scripts/restore.sh forces ACL normalisation and guards exports and symlinks in its fallback" {
+  grep -q 'ensure_mount_perms.sh\|MOUNT_PERMS_SCRIPT}" --force' scripts/restore.sh
+  grep -qF 'bash "${MOUNT_PERMS_SCRIPT}" --force "${PROJECT_ROOT}"' scripts/restore.sh
+  grep -qF 'exports_dir="${PROJECT_ROOT}/exports"' scripts/restore.sh
+  grep -qF '[ ! -L "${exports_dir}" ]' scripts/restore.sh
+  grep -qF '[ ! -L "${feedback_dir}" ]' scripts/restore.sh
+  grep -qF '[ ! -L "${key_dir}" ]' scripts/restore.sh
+  grep -q 'feedback_screenshots)' scripts/restore.sh
+  grep -qF 'other::---' scripts/restore.sh
+}

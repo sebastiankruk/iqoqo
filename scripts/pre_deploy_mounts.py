@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -116,7 +117,7 @@ def _ensure_writable_dir_perms(
     if owner_uid != host_uid:
         print(
             f"⚠️ Warning: '{target_dir}' is owned by UID {owner_uid} (not current UID {host_uid} or {APP_UID}). "
-            f"Run 'sudo chown -R {host_uid}:{os.getgid()} {target_dir}' if container writes fail.",
+            f"Run 'sudo chown -R {host_uid}:{os.getgid()} {shlex.quote(str(target_dir))}' if container writes fail.",
             file=sys.stderr,
         )
         return
@@ -241,6 +242,37 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
             except OSError as exc:
                 errors.append(f"Cannot create mount directory '{target_dir}': {exc}")
 
+    # 4b. Parent traversal: bind mounts below app/static must be reachable by UID 10001
+    # even when the process runs under a strict umask (0027/0077) that made
+    # mkdir(parents=True) create these parents unreadable.
+    for parent_rel, parent_mode, parent_acl in (
+        ("app/static", 0o755, None),
+        ("app/static/uploads", 0o750, f"u:{APP_UID}:rx,m::rx"),
+    ):
+        parent_dir = deploy_dir / parent_rel
+        if parent_dir.is_symlink() or not parent_dir.is_dir():
+            continue
+        try:
+            if host_uid not in (0, parent_dir.stat().st_uid):
+                continue
+            if parent_acl and is_linux and setfacl_bin and host_uid != 0:
+                os.chmod(parent_dir, parent_mode)
+                result = subprocess.run(
+                    [setfacl_bin, "-m", parent_acl, str(parent_dir)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                if result.returncode != 0:
+                    os.chmod(parent_dir, 0o755)
+            elif parent_acl and host_uid == 0:
+                os.chown(parent_dir, APP_UID, APP_GID)
+                os.chmod(parent_dir, parent_mode)
+            else:
+                os.chmod(parent_dir, 0o755)
+        except OSError as exc:
+            print(f"⚠️ Warning: Could not set traversal mode on {parent_dir}: {exc}", file=sys.stderr)
+
     # 5. Protect actor key directories (data/keys, data/federation_keys): 0700 + ACL when setfacl exists, else sticky 1777 fallback
     for key_rel in ("data/keys", "data/federation_keys"):
         keys_dir = deploy_dir / key_rel
@@ -254,6 +286,8 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
                 warned_no_acl=warned_no_acl,
             )
             for pem in keys_dir.glob("*.pem"):
+                if pem.is_symlink():
+                    continue
                 try:
                     if host_uid in (0, pem.stat().st_uid):
                         os.chmod(pem, 0o600)
