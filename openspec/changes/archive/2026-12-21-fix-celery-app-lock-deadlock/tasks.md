@@ -19,5 +19,5 @@
 ## 4. Release and rollout
 
 - [x] 4.1 Add `docs/CHANGELOG.md` entry for 1.4.2
-- [ ] 4.2 `make secret-scan`, commit (Conventional Commits), push `release/1.4.2`
-- [ ] 4.3 Deploy to prod, restart worker/beat/web, run covers recheck backfill, confirm in OpenObserve
+- [x] 4.2 `make secret-scan`, commit (Conventional Commits), push `release/1.4.2` (secret-scan clean; pushed)
+- [ ] 4.3 Deploy to prod, restart worker/beat/web, run covers recheck backfill, confirm in OpenObserve (DEFERRED: operator-run on prod after the 1.4.2 release; verify with make status + OpenObserve)
