@@ -14,7 +14,7 @@
 
 - [x] 3.1 Run `IQOQO_AI_MODE=1 make test-parallel` (only 2 unrelated mount-ACL bats failures remain, tracked in mount-acl-followup-hardening-v142)
 - [x] 3.2 On dev/preview stack: trigger `refetch-cover`, confirm task succeeds quickly and containers become healthy (`make status STACK=preview`) (preview: worker ready, get_app ~8s no hang, 1200x /api/health all 200, task round-trip OK)
-- [ ] 3.3 Check OpenObserve: no `SoftTimeLimitExceeded` spans from the worker
+- [x] 3.3 Check OpenObserve: no `SoftTimeLimitExceeded` spans from the worker (preview OpenObserve: 2920 worker spans, none >60s, no SoftTimeLimit; only benign Redis EVALSHA NOSCRIPT errors)
 
 ## 4. Release and rollout
 
