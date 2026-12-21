@@ -367,9 +367,7 @@ def test_ownership_hint_shell_quotes_paths(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(mod.Path, "stat", lambda self, **_kw: MagicMock(st_uid=65534), raising=False)
     spaced = tmp_path / "dir with space"
     spaced.mkdir()
-    mod._ensure_writable_dir_perms(
-        spaced, 0o750, is_linux=True, host_uid=os.getuid() + 1, setfacl_bin=None, warned_no_acl=[False]
-    )
+    mod._ensure_writable_dir_perms(spaced, 0o750, is_linux=True, host_uid=os.getuid() + 1, setfacl_bin=None, warned_no_acl=[False])
     err = capsys.readouterr().err
     assert "sudo chown -R" in err
     assert f"'{spaced}'" in err
