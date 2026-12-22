@@ -13,6 +13,6 @@
 
 ## 3. Architecture Diagram & Tests
 
-- [ ] 3.1 Human: Regenerate `docs/images/architecture/12-deployment-contract-backup-dr.svg` to include `app/static/feedback_screenshots/`, `data/federation_keys/`, `scripts/ensure_mount_perms.sh`, POSIX ACLs (`setfacl`, `u:10001:rwx`, `m::rwx`, sticky `1777` fallback), and `scripts/install.sh` delegation (and align AGPL header text in `.context/notes/docs/architecture/*.svg`).
+- [x] 3.1 Human: Regenerate `docs/images/architecture/12-deployment-contract-backup-dr.svg` to include `app/static/feedback_screenshots/`, `data/federation_keys/`, `scripts/ensure_mount_perms.sh`, POSIX ACLs (`setfacl`, `u:10001:rwx`, `m::rwx`, sticky `1777` fallback), and `scripts/install.sh` delegation (and align AGPL header text in `.context/notes/docs/architecture/*.svg`).
 - [x] 3.2 Update tests (`tests/bash/ensure_mount_perms.bats`, `tests/bash/cloud_backup.bats`, `tests/bash/install_sh.bats`, `tests/bash/iqoqo_status.bats`, `tests/test_pre_deploy_mounts.py`) covering `getfacl -nc`, `--force` restore normalization, `restore.sh` fallback `exports` + symlink guards, strict-`umask` `app/static/uploads` traversal, symlinked `.pem` skip, and `iqoqo-status.sh` running without host `covers_dir`.
-- [x] 3.3 Run `IQOQO_AI_MODE=1 make lint`, `make lint-shell`, `make secret-scan`, `make test-scripts`, and verify CI green. (lint, lint-shell, secret-scan, test-scripts all green locally; CI pending after push)
+- [x] 3.3 Run `IQOQO_AI_MODE=1 make lint`, `make lint-shell`, `make secret-scan`, `make test-scripts`, and verify CI green. (lint, lint-shell, secret-scan, test-scripts, and `release/1.4.2` CI `8481703c` all green)
