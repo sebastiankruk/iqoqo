@@ -1,7 +1,8 @@
 # celery-worker-app-context Specification
 
 ## Purpose
-TBD - created by archiving change fix-celery-app-lock-deadlock. Update Purpose after archive.
+
+Deadlock-free lazy Flask application bootstrap and soft-time-limit observability for Celery `ContextTask` workers.
 
 ## Requirements
 

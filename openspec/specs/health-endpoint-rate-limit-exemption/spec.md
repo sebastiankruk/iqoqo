@@ -1,7 +1,8 @@
 # health-endpoint-rate-limit-exemption Specification
 
 ## Purpose
-TBD - created by archiving change fix-celery-app-lock-deadlock. Update Purpose after archive.
+
+Exempt `GET /api/health` from Flask-Limiter request limits so container and orchestrator liveness probes never receive HTTP 429.
 
 ## Requirements
 
