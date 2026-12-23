@@ -105,3 +105,76 @@ teardown() {
   run grep -F '0640' scripts/ensure_mount_perms.sh
   [ "$status" -eq 0 ]
 }
+
+@test "clone.sh does not DROP destination DB when source pg_dump fails (e.g. too many clients)" {
+  local src_dir="${TEST_TEMP_DIR}/src_dump_fail"
+  local dst_dir="${TEST_TEMP_DIR}/dst_dump_fail"
+  local mock_bin="${TEST_TEMP_DIR}/mock_bin"
+  local call_log="${TEST_TEMP_DIR}/calls.log"
+  mkdir -p "${src_dir}" "${dst_dir}" "${mock_bin}"
+  : > "${call_log}"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${src_dir}/.env.prod"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${dst_dir}/.env.preview"
+
+  cat > "${mock_bin}/docker" <<EOF
+#!/bin/bash
+echo "docker \$*" >> "${call_log}"
+if [[ "\$*" == *" ps -q db"* ]]; then
+  echo "mock-db-container"
+  exit 0
+fi
+if [[ "\$*" == *"pg_isready"* ]]; then
+  exit 0
+fi
+if [[ "\$*" == *"pg_dump"* ]]; then
+  echo 'pg_dump: error: connection to server on socket "/run/postgresql/.s.PGSQL.5432" failed: FATAL:  sorry, too many clients already' >&2
+  exit 1
+fi
+exit 0
+EOF
+  chmod +x "${mock_bin}/docker"
+
+  FORCE=1 PATH="${mock_bin}:${PATH}" run bash scripts/clone.sh "${src_dir}" prod "${dst_dir}" preview
+  [ "$status" -ne 0 ]
+  [[ "$output" =~ "too many clients" ]]
+  ! grep -q "DROP DATABASE" "${call_log}"
+  ! grep -q "CREATE DATABASE" "${call_log}"
+}
+
+@test "clone.sh dumps source DB before dropping destination DB and imports from staged file" {
+  local src_dir="${TEST_TEMP_DIR}/src_dump_ok"
+  local dst_dir="${TEST_TEMP_DIR}/dst_dump_ok"
+  local mock_bin="${TEST_TEMP_DIR}/mock_bin_ok"
+  local call_log="${TEST_TEMP_DIR}/calls_ok.log"
+  mkdir -p "${src_dir}" "${dst_dir}" "${mock_bin}"
+  : > "${call_log}"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${src_dir}/.env.prod"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${dst_dir}/.env.preview"
+
+  cat > "${mock_bin}/docker" <<EOF
+#!/bin/bash
+echo "docker \$*" >> "${call_log}"
+if [[ "\$*" == *" ps -q db"* ]]; then
+  echo "mock-db-container"
+  exit 0
+fi
+if [[ "\$*" == *"pg_isready"* ]]; then
+  exit 0
+fi
+if [[ "\$*" == *"pg_dump"* ]]; then
+  echo "CREATE TABLE books (id int);"
+  exit 0
+fi
+exit 0
+EOF
+  chmod +x "${mock_bin}/docker"
+
+  FORCE=1 PATH="${mock_bin}:${PATH}" run bash scripts/clone.sh "${src_dir}" prod "${dst_dir}" preview
+  [ "$status" -eq 0 ]
+  local dump_line drop_line
+  dump_line="$(grep -n "pg_dump" "${call_log}" | head -n1 | cut -d: -f1)"
+  drop_line="$(grep -n "DROP DATABASE" "${call_log}" | head -n1 | cut -d: -f1)"
+  [ -n "${dump_line}" ]
+  [ -n "${drop_line}" ]
+  [ "${dump_line}" -lt "${drop_line}" ]
+}
