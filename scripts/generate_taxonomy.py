@@ -337,7 +337,8 @@ def generate_turtle(data: dict) -> str:
         ttl_code.append(f'    rdfs:label "{cat}" ;')
         ttl_code.append(f'    :strategyClass "{info["class"]}" ;')
         ttl_code.append(f'    :waterfallOrder {info["waterfall_order"]} ;')
-        ttl_code.append(f"    :forCategory :MediaCategory{cat_suffix} .")
+        target_category_suffix = "Text" if cat in {"book", "magazine"} else cat_suffix
+        ttl_code.append(f"    :forCategory :MediaCategory{target_category_suffix} .")
     ttl_code.append("")
 
     return "\n".join(ttl_code)

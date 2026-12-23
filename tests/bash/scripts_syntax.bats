@@ -128,4 +128,34 @@
   [ "$status" -eq 0 ]
 }
 
+@test "scripts/install_cli.sh syntax check" {
+  run bash -n scripts/install_cli.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "scripts/codegraph.sh syntax check" {
+  run bash -n scripts/codegraph.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "scripts/archive_ai_memory.sh syntax check" {
+  run bash -n scripts/archive_ai_memory.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "scripts/setup-ios-tools.sh syntax check" {
+  run bash -n scripts/setup-ios-tools.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "deploy/docker-entrypoint.sh syntax check" {
+  run bash -n deploy/docker-entrypoint.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "deploy/migrate-postgres-16-to-18.sh syntax check" {
+  run bash -n deploy/migrate-postgres-16-to-18.sh
+  [ "$status" -eq 0 ]
+}
+
 

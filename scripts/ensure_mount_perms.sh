@@ -18,9 +18,10 @@
 # appuser (UID 10001, GID 10001) and nginx (read-only on covers/gallery)
 # without requiring unsafe `chmod -R a+rwX`.
 #
-# Usage: scripts/ensure_mount_perms.sh [--force] [target_dir]
+# Usage: scripts/ensure_mount_perms.sh [--force|--no-skip] [--] [target_dir]
 #
-#   --force  Bypass the ACL fast-skip so every file is re-normalised (used by
+#   --force, --no-skip
+#            Bypass the ACL fast-skip so every file is re-normalised (used by
 #            restore.sh: files extracted under `umask 077` inside directories
 #            that already carry the expected top-level ACLs would otherwise be
 #            left unreadable by container UID 10001).
@@ -31,24 +32,30 @@ APP_UID=10001
 APP_GID=10001
 
 FORCE=false
+END_OF_OPTS=false
 TARGET_ARG=""
 for arg in "$@"; do
-    case "$arg" in
-        --force|--no-skip)
-            FORCE=true
-            ;;
-        -*)
-            echo "ERROR: Unknown option '$arg'. Usage: $0 [--force] [target_dir]" >&2
-            exit 1
-            ;;
-        *)
-            if [ -n "$TARGET_ARG" ]; then
-                echo "ERROR: Unexpected extra argument '$arg'. Usage: $0 [--force] [target_dir]" >&2
+    if [ "$END_OF_OPTS" = false ]; then
+        case "$arg" in
+            --)
+                END_OF_OPTS=true
+                continue
+                ;;
+            --force|--no-skip)
+                FORCE=true
+                continue
+                ;;
+            -*)
+                echo "ERROR: Unknown option '$arg'. Usage: $0 [--force|--no-skip] [--] [target_dir]" >&2
                 exit 1
-            fi
-            TARGET_ARG="$arg"
-            ;;
-    esac
+                ;;
+        esac
+    fi
+    if [ -n "$TARGET_ARG" ]; then
+        echo "ERROR: Unexpected extra argument '$arg'. Usage: $0 [--force|--no-skip] [--] [target_dir]" >&2
+        exit 1
+    fi
+    TARGET_ARG="$arg"
 done
 
 TARGET_DIR="${TARGET_ARG:-.}"
@@ -56,7 +63,7 @@ if [ ! -d "$TARGET_DIR" ]; then
     echo "ERROR: Target directory '$TARGET_DIR' does not exist." >&2
     exit 1
 fi
-TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
+TARGET_DIR="$(cd -- "$TARGET_DIR" && pwd -P)"
 
 CURRENT_UID="$(id -u)"
 CURRENT_USER="$(id -un)"
@@ -154,6 +161,16 @@ apply_sticky_fallback() {
     local skip_nested_keys="${3:-false}"
     local d f
 
+    if [ "$cls" = "key" ] && [ "$IS_LINUX" = true ]; then
+        echo "ERROR: Sensitive key directory '$dir' requires POSIX ACLs ('setfacl') or root ownership on Linux; refusing sticky 1777 fallback." >&2
+        echo "       Install 'acl' ('sudo apt-get install -y acl') or re-run as root." >&2
+        HAD_ERROR=1
+        while IFS= read -r -d '' f; do
+            chmod 0600 "$f" 2>/dev/null || true
+        done < <(find "$dir" -type f -name '*.pem' -user "$CURRENT_UID" -print0 2>/dev/null || true)
+        return 0
+    fi
+
     warn_missing_acl_once
 
     if [ "$skip_nested_keys" = true ]; then
@@ -236,6 +253,11 @@ apply_acl_to_dir() {
             elif [ "$dir_mode" = "0700" ]; then
                 fallback_cls="key"
             fi
+            if [ "$fallback_cls" = "key" ]; then
+                echo "ERROR: 'setfacl' failed on sensitive key directory '$dir' (filesystem may not support POSIX ACLs); refusing sticky 1777 fallback." >&2
+                HAD_ERROR=1
+                return 0
+            fi
             echo "WARNING: 'setfacl' failed on '$dir' (filesystem may not support POSIX ACLs); applying sticky 1777 fallback." >&2
             apply_sticky_fallback "$dir" "$fallback_cls" false
             return 0
@@ -244,6 +266,10 @@ apply_acl_to_dir() {
             setfacl -m "$dir_acl" "$d" 2>/dev/null || true
         done < <(find "$dir" -mindepth 1 -type d -user "$CURRENT_UID" -print0 2>/dev/null || true)
         while IFS= read -r -d '' f; do
+            if [ "$file_mode" = "0600" ]; then
+                # Strip pre-existing group ACL read/write before raising mask to rw.
+                setfacl -m g::--- "$f" 2>/dev/null || true
+            fi
             setfacl -m "$file_acl" "$f" 2>/dev/null || true
         done < <(find "$dir" -type f -user "$CURRENT_UID" -print0 2>/dev/null || true)
     fi
@@ -267,19 +293,19 @@ prepare_dir_root() {
     fi
 
     if [ "$skip_nested_keys" = true ]; then
-        chown "${APP_UID}:${APP_GID}" "$dir" 2>/dev/null || true
+        chown -P "${APP_UID}:${APP_GID}" "$dir" 2>/dev/null || true
         chmod "$dir_mode" "$dir" 2>/dev/null || true
         while IFS= read -r -d '' f; do
-            chown "${APP_UID}:${APP_GID}" "$f" 2>/dev/null || true
+            chown -P "${APP_UID}:${APP_GID}" "$f" 2>/dev/null || true
             chmod "$file_mode" "$f" 2>/dev/null || true
         done < <(find "$dir" -mindepth 1 -maxdepth 1 -type f -print0 2>/dev/null || true)
         while IFS= read -r -d '' d; do
-            chown -R "${APP_UID}:${APP_GID}" "$d" 2>/dev/null || true
+            chown -RP "${APP_UID}:${APP_GID}" "$d" 2>/dev/null || true
             find "$d" -type d -exec chmod "$dir_mode" {} + 2>/dev/null || true
             find "$d" -type f -exec chmod "$file_mode" {} + 2>/dev/null || true
         done < <(find "$dir" -mindepth 1 -maxdepth 1 -type d ! -name keys ! -name federation_keys -print0 2>/dev/null || true)
     else
-        chown -R "${APP_UID}:${APP_GID}" "$dir" 2>/dev/null || true
+        chown -RP "${APP_UID}:${APP_GID}" "$dir" 2>/dev/null || true
         find "$dir" -type d -exec chmod "$dir_mode" {} + 2>/dev/null || true
         find "$dir" -type f -exec chmod "$file_mode" {} + 2>/dev/null || true
     fi

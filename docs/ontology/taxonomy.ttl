@@ -408,12 +408,12 @@
     rdfs:label "book" ;
     :strategyClass "BookLookupStrategy" ;
     :waterfallOrder 3 ;
-    :forCategory :MediaCategoryBook .
+    :forCategory :MediaCategoryText .
 :LookupStrategyMagazine a :LookupStrategy ;
     rdfs:label "magazine" ;
     :strategyClass "SerialLookupStrategy" ;
     :waterfallOrder 7 ;
-    :forCategory :MediaCategoryMagazine .
+    :forCategory :MediaCategoryText .
 :LookupStrategyBoardGame a :LookupStrategy ;
     rdfs:label "board_game" ;
     :strategyClass "BoardGameLookupStrategy" ;

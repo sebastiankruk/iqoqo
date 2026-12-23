@@ -809,6 +809,7 @@ EOF
   local proj="${TEST_TEMP_DIR}/proj_prod_guard"
   mkdir -p "${proj}/scripts"
   cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  cp scripts/ensure_mount_perms.sh "${proj}/scripts/ensure_mount_perms.sh"
 
   local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_prod"
   mkdir -p "${mock_backup_dir}"
@@ -831,6 +832,7 @@ EOF
   local proj="${TEST_TEMP_DIR}/proj_restore_hardening"
   mkdir -p "${proj}/scripts"
   cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  cp scripts/ensure_mount_perms.sh "${proj}/scripts/ensure_mount_perms.sh"
 
   local docker_log="${TEST_TEMP_DIR}/docker_restore.log"
   cat << 'EOF' > "${TEST_TEMP_DIR}/stub-bin/docker"
@@ -862,10 +864,11 @@ EOF
   [ "$status" -eq 0 ]
   grep -q -- '-e PGUSER=iqoqo_admin' "${docker_log}"
   grep -q -- 'ON_ERROR_STOP=1' "${docker_log}"
-  [ "$(stat -c '%a' "${proj}/app/static/covers")" = "755" ]
-  [ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" = "644" ]
-  [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers")" = "750" ]
-  [ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers/r1.jpg")" = "640" ]
+  # With real POSIX ACLs on Linux, mask::rwx/rw displays as 775/664/770/660 while preserving other:: bits.
+  [[ "$(stat -c '%a' "${proj}/app/static/covers")" =~ ^7[57]5$ ]]
+  [[ "$(stat -c '%a' "${proj}/app/static/covers/c1.jpg")" =~ ^6[46]4$ ]]
+  [[ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers")" =~ ^7[57]0$ ]]
+  [[ "$(stat -c '%a' "${proj}/app/static/uploads/raw_covers/r1.jpg")" =~ ^6[46]0$ ]]
 
   # Verify tar path traversal via symlink or .. entry is rejected before extraction
   local evil_archive="${TEST_TEMP_DIR}/evil_traversal.tar.gz"
@@ -990,7 +993,7 @@ EOF
   tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_noacl
 
   run env PATH="${noacl_bin}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ ! "$output" =~ "Applying mount and key permissions via scripts/ensure_mount_perms.sh" ]]
   [[ "$output" =~ "sudo apt-get install -y acl" ]]
   [[ "$output" =~ "make ensure-mount-perms" ]]
@@ -1040,6 +1043,10 @@ echo Linux
 EOF
   cat > "${mock_bin}/getfacl" <<EOF
 #!/bin/sh
+if [ "\$1" != "-nc" ]; then
+  echo "ERROR: expected getfacl -nc" >&2
+  exit 99
+fi
 dir="\$2"
 other="---"
 case "\$dir" in
@@ -1060,6 +1067,7 @@ EOF
   mkdir -p "${TEST_TEMP_DIR}/force_src/app/static/covers" "${TEST_TEMP_DIR}/force_src/app/static/feedback_screenshots"
   echo "img" > "${TEST_TEMP_DIR}/force_src/app/static/covers/c_new.jpg"
   echo "shot" > "${TEST_TEMP_DIR}/force_src/app/static/feedback_screenshots/s_new.png"
+  chmod 0644 "${TEST_TEMP_DIR}/force_src/app/static/covers/c_new.jpg" "${TEST_TEMP_DIR}/force_src/app/static/feedback_screenshots/s_new.png"
   tar -czf "${mock_backup_dir}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/force_src" app/static/covers app/static/feedback_screenshots
   local archive="${TEST_TEMP_DIR}/restore_force.tar.gz"
   tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_force
@@ -1074,21 +1082,22 @@ EOF
   [[ "$output" =~ "other::---" ]]
 }
 
-@test "scripts/restore.sh fallback normalizes exports, skips symlinks, and warns when helper missing even with setfacl" {
+@test "scripts/restore.sh fallback normalizes exports/data, skips symlinks, and fails closed when helper missing on non-root Linux" {
   local proj="${TEST_TEMP_DIR}/restore_fb_proj"
   local mock_bin="${TEST_TEMP_DIR}/restore_fb_bin"
-  local outside_dir="${TEST_TEMP_DIR}/restore_outside"
+  local outside_fb="${TEST_TEMP_DIR}/restore_outside_fb"
+  local outside_keys="${TEST_TEMP_DIR}/restore_outside_keys"
   local real_uid real_user real_group
   real_uid="$(id -u)"
   real_user="$(id -un)"
   real_group="$(id -gn)"
-  mkdir -p "${proj}/scripts" "${proj}/app/static" "${proj}/data" "${mock_bin}" "${outside_dir}"
-  chmod 0700 "${outside_dir}"
+  mkdir -p "${proj}/scripts" "${proj}/app/static" "${proj}/data" "${mock_bin}" "${outside_fb}" "${outside_keys}"
+  chmod 0755 "${outside_fb}" "${outside_keys}"
   cp scripts/restore.sh "${proj}/scripts/restore.sh"
   chmod +x "${proj}/scripts/restore.sh"
-  # Intentionally omit ensure_mount_perms.sh AND symlink feedback_screenshots & keys
-  ln -s "${outside_dir}" "${proj}/app/static/feedback_screenshots"
-  ln -s "${outside_dir}" "${proj}/data/keys"
+  # Intentionally omit ensure_mount_perms.sh AND symlink feedback_screenshots & keys to non-0700 targets
+  ln -s "${outside_fb}" "${proj}/app/static/feedback_screenshots"
+  ln -s "${outside_keys}" "${proj}/data/keys"
 
   cat > "${mock_bin}/docker" <<'EOF'
 #!/bin/sh
@@ -1116,17 +1125,60 @@ EOF
   local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_fb"
   mkdir -p "${mock_backup_dir}"
   echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261223_120000.sql"
-  mkdir -p "${TEST_TEMP_DIR}/fb_src/exports"
+  mkdir -p "${TEST_TEMP_DIR}/fb_src/exports" "${TEST_TEMP_DIR}/fb_src/data/sub"
   echo "csv" > "${TEST_TEMP_DIR}/fb_src/exports/out.csv"
-  tar -czf "${mock_backup_dir}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/fb_src" exports
+  echo "dat" > "${TEST_TEMP_DIR}/fb_src/data/sub/item.dat"
+  echo "pem" > "${TEST_TEMP_DIR}/fb_src/data/sub/cert.pem"
+  tar -czf "${mock_backup_dir}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/fb_src" exports data
   local archive="${TEST_TEMP_DIR}/restore_fb.tar.gz"
   tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_fb
 
   run env PATH="${mock_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [ "$(stat -c '%a' "${proj}/exports")" = "750" ]
   [ "$(stat -c '%a' "${proj}/exports/out.csv")" = "640" ]
-  [ "$(stat -c '%a' "${outside_dir}")" = "700" ]
+  [ "$(stat -c '%a' "${proj}/data/sub/item.dat")" = "640" ]
+  [ "$(stat -c '%a' "${proj}/data/sub/cert.pem")" = "600" ]
+  [ "$(stat -c '%a' "${outside_fb}")" = "755" ]
+  [ "$(stat -c '%a' "${outside_keys}")" = "755" ]
   [[ "$output" =~ "ensure_mount_perms.sh" ]]
-  [[ "$output" =~ "make ensure-mount-perms" ]]
+  [[ ! "$output" =~ "run 'make ensure-mount-perms'" ]]
+}
+
+@test "scripts/restore.sh rejects unallowlisted asset paths and symlinked target parents" {
+  local proj="${TEST_TEMP_DIR}/restore_evil_proj"
+  local mock_bin="${TEST_TEMP_DIR}/restore_evil_bin"
+  local outside_covers="${TEST_TEMP_DIR}/restore_outside_covers"
+  mkdir -p "${proj}/scripts" "${proj}/app/static" "${mock_bin}" "${outside_covers}"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  chmod +x "${proj}/scripts/restore.sh"
+  printf '#!/bin/sh\nexit 0\n' > "${mock_bin}/docker"
+  chmod +x "${mock_bin}/docker"
+
+  # Case 1: archive tries to overwrite scripts/ensure_mount_perms.sh
+  local b1="${TEST_TEMP_DIR}/iqoqo_backup_evil1"
+  mkdir -p "${b1}" "${TEST_TEMP_DIR}/evil1_src/scripts"
+  echo "CREATE TABLE t(id int);" > "${b1}/db_dump_20261223_120000.sql"
+  echo "echo PWNED" > "${TEST_TEMP_DIR}/evil1_src/scripts/ensure_mount_perms.sh"
+  tar -czf "${b1}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/evil1_src" scripts/ensure_mount_perms.sh
+  tar -czf "${TEST_TEMP_DIR}/evil1.tar.gz" -C "${TEST_TEMP_DIR}" iqoqo_backup_evil1
+
+  run env PATH="${mock_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${TEST_TEMP_DIR}/evil1.tar.gz"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Disallowed asset path" ]]
+  [ ! -f "${proj}/scripts/ensure_mount_perms.sh" ]
+
+  # Case 2: pre-existing symlinked app/static/covers
+  ln -s "${outside_covers}" "${proj}/app/static/covers"
+  local b2="${TEST_TEMP_DIR}/iqoqo_backup_evil2"
+  mkdir -p "${b2}" "${TEST_TEMP_DIR}/evil2_src/app/static/covers"
+  echo "CREATE TABLE t(id int);" > "${b2}/db_dump_20261223_120000.sql"
+  echo "img" > "${TEST_TEMP_DIR}/evil2_src/app/static/covers/x.jpg"
+  tar -czf "${b2}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/evil2_src" app/static/covers/x.jpg
+  tar -czf "${TEST_TEMP_DIR}/evil2.tar.gz" -C "${TEST_TEMP_DIR}" iqoqo_backup_evil2
+
+  run env PATH="${mock_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${TEST_TEMP_DIR}/evil2.tar.gz"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "symlinked path" ]]
+  [ ! -f "${outside_covers}/x.jpg" ]
 }

@@ -402,23 +402,34 @@ EOF
 }
 
 @test "iqoqo-status.sh reports missing covers_dir and missing setfacl cleanly in AI mode" {
-  if [[ "$(uname -s)" != "Linux" || "$(id -u)" -eq 0 ]]; then
-    skip "non-root Linux host only"
-  fi
   local fake_root="${TEST_TEMP_DIR}/fake_root_ai"
   mkdir -p "${fake_root}"
   local mock_bin="${TEST_TEMP_DIR}/mock_bin_ai_noacl"
   mkdir -p "${mock_bin}"
-  for tool in bash env dirname basename readlink uname id stat grep awk sed cut tr head tail wc find cat printf date ls mkdir mktemp rm cp mv du df sort uniq python3 jq curl; do
+  for tool in bash env dirname basename readlink stat grep awk sed cut tr head tail wc find cat printf date ls mkdir mktemp rm cp mv du df sort uniq python3 jq curl; do
     tpath="$(command -v "$tool" || true)"
     [ -n "$tpath" ] && ln -sf "$tpath" "${mock_bin}/${tool}"
   done
+  cat > "${mock_bin}/uname" <<'EOF'
+#!/bin/bash
+echo Linux
+EOF
+  cat > "${mock_bin}/id" <<'EOF'
+#!/bin/bash
+case "${1:-}" in
+  -u) echo 1000 ;;
+  -un) echo testuser ;;
+  -gn) echo testgroup ;;
+  *) echo 1000 ;;
+esac
+EOF
   printf '#!/bin/bash\nif [[ "$*" == *"test -w"* ]]; then\n  exit 0\nfi\nif [[ "$*" == *"ps --format"* ]]; then\n  echo "iqoqo-web-1"\n  exit 0\nfi\nexit 0\n' > "${mock_bin}/docker"
-  chmod +x "${mock_bin}/docker"
+  chmod +x "${mock_bin}/uname" "${mock_bin}/id" "${mock_bin}/docker"
 
   run env IQOQO_AI_MODE=1 IQOQO_STATUS_ROOT="${fake_root}" PATH="${mock_bin}" bash scripts/iqoqo-status.sh prod
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" =~ "NOT FOUND at" ]]
   [[ "$output" =~ "sudo apt-get install -y acl" ]]
   [[ ! "$output" =~ "╔══════════════════════════════════════════════╗" ]]
+  [[ ! "$output" =~ "✓ Mount permissions" ]]
 }

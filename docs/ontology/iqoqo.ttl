@@ -30,7 +30,8 @@
 
 : a owl:Ontology ;
     rdfs:label "iqoqo Ontology" ;
-    rdfs:comment "Custom ontology for the iqoqo Library of Everything." .
+    rdfs:comment "Custom ontology for the iqoqo Library of Everything." ;
+    owl:versionInfo "1.4.4" .
 
 # ---------------------------------------------------------------------------
 # FRBR Group 1 entities (mapped to catalog.* tables)
