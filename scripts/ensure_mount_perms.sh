@@ -37,7 +37,15 @@ for arg in "$@"; do
         --force|--no-skip)
             FORCE=true
             ;;
+        -*)
+            echo "ERROR: Unknown option '$arg'. Usage: $0 [--force] [target_dir]" >&2
+            exit 1
+            ;;
         *)
+            if [ -n "$TARGET_ARG" ]; then
+                echo "ERROR: Unexpected extra argument '$arg'. Usage: $0 [--force] [target_dir]" >&2
+                exit 1
+            fi
             TARGET_ARG="$arg"
             ;;
     esac
@@ -302,8 +310,10 @@ prepare_dir_nonroot() {
 
     if [ "$owner_uid" != "$CURRENT_UID" ]; then
         if ! third_party_dir_writable_by_app "$dir"; then
+            local quoted_dir
+            quoted_dir="'${dir//\'/\'\\\'\'}'"
             echo "ERROR: '$dir' is owned by UID ${owner_uid} (not '${CURRENT_USER}' or container UID ${APP_UID}) and lacks write access for UID ${APP_UID}." >&2
-            echo "       Remediation: sudo chown -R ${CURRENT_USER}:${CURRENT_GROUP} \"${dir}\"" >&2
+            echo "       Remediation: sudo chown -R ${CURRENT_USER}:${CURRENT_GROUP} ${quoted_dir}" >&2
             HAD_ERROR=1
         fi
         return 0

@@ -305,8 +305,9 @@ For non-interactive or CI execution:
 The restore script automatically:
 
 1. Validates SQL dump integrity and restores all database schemas via `docker exec` or `docker compose`.
-2. Extracts uploaded cover art and gallery assets into place.
-3. Restores `data/keys/` (and legacy `data/federation_keys/` if archived) and enforces strict owner-only permissions (`chmod 0700` on directory and `chmod 0600` on private key files).
+2. Extracts uploaded cover art and gallery assets into place under `umask 077` to avoid exposing restored secrets.
+3. Invokes `scripts/ensure_mount_perms.sh --force <project_root>` when present (as root or when `setfacl` is installed) so files extracted under `umask 077` inside already-ACL'd directories are still normalized for container UID `10001`.
+4. Falls back cleanly (if `scripts/ensure_mount_perms.sh` or `setfacl` is absent) to `0755`/`0644` public media, `0750`/`0640` private media and `exports/`, and `0700`/`0600` on `data/keys/` (and legacy `data/federation_keys/` if archived), skipping symlinks and emitting a non-root Linux warning if `setfacl` or `scripts/ensure_mount_perms.sh` is unavailable.
 
 ---
 

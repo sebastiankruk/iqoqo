@@ -13,10 +13,10 @@ To install the zero-dependency standalone `iqoqo` CLI (requires only Python `3.1
 curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
 
 # Alternative 1 (pipx):
-# pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.3-py3-none-any.whl
+# pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.4-py3-none-any.whl
 
 # Alternative 2 (single-file .pyz zipapp):
-# curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.3.pyz && chmod +x iqoqo-1.4.3.pyz
+# curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.4.pyz && chmod +x iqoqo-1.4.4.pyz
 ```
 
 Once installed, provision and manage one or multiple isolated instances (`--dir`, `--project`):
@@ -35,7 +35,7 @@ iqoqo presync --dir /opt/iqoqo
 For co-located preview instances or guarded upgrades/backups, see **[Deployment Directory Guide (Section 7)](DEPLOYMENT.md#7-standalone-multi-instance-cli-iqoqo-cli)**.
 
 > [!NOTE]
-> The `releases/latest/download/...` URLs resolve once a release tag (`v1.3.1+`) is published to GitHub Releases. To test `iqoqo-cli` from an unreleased local checkout, build the artifacts locally with `make build-cli-package` and invoke `python3 dist/cli/iqoqo-*.pyz init --dir "$TMP_INST" --offline --non-interactive` (or `bash scripts/install_cli.sh --version 1.3.1 --dry-run`).
+> The `releases/latest/download/...` URLs resolve once a release tag (`v1.3.1+`) is published to GitHub Releases. To test `iqoqo-cli` from an unreleased local checkout, build the artifacts locally with `make build-cli-package` and invoke `python3 dist/cli/iqoqo-*.pyz init --dir "$TMP_INST" --offline --non-interactive` (or `bash scripts/install_cli.sh --version 1.4.4 --dry-run`).
 
 ### One-Liner (Directory Bootstrap via `scripts/install.sh`)
 
@@ -58,6 +58,9 @@ make prebuilt prod start
 python3 iqoqo_installer.py --presync-check
 ```
 
+> [!NOTE]
+> When invoked standalone (for example via `curl | bash`), `scripts/install.sh` fetches `scripts/ensure_mount_perms.sh` from the matching branch/tag ref (`-b` / `IQOQO_BRANCH`, defaulting to `main`), syntax-checks it with `bash -n`, and deletes the temporary file via a `trap` on exit or signal. If offline or the fetch fails, it runs a minimal safe fallback that creates mount directories and, when run as root, skips symlinks while restoring `0755`/`0644` (public), `0750`/`0640` (private), and `0700`/`0600` (`data/keys`, `data/federation_keys`, and `*.pem`).
+
 For preview or testing environments:
 
 ```bash
@@ -73,7 +76,7 @@ If an upgrade was launched with raw `docker compose -f docker-compose.prebuilt.y
 1. **Re-launch with explicit `ENV_FILE` and `--env-file`** (non-destructive; preserves encrypted DB rows):
 
 ```bash
-APP_VERSION=1.2.0 ENV_FILE=.env.prod docker compose -p iqoqo -f docker-compose.prebuilt.yml --env-file .env.prod up -d --force-recreate web worker frontend
+APP_VERSION=1.4.4 ENV_FILE=.env.prod docker compose -p iqoqo -f docker-compose.prebuilt.yml --env-file .env.prod up -d --force-recreate web worker frontend
 ```
 
 1. **Verify decryption and stack health**:

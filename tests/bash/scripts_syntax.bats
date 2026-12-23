@@ -118,4 +118,14 @@
   [ "$status" -eq 0 ]
 }
 
+@test "scripts/install.sh syntax check" {
+  run bash -n scripts/install.sh
+  [ "$status" -eq 0 ]
+}
+
+@test "scripts/restore.sh syntax check" {
+  run bash -n scripts/restore.sh
+  [ "$status" -eq 0 ]
+}
+
 

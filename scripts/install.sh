@@ -149,24 +149,68 @@ fetch_mount_perms_helper() {
 }
 
 ensure_mount_perms_standalone() {
-  local rel
-  local -a mount_dirs=(
-    "app/static/covers" "app/static/gallery" "app/static/uploads/raw_covers"
-    "app/static/feedback_screenshots" "exports" "data" "data/keys" "data/federation_keys"
-  )
+  local rel d f
+  local -a public_dirs=("app/static/covers" "app/static/gallery")
+  local -a private_dirs=("app/static/uploads/raw_covers" "app/static/feedback_screenshots" "exports")
+  local -a key_dirs=("data/keys" "data/federation_keys")
+  local -a mount_dirs=("${public_dirs[@]}" "${private_dirs[@]}" "data" "${key_dirs[@]}")
   echo "WARNING: scripts/ensure_mount_perms.sh unavailable; applying minimal mount setup." >&2
   for rel in "${mount_dirs[@]}"; do
     mkdir -p "${rel}" 2>/dev/null || true
   done
   if [[ "$(id -u)" -eq 0 ]]; then
-    for rel in "${mount_dirs[@]}"; do
-      [[ -L "${rel}" ]] && continue
+    if [[ -d "app/static" && ! -L "app/static" ]]; then
+      chmod 0755 "app/static" 2>/dev/null || true
+    fi
+    if [[ -d "app/static/uploads" && ! -L "app/static/uploads" ]]; then
+      chown 10001:10001 "app/static/uploads" 2>/dev/null || true
+      chmod 0750 "app/static/uploads" 2>/dev/null || true
+    fi
+    for rel in "${public_dirs[@]}"; do
+      [[ ! -L "${rel}" && -d "${rel}" ]] || continue
       chown -R 10001:10001 "${rel}" 2>/dev/null || true
+      find "${rel}" -type d -exec chmod 0755 {} + 2>/dev/null || true
+      find "${rel}" -type f -exec chmod 0644 {} + 2>/dev/null || true
     done
-    chmod 0700 data/keys data/federation_keys 2>/dev/null || true
+    for rel in "${private_dirs[@]}"; do
+      [[ ! -L "${rel}" && -d "${rel}" ]] || continue
+      chown -R 10001:10001 "${rel}" 2>/dev/null || true
+      find "${rel}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+      find "${rel}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+    done
+    if [[ ! -L "data" && -d "data" ]]; then
+      chown 10001:10001 "data" 2>/dev/null || true
+      chmod 0750 "data" 2>/dev/null || true
+      while IFS= read -r -d '' f; do
+        chown 10001:10001 "${f}" 2>/dev/null || true
+        chmod 0640 "${f}" 2>/dev/null || true
+      done < <(find "data" -mindepth 1 -maxdepth 1 -type f -print0 2>/dev/null || true)
+      while IFS= read -r -d '' d; do
+        chown -R 10001:10001 "${d}" 2>/dev/null || true
+        find "${d}" -type d -exec chmod 0750 {} + 2>/dev/null || true
+        find "${d}" -type f -exec chmod 0640 {} + 2>/dev/null || true
+      done < <(find "data" -mindepth 1 -maxdepth 1 -type d ! -name keys ! -name federation_keys -print0 2>/dev/null || true)
+    fi
+    for rel in "${key_dirs[@]}"; do
+      [[ ! -L "${rel}" && -d "${rel}" ]] || continue
+      chown -R 10001:10001 "${rel}" 2>/dev/null || true
+      find "${rel}" -type d -exec chmod 0700 {} + 2>/dev/null || true
+      find "${rel}" -type f -exec chmod 0600 {} + 2>/dev/null || true
+      while IFS= read -r -d '' f; do
+        chmod 0600 "${f}" 2>/dev/null || true
+      done < <(find "${rel}" -type f -name '*.pem' -print0 2>/dev/null || true)
+    done
   else
     echo "         Re-run 'make ensure-mount-perms' (needs 'acl' package: sudo apt-get install -y acl) to grant container UID 10001 access." >&2
   fi
+}
+
+cleanup_fetched_mount_perms() {
+  local rc=$?
+  if [[ -n "${FETCHED_MOUNT_PERMS:-}" ]]; then
+    rm -f "${FETCHED_MOUNT_PERMS}" 2>/dev/null || true
+  fi
+  return "${rc}"
 }
 
 MOUNT_PERMS_SCRIPT=""
@@ -177,6 +221,9 @@ elif [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/ensure_mount_perms.sh" ]]; then
 fi
 
 FETCHED_MOUNT_PERMS=""
+trap cleanup_fetched_mount_perms EXIT
+trap 'cleanup_fetched_mount_perms; exit 130' INT
+trap 'cleanup_fetched_mount_perms; exit 143' TERM
 if [[ -z "${MOUNT_PERMS_SCRIPT}" ]] && fetch_mount_perms_helper; then
   MOUNT_PERMS_SCRIPT="${FETCHED_MOUNT_PERMS}"
 fi
@@ -186,9 +233,8 @@ if [[ -n "${MOUNT_PERMS_SCRIPT}" ]]; then
 else
   ensure_mount_perms_standalone
 fi
-if [[ -n "${FETCHED_MOUNT_PERMS}" ]]; then
-  rm -f "${FETCHED_MOUNT_PERMS}"
-fi
+cleanup_fetched_mount_perms
+FETCHED_MOUNT_PERMS=""
 
 # 5. Execute installer
 echo "Launching iQoQo setup wizard..."

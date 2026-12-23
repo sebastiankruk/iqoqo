@@ -1005,13 +1005,128 @@ EOF
 }
 
 
-@test "scripts/restore.sh forces ACL normalisation and guards exports and symlinks in its fallback" {
-  grep -q 'ensure_mount_perms.sh\|MOUNT_PERMS_SCRIPT}" --force' scripts/restore.sh
-  grep -qF 'bash "${MOUNT_PERMS_SCRIPT}" --force "${PROJECT_ROOT}"' scripts/restore.sh
-  grep -qF 'exports_dir="${PROJECT_ROOT}/exports"' scripts/restore.sh
-  grep -qF '[ ! -L "${exports_dir}" ]' scripts/restore.sh
-  grep -qF '[ ! -L "${feedback_dir}" ]' scripts/restore.sh
-  grep -qF '[ ! -L "${key_dir}" ]' scripts/restore.sh
-  grep -q 'feedback_screenshots)' scripts/restore.sh
-  grep -qF 'other::---' scripts/restore.sh
+@test "scripts/restore.sh forces ACL normalisation on umask 077 files inside pre-ACLd dirs" {
+  local proj="${TEST_TEMP_DIR}/restore_force_proj"
+  local mock_bin="${TEST_TEMP_DIR}/restore_force_bin"
+  local acl_log="${TEST_TEMP_DIR}/restore_force_acl.log"
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  mkdir -p "${proj}/scripts" "${mock_bin}" \
+    "${proj}/app/static/covers" "${proj}/app/static/feedback_screenshots" \
+    "${proj}/data/keys" "${proj}/data/federation_keys"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  cp scripts/ensure_mount_perms.sh "${proj}/scripts/ensure_mount_perms.sh"
+  chmod +x "${proj}/scripts/restore.sh" "${proj}/scripts/ensure_mount_perms.sh"
+  : > "${acl_log}"
+
+  cat > "${mock_bin}/docker" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+  cat > "${mock_bin}/id" <<EOF
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF
+  cat > "${mock_bin}/uname" <<'EOF'
+#!/bin/sh
+echo Linux
+EOF
+  cat > "${mock_bin}/getfacl" <<EOF
+#!/bin/sh
+dir="\$2"
+other="---"
+case "\$dir" in
+  */covers|*/gallery) other="r-x" ;;
+esac
+printf 'user::rwx\nuser:10001:rwx\ngroup::r-x\nmask::rwx\nother::%s\ndefault:user::rwx\ndefault:user:10001:rwx\ndefault:user:${real_uid}:rwx\ndefault:mask::rwx\ndefault:other::r-x\n' "\$other"
+EOF
+  cat > "${mock_bin}/setfacl" <<EOF
+#!/bin/sh
+echo "setfacl \$*" >> "${acl_log}"
+exit 0
+EOF
+  chmod +x "${mock_bin}/docker" "${mock_bin}/id" "${mock_bin}/uname" "${mock_bin}/getfacl" "${mock_bin}/setfacl"
+
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_force"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261223_120000.sql"
+  mkdir -p "${TEST_TEMP_DIR}/force_src/app/static/covers" "${TEST_TEMP_DIR}/force_src/app/static/feedback_screenshots"
+  echo "img" > "${TEST_TEMP_DIR}/force_src/app/static/covers/c_new.jpg"
+  echo "shot" > "${TEST_TEMP_DIR}/force_src/app/static/feedback_screenshots/s_new.png"
+  tar -czf "${mock_backup_dir}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/force_src" app/static/covers app/static/feedback_screenshots
+  local archive="${TEST_TEMP_DIR}/restore_force.tar.gz"
+  tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_force
+
+  run env PATH="${mock_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
+  [ "$status" -eq 0 ]
+  # Without --force, pre-ACLd covers/feedback_screenshots would be skipped and restored files left 0600
+  grep -q "setfacl -m u:10001:rw,m::rw ${proj}/app/static/covers/c_new.jpg" "${acl_log}"
+  grep -q "setfacl -m u:10001:rw,m::rw ${proj}/app/static/feedback_screenshots/s_new.png" "${acl_log}"
+  [ "$(stat -c '%a' "${proj}/app/static/covers/c_new.jpg")" = "644" ]
+  [ "$(stat -c '%a' "${proj}/app/static/feedback_screenshots/s_new.png")" = "640" ]
+  [[ "$output" =~ "other::---" ]]
+}
+
+@test "scripts/restore.sh fallback normalizes exports, skips symlinks, and warns when helper missing even with setfacl" {
+  local proj="${TEST_TEMP_DIR}/restore_fb_proj"
+  local mock_bin="${TEST_TEMP_DIR}/restore_fb_bin"
+  local outside_dir="${TEST_TEMP_DIR}/restore_outside"
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  mkdir -p "${proj}/scripts" "${proj}/app/static" "${proj}/data" "${mock_bin}" "${outside_dir}"
+  chmod 0700 "${outside_dir}"
+  cp scripts/restore.sh "${proj}/scripts/restore.sh"
+  chmod +x "${proj}/scripts/restore.sh"
+  # Intentionally omit ensure_mount_perms.sh AND symlink feedback_screenshots & keys
+  ln -s "${outside_dir}" "${proj}/app/static/feedback_screenshots"
+  ln -s "${outside_dir}" "${proj}/data/keys"
+
+  cat > "${mock_bin}/docker" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+  cat > "${mock_bin}/id" <<EOF
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF
+  cat > "${mock_bin}/uname" <<'EOF'
+#!/bin/sh
+echo Linux
+EOF
+  cat > "${mock_bin}/setfacl" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+  chmod +x "${mock_bin}/docker" "${mock_bin}/id" "${mock_bin}/uname" "${mock_bin}/setfacl"
+
+  local mock_backup_dir="${TEST_TEMP_DIR}/iqoqo_backup_fb"
+  mkdir -p "${mock_backup_dir}"
+  echo "CREATE TABLE t(id int);" > "${mock_backup_dir}/db_dump_20261223_120000.sql"
+  mkdir -p "${TEST_TEMP_DIR}/fb_src/exports"
+  echo "csv" > "${TEST_TEMP_DIR}/fb_src/exports/out.csv"
+  tar -czf "${mock_backup_dir}/assets_20261223_120000.tar.gz" -C "${TEST_TEMP_DIR}/fb_src" exports
+  local archive="${TEST_TEMP_DIR}/restore_fb.tar.gz"
+  tar -czf "${archive}" -C "${TEST_TEMP_DIR}" iqoqo_backup_fb
+
+  run env PATH="${mock_bin}:${PATH}" bash "${proj}/scripts/restore.sh" --yes "${archive}"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c '%a' "${proj}/exports")" = "750" ]
+  [ "$(stat -c '%a' "${proj}/exports/out.csv")" = "640" ]
+  [ "$(stat -c '%a' "${outside_dir}")" = "700" ]
+  [[ "$output" =~ "ensure_mount_perms.sh" ]]
+  [[ "$output" =~ "make ensure-mount-perms" ]]
 }

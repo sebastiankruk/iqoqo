@@ -360,14 +360,100 @@ def test_prepare_deploy_mounts_skips_symlinked_pem(tmp_path: Path, monkeypatch: 
     assert outside.stat().st_mode & 0o777 == 0o644
 
 
-def test_ownership_hint_shell_quotes_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    """The sudo chown remediation hint quotes paths containing spaces."""
+def test_ownership_hint_shell_quotes_paths(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The sudo chown remediation hint quotes paths containing spaces without patching Path.stat globally."""
     from scripts import pre_deploy_mounts as mod
 
-    monkeypatch.setattr(mod.Path, "stat", lambda self, **_kw: MagicMock(st_uid=65534), raising=False)
     spaced = tmp_path / "dir with space"
     spaced.mkdir()
-    mod._ensure_writable_dir_perms(spaced, 0o750, is_linux=True, host_uid=os.getuid() + 1, setfacl_bin=None, warned_no_acl=[False])
+
+    class _FakeForeignDir:
+        def __str__(self) -> str:
+            return str(spaced)
+
+        def is_symlink(self) -> bool:
+            return False
+
+        def is_dir(self) -> bool:
+            return True
+
+        def stat(self) -> MagicMock:
+            return MagicMock(st_uid=65534)
+
+    mod._ensure_writable_dir_perms(
+        _FakeForeignDir(),  # type: ignore[arg-type]
+        0o750,
+        is_linux=True,
+        host_uid=os.getuid() + 1,
+        setfacl_bin=None,
+        warned_no_acl=[False],
+    )
     err = capsys.readouterr().err
     assert "sudo chown -R" in err
     assert f"'{spaced}'" in err
+
+
+def test_prepare_deploy_mounts_sets_traversal_under_umask_027(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/static and app/static/uploads remain traversable for UID 10001 under umask 0027."""
+    monkeypatch.setattr("scripts.pre_deploy_mounts.platform.system", lambda: "Linux")
+    monkeypatch.setattr("scripts.pre_deploy_mounts.shutil.which", lambda _cmd: None)
+    old_umask = os.umask(0o027)
+    try:
+        assert prepare_deploy_mounts(tmp_path) == 0
+    finally:
+        os.umask(old_umask)
+
+    assert (tmp_path / "app" / "static").stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "app" / "static" / "uploads").stat().st_mode & 0o777 == 0o755
+
+
+def test_prepare_deploy_mounts_uploads_setfacl_branches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """app/static/uploads uses 0750+rx ACL on success and falls back to 0755 on non-zero or OSError."""
+    monkeypatch.setattr("scripts.pre_deploy_mounts.platform.system", lambda: "Linux")
+    monkeypatch.setattr("scripts.pre_deploy_mounts.shutil.which", lambda cmd: "/usr/bin/setfacl" if cmd == "setfacl" else None)
+
+    uploads = tmp_path / "app" / "static" / "uploads"
+
+    # Success branch
+    def ok_run(_cmd: list[str], **_kwargs: object) -> MagicMock:
+        res = MagicMock()
+        res.returncode = 0
+        return res
+
+    monkeypatch.setattr("scripts.pre_deploy_mounts.subprocess.run", ok_run)
+    assert prepare_deploy_mounts(tmp_path) == 0
+    assert uploads.stat().st_mode & 0o777 == 0o750
+
+    # Non-zero returncode fallback to 0755
+    def fail_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+        res = MagicMock()
+        res.returncode = 1 if cmd[-1] == str(uploads) else 0
+        return res
+
+    monkeypatch.setattr("scripts.pre_deploy_mounts.subprocess.run", fail_run)
+    assert prepare_deploy_mounts(tmp_path) == 0
+    assert uploads.stat().st_mode & 0o777 == 0o755
+
+    # OSError fallback to 0755
+    def oserror_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+        if cmd[-1] == str(uploads):
+            raise OSError("setfacl missing")
+        res = MagicMock()
+        res.returncode = 0
+        return res
+
+    monkeypatch.setattr("scripts.pre_deploy_mounts.subprocess.run", oserror_run)
+    assert prepare_deploy_mounts(tmp_path) == 0
+    assert uploads.stat().st_mode & 0o777 == 0o755
+
+
+def test_prepare_deploy_mounts_skips_pem_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A directory matching *.pem inside data/keys must not be chmod'ed to 0600."""
+    monkeypatch.setattr("scripts.pre_deploy_mounts.platform.system", lambda: "Linux")
+    monkeypatch.setattr("scripts.pre_deploy_mounts.shutil.which", lambda _cmd: None)
+    pem_dir = tmp_path / "data" / "keys" / "not_a_key.pem"
+    pem_dir.mkdir(parents=True)
+    os.chmod(pem_dir, 0o755)
+
+    assert prepare_deploy_mounts(tmp_path) == 0
+    assert pem_dir.stat().st_mode & 0o777 == 0o755

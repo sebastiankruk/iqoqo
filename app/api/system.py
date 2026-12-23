@@ -88,8 +88,13 @@ def serve_gallery_image(filename: str):
     return send_from_directory(GALLERY_DIR, filename)
 
 
+def _is_plain_health_probe() -> bool:
+    """Exempt plain container liveness probes from rate limiting."""
+    return request.args.get("check_drift", "false").lower() not in ("1", "true", "yes")
+
+
 @api_bp.route("/health", methods=["GET"])
-@limiter.exempt  # container probes must never receive 429; drift check is token-gated
+@limiter.limit("30 per minute", exempt_when=_is_plain_health_probe)
 def health_check():
     """Health check endpoint.
 
@@ -109,7 +114,7 @@ def health_check():
         deploy_token = request.headers.get("X-Deploy-Token")
         expected_token = getattr(Config, "DEPLOY_TOKEN", None) or os.environ.get("DEPLOY_TOKEN")
 
-        if not deploy_token or not expected_token or not hmac.compare_digest(deploy_token, expected_token):
+        if not deploy_token or not expected_token or not hmac.compare_digest(deploy_token.encode("utf-8"), expected_token.encode("utf-8")):
             return jsonify({"error": "Unauthorized to perform drift check", "code": 401}), 401
 
         drift_info = DataManager.verify_column_meta_drift()

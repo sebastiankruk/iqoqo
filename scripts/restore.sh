@@ -274,8 +274,12 @@ else
             log "✅ Federation keys restored with 0700 directory and 0600 file permissions (${key_rel})."
         fi
     done
-    if [ "$(id -u)" -ne 0 ] && [ "$(uname -s)" = "Linux" ] && ! command -v setfacl >/dev/null 2>&1; then
-        log_err "⚠️  'setfacl' (acl package) is not installed; install it ('sudo apt-get install -y acl') and run 'make ensure-mount-perms' so container UID 10001 can access restored directories."
+    if [ "$(id -u)" -ne 0 ] && [ "$(uname -s)" = "Linux" ]; then
+        if ! command -v setfacl >/dev/null 2>&1; then
+            log_err "⚠️  'setfacl' (acl package) is not installed; install it ('sudo apt-get install -y acl') and run 'make ensure-mount-perms' so container UID 10001 can access restored directories."
+        elif [ ! -f "${MOUNT_PERMS_SCRIPT}" ]; then
+            log_err "⚠️  'scripts/ensure_mount_perms.sh' is missing; run 'make ensure-mount-perms' to apply POSIX ACLs so container UID 10001 can access restored directories."
+        fi
     fi
 fi
 

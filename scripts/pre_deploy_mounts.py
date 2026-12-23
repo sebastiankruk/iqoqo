@@ -257,13 +257,17 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
                 continue
             if parent_acl and is_linux and setfacl_bin and host_uid != 0:
                 os.chmod(parent_dir, parent_mode)
-                result = subprocess.run(
-                    [setfacl_bin, "-m", parent_acl, str(parent_dir)],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                if result.returncode != 0:
+                try:
+                    result = subprocess.run(
+                        [setfacl_bin, "-m", parent_acl, str(parent_dir)],
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if result.returncode != 0:
+                        os.chmod(parent_dir, 0o755)
+                except OSError as exc:
+                    print(f"⚠️ Warning: Failed executing setfacl on {parent_dir}: {exc}", file=sys.stderr)
                     os.chmod(parent_dir, 0o755)
             elif parent_acl and host_uid == 0:
                 os.chown(parent_dir, APP_UID, APP_GID)
@@ -286,7 +290,7 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
                 warned_no_acl=warned_no_acl,
             )
             for pem in keys_dir.glob("*.pem"):
-                if pem.is_symlink():
+                if pem.is_symlink() or pem.is_dir():
                     continue
                 try:
                     if host_uid in (0, pem.stat().st_uid):

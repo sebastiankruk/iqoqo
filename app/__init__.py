@@ -224,11 +224,6 @@ def create_app(config_class=Config, config_override=None):
     if app.config.get("SCHEDULER_AUTOSTART"):
         init_scheduler(app)
 
-    # Initialize Celery
-    from app.core.celery_app import init_celery
-
-    init_celery(app)
-
     # Initialize Limiter and Cache with resilient Redis fallback
     from app.core.cache import cache
     from app.core.limiter import limiter
@@ -335,5 +330,11 @@ def create_app(config_class=Config, config_override=None):
         """Log unhandled internal errors and return safe JSON 500 responses."""
         app.logger.exception("Unhandled internal server error: %s", error)
         return jsonify({"success": False, "data": None, "error": "Internal server error", "code": 500}), 500
+
+    # Bind the fully initialized app to Celery tasks last so concurrent workers
+    # calling ContextTask.get_app() never observe a partially wired app.
+    from app.core.celery_app import init_celery
+
+    init_celery(app)
 
     return app

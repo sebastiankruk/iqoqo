@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4] - 2026-12-23
+
+### Security
+
+- **`GET /api/health?check_drift=1` hardening (`app/api/system.py`)**: Scoped Flask-Limiter exemption to plain liveness probes only via `exempt_when`, keeping `?check_drift=1` rate-limited (`30 per minute`), and encoded `X-Deploy-Token` / `DEPLOY_TOKEN` as UTF-8 bytes before `hmac.compare_digest()` so non-ASCII headers return HTTP `401` instead of HTTP `500`.
+
+### Changed
+
+- **Late Celery initialization (`app/__init__.py`)**: Moved `init_celery(app)` to the end of `create_app()` after `limiter`, `cache`, blueprint, telemetry, and error-handler registration so concurrent cold-start callers of `ContextTask.get_app()` never observe a partially initialized Flask app.
+- **Installer & script hardening (`scripts/install.sh`, `scripts/ensure_mount_perms.sh`, `scripts/pre_deploy_mounts.py`, `scripts/restore.sh`)**:
+  - Updated `scripts/install.sh` root offline fallback to restore explicit `0755`/`0644` (public), `0750`/`0640` (private + `data/` skipping nested keys), and `0700`/`0600` (`data/keys`, `data/federation_keys`, `*.pem`) modes with symlink guards, and added `EXIT`/`INT`/`TERM` `trap` cleanup for `${FETCHED_MOUNT_PERMS}`.
+  - Updated `scripts/ensure_mount_perms.sh` to reject unknown flags and extra positional arguments, and to single-quote paths in `sudo chown -R` remediation hints.
+  - Updated `scripts/pre_deploy_mounts.py` to fall back to `0o755` on `setfacl` `OSError` for `app/static/uploads` and skip directories matching `*.pem` in key folders.
+  - Updated `scripts/restore.sh` to emit a non-root Linux warning when `scripts/ensure_mount_perms.sh` is missing even if `setfacl` is installed.
+- **Documentation & SVG alignment (`docs/BACKUPS.md`, `docs/INSTALL.md`, `docs/DEPLOYMENT.md`, `.context/notes/docs/architecture/01..11.svg`)**: Documented `restore.sh --force` ACL normalization and `scripts/install.sh` matching-ref fetch, updated stale `1.3.1`/`1.2.0`/`1.4.3` CLI/deploy strings, and aligned AGPL copyright headers with `(dev@kruk.me)`.
+
+### Fixed
+
+- **Behavioral test depth (`tests/`)**: Hardened `tests/test_celery_app_lock_deadlock.py` (barrier, thread exception capture, `ContextTask.__call__` cold start, `SoftTimeLimitExceeded` OTel span check, `1005` `/api/health` requests, exact keyset, non-ASCII/repeated `?check_drift=1`), replaced grep-only restore checks in `tests/bash/cloud_backup.bats`, expanded `tests/bash/install_sh.bats`, `tests/bash/clone.bats`, `tests/bash/scripts_syntax.bats`, `tests/bash/ensure_mount_perms.bats`, `tests/bash/iqoqo_status.bats`, and `tests/test_pre_deploy_mounts.py`.
+
 ## [1.4.3] - 2026-12-23
 
 ### Fixed

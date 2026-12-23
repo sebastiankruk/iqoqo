@@ -17,7 +17,7 @@
 -->
 <svg id="svg-bp6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-labelledby="bp6-title bp6-desc">
   <title id="bp6-title">06 · Three-Tier Privacy Gate, Bulk Visibility &amp; Shared Collection Access Matrix</title>
-  <desc id="bp6-desc">iqoqo v1.4.3 access control diagram showing private, friends_only, and public item states, scope=household collaborative shelf location without delete/visibility rights, GET /api/profile/friends/search privacy exclusion of private users and emails, bulk visibility/location fan-out, FederationConsent pruning, and the SharedCollection evaluation matrix with Friend Bonus.</desc>
+  <desc id="bp6-desc">iqoqo v1.4.4 access control diagram showing private, friends_only, and public item states, scope=household collaborative shelf location without delete/visibility rights, GET /api/profile/friends/search privacy exclusion of private users and emails, bulk visibility/location fan-out, FederationConsent pruning, and the SharedCollection evaluation matrix with Friend Bonus.</desc>
   <style>
     .bg { fill: #FDFBF7; }
     .hdr-title { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; fill: #2B3D4F; }
@@ -92,10 +92,10 @@
 
   <!-- Header -->
   <text x="36" y="36" class="hdr-title">06 · Three-Tier Privacy Gate, Bulk Visibility &amp; Shared Collection Access Matrix</text>
-  <text x="36" y="58" class="hdr-sub">iqoqo v1.4.3 — Visibility Model, scope=household Collaborative Shelf (C190), Friend Search Privacy, Bulk Ops &amp; Share Matrix</text>
+  <text x="36" y="58" class="hdr-sub">iqoqo v1.4.4 — Visibility Model, scope=household Collaborative Shelf (C190), Friend Search Privacy, Bulk Ops &amp; Share Matrix</text>
   <rect x="1256" y="18" width="148" height="30" rx="15" class="ver-pill"/>
   <circle cx="1275" cy="33" r="4" fill="#D15400"/>
-  <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.4.3</text>
+  <text x="1336" y="37" text-anchor="middle" class="ver-txt">iqoqo v1.4.4</text>
 
   <!-- ==================== TOP-LEFT ZONE: VISIBILITY STATE MODEL ==================== -->
   <rect x="36" y="84" width="454" height="404" rx="14" class="z-sand"/>

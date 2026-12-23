@@ -23,6 +23,7 @@ A deployment directory is an isolated host directory that contains runtime confi
    - Backend application services (`web`, `worker`) execute as an unprivileged user (`appuser`, UID 10001, GID 10001).
    - Writable directory-target bind mount sources (`app/static/covers/`, `app/static/gallery/`, `app/static/uploads/raw_covers/`, `app/static/feedback_screenshots/`, `data/`, `data/keys/`, `data/federation_keys/`, and `exports/`) **MUST** be writable by UID 10001 prior to container startup.
    - On Linux hosts running as non-root (e.g., UID `1000`), install the `acl` package (`sudo apt-get install -y acl`) so `scripts/ensure_mount_perms.sh` (`make ensure-mount-perms`) can grant POSIX ACLs (`u:10001:rwx`, default `d:u:10001:rwx` and `d:u:<host_uid>:rwx`, mask `m::rwx`) after base `chmod` without `chmod -R a+rwX`. Directories already owned by UID `10001` are left untouched. When `setfacl` is unavailable (e.g., macOS or minimal Linux), the helper warns on Linux and falls back to sticky `1777` on host-owned writable directories so container UID `10001` is not locked out.
+   - `scripts/install.sh` fetches `scripts/ensure_mount_perms.sh` from the matching branch/tag ref (`-b` / `IQOQO_BRANCH`) and cleans up the temp script via `trap`, falling back to explicit root modes (`0755`/`0644`, `0750`/`0640`, `0700`/`0600`) with symlink guards when offline. `scripts/restore.sh` invokes `scripts/ensure_mount_perms.sh --force` so files extracted under `umask 077` inside pre-ACL'd directories are normalized for UID `10001`.
    - If a bind-mount directory is owned by a third-party UID (e.g., `root` or `nobody`) and lacks write access for UID `10001`, `make ensure-mount-perms` reports the exact `sudo chown -R <user>:<group> <dir>` remediation command.
    - Container entrypoint (`deploy/docker-entrypoint.sh`) enforces a pre-start writability probe across all mounted asset and data paths (`app/static/covers`, `app/static/gallery`, `app/static/uploads/raw_covers`, `app/static/feedback_screenshots`, `exports`, and `data`), failing fast with actionable `make ensure-mount-perms` / `setfacl` / `chown` remediation commands if non-root write access is denied.
    - File-target bind mount sources (`.allegro_token.json`, `deploy/nginx.conf`) **MUST** be regular files, never directories.
@@ -163,15 +164,15 @@ For managing one or multiple iqoqo deployments (`--dir` / `-C`, `--project`) wit
 2. **Direct `.pyz` Zipapp (Python 3.11+ only, zero dependencies):**
 
    ```bash
-   curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.3.pyz
-   chmod +x iqoqo-1.4.3.pyz
-   ./iqoqo-1.4.3.pyz --help
+   curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.4.pyz
+   chmod +x iqoqo-1.4.4.pyz
+   ./iqoqo-1.4.4.pyz --help
    ```
 
 3. **Via `pipx` from the Release Wheel:**
 
    ```bash
-   pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.3-py3-none-any.whl
+   pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.4-py3-none-any.whl
    ```
 
 ### Multi-Instance Operations

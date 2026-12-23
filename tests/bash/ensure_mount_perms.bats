@@ -690,3 +690,91 @@ EOF2
   [ "$status" -eq 1 ]
   [[ "$output" =~ "Required mount directory" ]]
 }
+
+@test "ensure_mount_perms.sh supports --no-skip and --force after target directory" {
+  setup_acl_complete_host
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" --no-skip "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
+
+  : > "${CALL_LOG}"
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}" --force
+  [ "$status" -eq 0 ]
+  grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh rejects unknown flags and extra positional arguments" {
+  run bash "${SCRIPT}" --bogus "${TARGET_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unknown option" ]]
+
+  run bash "${SCRIPT}" "${TARGET_DIR}" "${TEST_TEMP_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unexpected extra argument" ]]
+}
+
+@test "ensure_mount_perms.sh requires numeric -n flag when parsing getfacl output" {
+  setup_acl_complete_host
+  local real_uid
+  real_uid="$(id -u)"
+  cat > "${MOCK_BIN}/getfacl" <<EOF2
+#!/bin/sh
+echo "getfacl \$*" >> "${CALL_LOG}"
+if [ "\$1" != "-nc" ]; then
+  printf 'user::rwx\nuser:nobody:rwx\nmask::rwx\nother::r-x\n'
+  exit 0
+fi
+printf 'user::rwx\nuser:10001:rwx\ngroup::r-x\nmask::rwx\nother::r-x\n'
+printf 'default:user::rwx\ndefault:user:10001:rwx\ndefault:user:${real_uid}:rwx\ndefault:mask::rwx\ndefault:other::r-x\n'
+EOF2
+  chmod +x "${MOCK_BIN}/getfacl"
+
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "getfacl -nc ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
+  ! grep -q "getfacl -c " "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh single-quotes paths with spaces in chown remediation" {
+  local real_uid real_user real_group spaced_root
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  spaced_root="${TEST_TEMP_DIR}/deploy with space"
+  mkdir -p "${spaced_root}/app/static/feedback_screenshots"
+
+  cat > "${MOCK_BIN}/id" <<EOF2
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF2
+  cat > "${MOCK_BIN}/stat" <<EOF2
+#!/bin/sh
+target="\$3"
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  if [ "\$target" = "${spaced_root}/app/static/feedback_screenshots" ]; then
+    echo 65534
+  else
+    echo 10001
+  fi
+elif [ "\$1" = "-c" ] && [ "\$2" = "%a" ]; then
+  echo 755
+else
+  /usr/bin/stat "\$@"
+fi
+EOF2
+  cat > "${MOCK_BIN}/uname" <<'EOF2'
+#!/bin/sh
+echo Linux
+EOF2
+  chmod +x "${MOCK_BIN}/id" "${MOCK_BIN}/stat" "${MOCK_BIN}/uname"
+  setup_isolated_bin
+
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${spaced_root}"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sudo chown -R ${real_user}:${real_group} '${spaced_root}/app/static/feedback_screenshots'"* ]]
+}

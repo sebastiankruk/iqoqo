@@ -178,3 +178,56 @@ EOF
   [ -n "${drop_line}" ]
   [ "${dump_line}" -lt "${drop_line}" ]
 }
+
+@test "clone.sh warns when ensure_mount_perms.sh and setfacl are both missing on non-root Linux" {
+  local src_dir="${TEST_TEMP_DIR}/src_noacl"
+  local dst_dir="${TEST_TEMP_DIR}/dst_noacl"
+  local scripts_dir="${TEST_TEMP_DIR}/clone_only_scripts"
+  local mock_bin="${TEST_TEMP_DIR}/mock_bin_noacl"
+  local real_uid real_user real_group tool tpath
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  mkdir -p "${src_dir}" "${dst_dir}/app/static" "${dst_dir}/exports" "${scripts_dir}" "${mock_bin}"
+  cp scripts/clone.sh "${scripts_dir}/clone.sh"
+  chmod +x "${scripts_dir}/clone.sh"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${src_dir}/.env.prod"
+  printf 'POSTGRES_USER=iqoqo\nPOSTGRES_DB=iqoqo\n' > "${dst_dir}/.env.preview"
+
+  for tool in bash env dirname basename pwd mkdir chmod cp rm cat grep cut head tail tr sed find mktemp; do
+    tpath="$(command -v "$tool" || true)"
+    [ -n "$tpath" ] && ln -sf "$tpath" "${mock_bin}/${tool}"
+  done
+  cat > "${mock_bin}/id" <<EOF
+#!/bin/bash
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF
+  cat > "${mock_bin}/uname" <<'EOF'
+#!/bin/bash
+echo Linux
+EOF
+  cat > "${mock_bin}/docker" <<'EOF'
+#!/bin/bash
+if [[ "$*" == *" ps -q db"* ]]; then
+  echo "mock-db-container"
+  exit 0
+fi
+if [[ "$*" == *"pg_dump"* ]]; then
+  echo "CREATE TABLE books (id int);"
+  exit 0
+fi
+exit 0
+EOF
+  chmod +x "${mock_bin}/id" "${mock_bin}/uname" "${mock_bin}/docker"
+
+  run env FORCE=1 PATH="${mock_bin}" bash "${scripts_dir}/clone.sh" "${src_dir}" prod "${dst_dir}" preview
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ "setfacl" ]]
+  [[ "$output" =~ "sudo apt-get install -y acl" ]]
+  [[ "$output" =~ "make ensure-mount-perms" ]]
+}
