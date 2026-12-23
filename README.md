@@ -99,7 +99,7 @@ Manage one or multiple iqoqo instances from anywhere using the standalone Python
 curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
 
 # Or install the release wheel with pipx
-pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.2-py3-none-any.whl
+pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.3-py3-none-any.whl
 ```
 
 See **[Deployment Guide](docs/DEPLOYMENT.md#7-standalone-multi-instance-cli-iqoqo-cli)** for `.pyz` zipapp and multi-instance (`--dir`, `--project`) usage.

@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2026-12-23
+
+### Fixed
+
+- **Safe Staged Database Cloning (`scripts/clone.sh`)**:
+  - Staged `pg_dump` into a `0600` temporary file (with `trap` cleanup) and verified exit `0` + non-empty dump **before** terminating connections or executing `DROP DATABASE` / `CREATE DATABASE` on the destination database, preventing data loss when the source PostgreSQL rejects connections (e.g., `sorry, too many clients already`).
+  - Restores from the staged dump using `psql -v ON_ERROR_STOP=1` and prints an actionable hint when `too many clients` is detected; added 2 TDD regression tests in `tests/bash/clone.bats`.
+- **Dependabot Security Updates (5 open npm alerts resolved)**:
+  - Upgraded `axios` (`1.20.0` → `1.23.0`, alert `#384`, high) in `frontend/package.json`.
+  - Added `es-toolkit` override (`^1.53.1` → `1.54.0`, alert `#382`, high) in `frontend/package.json`.
+  - Bumped `postcss-selector-parser` override (`^7.1.8` / `>=7.1.8` → `7.2.1`, alerts `#385` & `#387`, medium) in both root `package.json` and `frontend/package.json`.
+  - Bumped `hono` override (`^4.13.26` → `4.13.28`, alert `#386`, low) in `frontend/package.json`.
+  - Updated CLI release download URLs (`1.4.2` → `1.4.3`) in `README.md`, `docs/INSTALL.md`, and `docs/DEPLOYMENT.md`.
+
 ## [1.4.2] - 2026-12-22
 
 ### Fixed
