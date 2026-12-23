@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-22
+
+### Fixed
+
+- **Celery worker deadlock & health probe 429s (`fix-celery-app-lock-deadlock`)**:
+  - Made `ContextTask._app_lock` reentrant (`threading.RLock`) so a fresh Celery worker can run `get_app() -> create_app() -> init_celery()` without self-deadlocking (previously hung until the 540s soft time limit, leaving cover/FTS/taxonomy/token tasks unexecuted).
+  - Exempted `GET /api/health` from Flask-Limiter so container/orchestrator probes never receive HTTP 429; the expensive `?check_drift=1` path remains protected by `X-Deploy-Token`.
+  - Added `tests/test_celery_app_lock_deadlock.py` regression coverage for cold-start/concurrent `get_app()` and health-probe exemption, and moved `tests/test_rate_limiting.py` onto a default-limited probe route.
+- **Mount ACL Follow-Up Hardening & Installer Deduplication (`mount-acl-followup-hardening-v142`)**:
+  - Switched `getfacl -c` to `getfacl -nc` in `scripts/ensure_mount_perms.sh` for reliable numeric UID matching on real Linux hosts, added `--force` / `--no-skip` to bypass fast-skip during restores, and set `HAD_ERROR=1` when required directories are missing under root.
+  - Updated `scripts/restore.sh` to invoke `scripts/ensure_mount_perms.sh --force`, added `exports` and `[ ! -L ]` symlink guards to its fallback branch, documented `feedback_screenshots` in the header comment, and clarified ACL-mask log wording (`0700`/`0600` base, `other::---`).
+  - Deduplicated `ensure_mount_perms_standalone` (~310 lines) in `scripts/install.sh` by fetching `scripts/ensure_mount_perms.sh` from the matching release/branch ref with `bash -n` validation and a minimal offline fallback.
+  - Updated `scripts/pre_deploy_mounts.py` to enforce strict-`umask` (`0027`/`0077`) traversal permissions on `app/static` and `app/static/uploads`, skip symlinked `*.pem` files before `chmod`/`setfacl`, and shell-quote paths via `shlex.quote()` in `sudo chown -R` hints.
+  - Added the missing-`setfacl` Linux warning to `scripts/clone.sh`'s fallback branch, decoupled container mount writability and `setfacl` checks in `scripts/iqoqo-status.sh` from `[[ -d "$covers_dir" ]]`, expanded test coverage across `tests/bash/ensure_mount_perms.bats`, `tests/bash/install_sh.bats`, `tests/bash/cloud_backup.bats`, `tests/bash/iqoqo_status.bats`, and `tests/test_pre_deploy_mounts.py`, updated CLI download URLs to `1.4.2` (`README.md`, `docs/INSTALL.md`, `docs/DEPLOYMENT.md`), and refreshed architecture diagram `12-deployment-contract-backup-dr.svg`.
+
 ## [1.4.1] - 2026-12-18
 
 ### Fixed

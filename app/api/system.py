@@ -89,6 +89,7 @@ def serve_gallery_image(filename: str):
 
 
 @api_bp.route("/health", methods=["GET"])
+@limiter.exempt  # container probes must never receive 429; drift check is token-gated
 def health_check():
     """Health check endpoint.
 

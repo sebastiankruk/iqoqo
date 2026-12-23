@@ -386,3 +386,16 @@ EOF
   run grep -F 'OPENOBSERVE_RUM_CLIENT_TOKEN missing in frontend despite HTTPS preview origin' scripts/iqoqo-status.sh
   [ "$status" -eq 0 ]
 }
+
+@test "iqoqo-status.sh probes container mounts even when host covers_dir is absent" {
+  local fake_root="${TEST_TEMP_DIR}/fake_root"
+  mkdir -p "${fake_root}"
+  mock_bin="${TEST_TEMP_DIR}/mock_bin_nocovers"
+  mkdir -p "${mock_bin}"
+  printf '#!/bin/bash\nif [[ "$*" == *"test -w"* ]]; then\n  exit 0\nfi\nif [[ "$*" == *"ps --format"* ]]; then\n  echo "iqoqo-web-1"\n  exit 0\nfi\nexit 0\n' > "${mock_bin}/docker"
+  chmod +x "${mock_bin}/docker"
+
+  run env -u IQOQO_AI_MODE IQOQO_STATUS_ROOT="${fake_root}" PATH="${mock_bin}:$PATH" bash scripts/iqoqo-status.sh prod
+  [[ "$output" =~ "NOT FOUND at" ]]
+  [[ "$output" =~ "Mount permissions" ]]
+}

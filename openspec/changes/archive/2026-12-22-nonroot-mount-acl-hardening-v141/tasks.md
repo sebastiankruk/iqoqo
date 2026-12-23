@@ -16,4 +16,4 @@
 
 - [x] 3.1 Document `acl` (`setfacl`) as recommended Linux host prerequisite and non-root upgrade remediation in `docs/INSTALL.md` and `docs/DEPLOYMENT.md`.
 - [x] 3.2 Update `tests/bash/docker_entrypoint.bats`, `tests/bash/makefile_tooling.bats`, `tests/bash/clone.bats`, `tests/bash/iqoqo_status.bats`, and `tests/test_pre_deploy_mounts.py`, plus add BATS coverage for `scripts/ensure_mount_perms.sh` (root, non-root + `setfacl`, non-root without `setfacl`, `10001`-owned skip, `nobody`-owned error).
-- [ ] 3.3 Run `IQOQO_AI_MODE=1 make lint`, `make lint-shell`, `IQOQO_AI_MODE=1 make test-scripts`, and verify live `make start preview prebuilt` + `make status STACK=preview` on `1.4.1` builds.
+- [x] 3.3 Run `IQOQO_AI_MODE=1 make lint`, `make lint-shell`, `IQOQO_AI_MODE=1 make test-scripts`, and verify live `make start preview prebuilt` + `make status STACK=preview` on `1.4.1` builds. (lint, lint-shell, test-scripts green; live preview check deferred to `1.4.2` release)

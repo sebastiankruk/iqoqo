@@ -969,26 +969,27 @@ if [[ -d "$covers_dir" ]]; then
             fi
         fi
     fi
-    # Check container mount write permissions
-    web_cname=$(find_container "web")
-    if [[ -n "$web_cname" ]]; then
-        unwritable_mounts=""
-        for mount_path in "/usr/src/app/app/static/covers" "/usr/src/app/app/static/gallery" "/usr/src/app/app/static/uploads/raw_covers" "/usr/src/app/app/static/feedback_screenshots" "/usr/src/app/exports" "/usr/src/app/data"; do
-            if ! docker exec "$web_cname" test -w "$mount_path" 2>/dev/null; then
-                unwritable_mounts="${unwritable_mounts:+$unwritable_mounts, }$mount_path"
-            fi
-        done
-        if [[ -z "$unwritable_mounts" ]]; then
-            check "Mount permissions" pass "covers, gallery, raw_covers, feedback_screenshots, exports, data writable"
-        else
-            check "Mount permissions" warn "NOT writable in container: ${unwritable_mounts} (Fix: sudo apt-get install -y acl && make ensure-mount-perms, or sudo chown -R 10001:10001 <dir>)"
-        fi
-        if [[ "$(id -u)" -ne 0 && "$(uname -s)" == "Linux" ]] && ! command -v setfacl >/dev/null 2>&1; then
-            check "Host ACL tooling" warn "'setfacl' not installed on non-root Linux host (Fix: sudo apt-get install -y acl && make ensure-mount-perms)"
-        fi
-    fi
 else
     check "Directory" fail "NOT FOUND at ${covers_dir}"
+fi
+
+# Check container mount write permissions (independent of host covers_dir)
+web_cname=$(find_container "web")
+if [[ -n "$web_cname" ]]; then
+    unwritable_mounts=""
+    for mount_path in "/usr/src/app/app/static/covers" "/usr/src/app/app/static/gallery" "/usr/src/app/app/static/uploads/raw_covers" "/usr/src/app/app/static/feedback_screenshots" "/usr/src/app/exports" "/usr/src/app/data"; do
+        if ! docker exec "$web_cname" test -w "$mount_path" 2>/dev/null; then
+            unwritable_mounts="${unwritable_mounts:+$unwritable_mounts, }$mount_path"
+        fi
+    done
+    if [[ -z "$unwritable_mounts" ]]; then
+        check "Mount permissions" pass "covers, gallery, raw_covers, feedback_screenshots, exports, data writable"
+    else
+        check "Mount permissions" warn "NOT writable in container: ${unwritable_mounts} (Fix: sudo apt-get install -y acl && make ensure-mount-perms, or sudo chown -R 10001:10001 <dir>)"
+    fi
+    if [[ "$(id -u)" -ne 0 && "$(uname -s)" == "Linux" ]] && ! command -v setfacl >/dev/null 2>&1; then
+        check "Host ACL tooling" warn "'setfacl' not installed on non-root Linux host (Fix: sudo apt-get install -y acl && make ensure-mount-perms)"
+    fi
 fi
 
 # ─── Allegro API ───────────────────────────────────────────────

@@ -593,3 +593,100 @@ EOF
   run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
   [ "$status" -eq 0 ]
 }
+
+# --- v1.4.2 follow-up hardening -------------------------------------------
+
+# Non-root Linux host whose directories already carry the full expected ACLs.
+setup_acl_complete_host() {
+  local real_uid real_user real_group
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  mkdir -p "${TARGET_DIR}/app/static/covers"
+  echo "cover" > "${TARGET_DIR}/app/static/covers/a.jpg"
+
+  cat > "${MOCK_BIN}/id" <<EOF2
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF2
+  cat > "${MOCK_BIN}/stat" <<EOF2
+#!/bin/sh
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  echo ${real_uid}
+elif [ "\$1" = "-c" ] && [ "\$2" = "%a" ]; then
+  echo 755
+else
+  /usr/bin/stat "\$@"
+fi
+EOF2
+  cat > "${MOCK_BIN}/uname" <<'EOF2'
+#!/bin/sh
+echo Linux
+EOF2
+  cat > "${MOCK_BIN}/setfacl" <<EOF2
+#!/bin/sh
+echo "setfacl \$*" >> "${CALL_LOG}"
+EOF2
+  cat > "${MOCK_BIN}/getfacl" <<EOF2
+#!/bin/sh
+echo "getfacl \$*" >> "${CALL_LOG}"
+printf 'user::rwx\nuser:10001:rwx\ngroup::r-x\nmask::rwx\nother::r-x\n'
+printf 'default:user::rwx\ndefault:user:10001:rwx\ndefault:user:${real_uid}:rwx\ndefault:mask::rwx\ndefault:other::r-x\n'
+EOF2
+  chmod +x "${MOCK_BIN}/id" "${MOCK_BIN}/stat" "${MOCK_BIN}/uname" "${MOCK_BIN}/setfacl" "${MOCK_BIN}/getfacl"
+  setup_isolated_bin
+}
+
+@test "ensure_mount_perms.sh uses numeric getfacl -nc and never bare getfacl -c" {
+  run grep -nE 'getfacl -c ' "${SCRIPT}"
+  [ "$status" -ne 0 ]
+  run grep -c 'getfacl -nc' "${SCRIPT}"
+  [ "$output" -ge 2 ]
+}
+
+@test "ensure_mount_perms.sh fast-skips directories with matching numeric ACLs" {
+  setup_acl_complete_host
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "getfacl -nc ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
+  ! grep -q "setfacl -m .* ${TARGET_DIR}/app/static/covers$" "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh --force bypasses the ACL fast-skip and re-normalises files" {
+  setup_acl_complete_host
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" --force "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "setfacl -m .* ${TARGET_DIR}/app/static/covers$" "${CALL_LOG}"
+  grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh as root fails when a required directory cannot be created" {
+  cat > "${MOCK_BIN}/id" <<'EOF2'
+#!/bin/sh
+case "$1" in
+  -u) echo 0 ;;
+  -un) echo root ;;
+  -gn) echo root ;;
+  *) echo 0 ;;
+esac
+EOF2
+  cat > "${MOCK_BIN}/mkdir" <<'EOF2'
+#!/bin/sh
+exit 0
+EOF2
+  cat > "${MOCK_BIN}/uname" <<'EOF2'
+#!/bin/sh
+echo Linux
+EOF2
+  chmod +x "${MOCK_BIN}/id" "${MOCK_BIN}/mkdir" "${MOCK_BIN}/uname"
+  setup_isolated_bin
+
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Required mount directory" ]]
+}

@@ -35,6 +35,13 @@ def rate_limited_client():
             "RATELIMIT_HEADERS_ENABLED": True,
         }
     )
+
+    # /api/health is deliberately limiter-exempt (liveness probes), so use a
+    # default-limited probe route to exercise the limiter.
+    @app.route("/__rate_probe", methods=["GET"])
+    def _rate_probe() -> tuple[str, int]:
+        return "ok", 200
+
     with app.app_context():
         yield app.test_client()
 
@@ -55,7 +62,7 @@ def test_default_rate_limits_calibration():
 def test_options_preflight_exempt_from_rate_limiting(rate_limited_client):
     """OPTIONS preflight requests must be exempt from rate limits."""
     for _ in range(10):
-        resp = rate_limited_client.open("/api/health", method="OPTIONS")
+        resp = rate_limited_client.open("/__rate_probe", method="OPTIONS")
         assert resp.status_code in (200, 204)
         # OPTIONS request should not emit rate limit consumption headers
         headers_lower = {k.lower(): v for k, v in resp.headers.items()}
@@ -64,7 +71,7 @@ def test_options_preflight_exempt_from_rate_limiting(rate_limited_client):
 
 def test_rate_limit_headers_emitted(rate_limited_client):
     """Ensure GET requests emit standard X-RateLimit headers."""
-    resp = rate_limited_client.get("/api/health")
+    resp = rate_limited_client.get("/__rate_probe")
     assert resp.status_code == 200
     headers_lower = {k.lower(): v for k, v in resp.headers.items()}
     assert "x-ratelimit-limit" in headers_lower
@@ -86,19 +93,19 @@ def test_morning_scanning_50_items_load_scenario(rate_limited_client):
     """
     for i in range(50):
         # 1. Mobile WebView / Browser sends CORS OPTIONS preflight before each item operation
-        resp_opt = rate_limited_client.open("/api/health", method="OPTIONS")
-        assert resp_opt.status_code in (200, 204), f"Preflight {i+1} failed with {resp_opt.status_code}"
+        resp_opt = rate_limited_client.open("/__rate_probe", method="OPTIONS")
+        assert resp_opt.status_code in (200, 204), f"Preflight {i + 1} failed with {resp_opt.status_code}"
         opt_headers = {k.lower(): v for k, v in resp_opt.headers.items()}
         assert "x-ratelimit-remaining" not in opt_headers, "OPTIONS preflight must not consume quota"
 
         # 2. Main item scan / lookup request
-        resp_item = rate_limited_client.get("/api/health")
-        assert resp_item.status_code == 200, f"Item request {i+1} failed with {resp_item.status_code}"
+        resp_item = rate_limited_client.get("/__rate_probe")
+        assert resp_item.status_code == 200, f"Item request {i + 1} failed with {resp_item.status_code}"
 
     # 3. Simulate periodic background status/profile checks during scanning
     for j in range(10):
-        resp_poll = rate_limited_client.get("/api/health")
-        assert resp_poll.status_code == 200, f"Poll {j+1} failed with {resp_poll.status_code}"
+        resp_poll = rate_limited_client.get("/__rate_probe")
+        assert resp_poll.status_code == 200, f"Poll {j + 1} failed with {resp_poll.status_code}"
 
     # Assert exact quota accounting on final response
     final_headers = {k.lower(): v for k, v in resp_poll.headers.items()}
