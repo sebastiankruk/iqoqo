@@ -212,7 +212,45 @@ if [ "$DST_READY" = false ]; then
     exit 1
 fi
 
-# Terminate active connections, drop and recreate destination database, then dump and import
+# Stage source database dump BEFORE terminating/dropping the destination database
+# so a source-side error (e.g. "sorry, too many clients already" or SSH failure)
+# never leaves the destination database wiped empty.
+DUMP_FILE="$(mktemp "${TMPDIR:-/tmp}/iqoqo_clone_XXXXXX.sql")"
+DUMP_ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/iqoqo_clone_err_XXXXXX.log")"
+chmod 0600 "$DUMP_FILE" "$DUMP_ERR_FILE" 2>/dev/null || true
+cleanup_clone_tmp() {
+    rm -f "$DUMP_FILE" "$DUMP_ERR_FILE" 2>/dev/null || true
+}
+trap cleanup_clone_tmp EXIT INT TERM
+
+echo "📤 Dumping source database '$SRC_POSTGRES_DB' to temporary staging file..."
+DUMP_OK=false
+if [ -n "$SRC_HOST" ]; then
+    # shellcheck disable=SC2029
+    if ssh "$SRC_HOST" "docker exec -i '$SRC_DB_CONTAINER' pg_dump -U '$SRC_POSTGRES_USER' --no-owner --no-privileges '$SRC_POSTGRES_DB'" >"$DUMP_FILE" 2>"$DUMP_ERR_FILE"; then
+        DUMP_OK=true
+    fi
+else
+    if docker exec -i "$SRC_DB_CONTAINER" pg_dump -U "$SRC_POSTGRES_USER" --no-owner --no-privileges "$SRC_POSTGRES_DB" >"$DUMP_FILE" 2>"$DUMP_ERR_FILE"; then
+        DUMP_OK=true
+    fi
+fi
+
+if [ "$DUMP_OK" != true ] || [ ! -s "$DUMP_FILE" ]; then
+    if [ -s "$DUMP_ERR_FILE" ]; then
+        cat "$DUMP_ERR_FILE" >&2
+    fi
+    if grep -q "too many clients" "$DUMP_ERR_FILE" 2>/dev/null; then
+        echo "❌ Error: Source PostgreSQL rejected pg_dump (connection limit reached)." >&2
+        echo "   Destination database '$DST_POSTGRES_DB' was NOT modified." >&2
+        echo "   Hint: Inspect/free idle connections or raise max_connections on the source DB host." >&2
+    else
+        echo "❌ Error: Source pg_dump failed or produced an empty dump." >&2
+        echo "   Destination database '$DST_POSTGRES_DB' was NOT modified." >&2
+    fi
+    exit 1
+fi
+
 # Interactive typed confirmation prompt
 if [ "${FORCE:-}" != "1" ] && [ "${IQOQO_TEST:-}" != "1" ]; then
     echo "⚠️ WARNING: This operation will terminate connections and completely DROP the database '$DST_POSTGRES_DB' on '$DST_DB_CONTAINER'!"
@@ -231,15 +269,8 @@ echo "🗑️ Dropping and recreating destination database '$DST_POSTGRES_DB'...
 docker exec -i "$DST_DB_CONTAINER" psql -U "$DST_POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$DST_POSTGRES_DB\";"
 docker exec -i "$DST_DB_CONTAINER" psql -U "$DST_POSTGRES_USER" -d postgres -c "CREATE DATABASE \"$DST_POSTGRES_DB\";"
 
-echo "📥 Cloning database data..."
-if [ -n "$SRC_HOST" ]; then
-    # shellcheck disable=SC2029
-    ssh "$SRC_HOST" "docker exec -i '$SRC_DB_CONTAINER' pg_dump -U '$SRC_POSTGRES_USER' --no-owner --no-privileges '$SRC_POSTGRES_DB'" | \
-      docker exec -i "$DST_DB_CONTAINER" psql -U "$DST_POSTGRES_USER" -d "$DST_POSTGRES_DB"
-else
-    docker exec -i "$SRC_DB_CONTAINER" pg_dump -U "$SRC_POSTGRES_USER" --no-owner --no-privileges "$SRC_POSTGRES_DB" | \
-      docker exec -i "$DST_DB_CONTAINER" psql -U "$DST_POSTGRES_USER" -d "$DST_POSTGRES_DB"
-fi
+echo "📥 Restoring staged dump into destination database '$DST_POSTGRES_DB'..."
+docker exec -i "$DST_DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DST_POSTGRES_USER" -d "$DST_POSTGRES_DB" <"$DUMP_FILE"
 
 # Ensure destination database user password matches destination environment configuration
 DST_POSTGRES_PASSWORD=$(get_env_var "$DST_ENV" "POSTGRES_PASSWORD" "")

@@ -16,8 +16,8 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1260" width="1600" height="1260" role="img" aria-labelledby="bp12-title bp12-desc">
-  <title id="bp12-title">iqoqo v1.4.2 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</title>
-  <desc id="bp12-desc">Deployment and disaster recovery architecture for iqoqo v1.4.2 comparing Path A Host Checkout and Path B Source-Free DEPLOY_DIR via standalone iqoqo-cli (iqoqo-&lt;version&gt;.pyz, scripts/install.sh delegation), pre-flight mount guards via scripts/ensure_mount_perms.sh (POSIX ACLs setfacl/getfacl -nc u:10001:rwx m::rwx and 1777 fallback covering app/static/feedback_screenshots/), aligned nginx.conf.example, Fernet secret reconciliation, OpenObserve RUM provisioning, non-bypassable FLASK_ENV=production restore.sh --force typed DB guards, and 4-stage S3Service/rclone DR preserving data/keys/ and data/federation_keys/.</desc>
+  <title id="bp12-title">iqoqo v1.4.3 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</title>
+  <desc id="bp12-desc">Deployment and disaster recovery architecture for iqoqo v1.4.3 comparing Path A Host Checkout and Path B Source-Free DEPLOY_DIR via standalone iqoqo-cli (iqoqo-&lt;version&gt;.pyz, scripts/install.sh delegation), pre-flight mount guards via scripts/ensure_mount_perms.sh (POSIX ACLs setfacl/getfacl -nc u:10001:rwx m::rwx and 1777 fallback covering app/static/feedback_screenshots/), aligned nginx.conf.example, Fernet secret reconciliation, OpenObserve RUM provisioning, non-bypassable FLASK_ENV=production restore.sh --force typed DB guards, and 4-stage S3Service/rclone DR preserving data/keys/ and data/federation_keys/.</desc>
   <defs>
     <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
@@ -117,10 +117,10 @@
 
   <!-- HEADER BAR -->
   <rect x="24" y="18" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="44" y="48" class="title">iqoqo v1.4.2 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</text>
+  <text x="44" y="48" class="title">iqoqo v1.4.3 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</text>
   <text x="44" y="70" class="subtitle">Blueprint 12 of 12 • Path A/B Topologies, iqoqo-cli (C186), POSIX ACL Mount Guards (ensure_mount_perms.sh), restore.sh --force &amp; Multi-Tier S3/rclone DR</text>
   <rect x="1370" y="34" width="186" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
-  <text x="1463" y="54" text-anchor="middle" class="badge">iqoqo v1.4.2 • OPS/DR</text>
+  <text x="1463" y="54" text-anchor="middle" class="badge">iqoqo v1.4.3 • OPS/DR</text>
 
   <!-- ===================================================================== -->
   <!-- TOP ZONE: DEPLOYMENT TOPOLOGIES (PATH A / B) & STANDALONE iqoqo-cli   -->

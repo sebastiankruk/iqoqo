@@ -13,10 +13,10 @@ To install the zero-dependency standalone `iqoqo` CLI (requires only Python `3.1
 curl -fsSL https://github.com/sebastiankruk/iqoqo/releases/latest/download/install_cli.sh | bash
 
 # Alternative 1 (pipx):
-# pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.2-py3-none-any.whl
+# pipx install https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo_cli-1.4.3-py3-none-any.whl
 
 # Alternative 2 (single-file .pyz zipapp):
-# curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.2.pyz && chmod +x iqoqo-1.4.2.pyz
+# curl -fsSLO https://github.com/sebastiankruk/iqoqo/releases/latest/download/iqoqo-1.4.3.pyz && chmod +x iqoqo-1.4.3.pyz
 ```
 
 Once installed, provision and manage one or multiple isolated instances (`--dir`, `--project`):

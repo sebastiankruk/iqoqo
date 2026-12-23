@@ -187,9 +187,8 @@ test.describe("LOD Reconciliation Dashboard End-to-End Suite", () => {
     // 4. Trigger Batch Scan
     const startButton = page.getByTestId("lod-start-scan-button");
     await expect(startButton).toBeVisible();
-    await startButton.click();
-
-    expect(reconcileRequested).toBe(true);
+    await Promise.all([page.waitForRequest(req => req.url().includes("/admin/lod/reconcile")), startButton.click()]);
+    await expect.poll(() => reconcileRequested).toBe(true);
 
     // 5. Verify Progress Bar and Live Audit Logs
     await expect(page.getByTestId("lod-progress-bar-container")).toBeVisible();
@@ -358,7 +357,7 @@ test.describe("LOD Reconciliation Dashboard End-to-End Suite", () => {
 
     const startButton = page.getByTestId("lod-start-scan-button");
     await expect(startButton).toBeEnabled();
-    await startButton.click();
-    expect(reconcileTriggered).toBe(true);
+    await Promise.all([page.waitForRequest(req => req.url().includes("/admin/lod/reconcile")), startButton.click()]);
+    await expect.poll(() => reconcileTriggered).toBe(true);
   });
 });
