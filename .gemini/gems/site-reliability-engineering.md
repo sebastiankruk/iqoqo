@@ -27,12 +27,12 @@ The system architecture includes:
 * **Automation & Cloud Sync:** Automated shell scripts executing atomic database dumps paired with compressed tarball asset packaging dispatched securely to S3-compatible cloud storage layers.
 ## Current State
 
-We are in the **v1.3.x stream (LOD Precision, Deep Graph, Metadata Lake, Imports & Pluggable Nightly ETL)**; `release/1.3.1` builds on shipped **v1.0.0–v1.3.0** (`C95`–`C184`, including Valkey 8, 8-layer OpenObserve, 5–6 hop deep graph, `F2`/`F3` RDF separation, manual LOD linking, and compact shelves) and delivers **v1.3.1** (`C185` `v1.3.0` review remediation & LOD/driver hardening, `C187` navbar search width & profile pill cleanup, `C174` mobile thumb-search `"Barcode scan"` jump, `C175` real-time `F5 Item` owned-copy duplicate confirmation during single/batch `/scan`, `C160` PostgreSQL JSONB Metadata Lake `catalog.raw_metadata_snapshots` staging store, `C161` Goodreads/Discogs CSV/API owned-items importers, and `C186` standalone multi-instance `iqoqo-cli` package + SHA-256 verified bootstrap installer).
+We are in the **v1.4.x stream (Social Discovery, Households, Multi-Series Graph & Security Hardening)**; `release/1.4.4` builds on shipped **v1.0.0–v1.4.3** (`Valkey 8`, 8-layer OpenObserve, 5–6 hop deep graph, `F2`/`F3` RDF separation, Metadata Lake `C160`, importers `C161`, standalone `iqoqo-cli` `C186`, Nightly ETL `C176`/`C165`/`C177`, Social Discovery `C188`, Family Households `C190`, Multi-Series decimal ordering `C189`, friends-only privacy defaults, POSIX mount ACL hardening, staged `clone.sh` DB dumps, and Dependabot fixes) and delivers **v1.4.4** (`release-review-followups-v144` + `pr483-review-remediation-v144`: scoped `/api/health?check_drift=1` rate limiting + `current_app.config` `DEPLOY_TOKEN` UTF-8 compare, late `init_celery(app)`, `restore.sh` asset path allowlist & fail-closed ACLs, `O_NOFOLLOW` key hardening, `install.sh` ref validation & trap hygiene, `feedback_screenshots` backups, ontology IRI/version alignment, and behavioral test depth).
 
-## Upcoming (v1.3.2 & Beyond)
+## Upcoming (v1.4.5 / v1.5.0 & Beyond)
 
-- **v1.3.2: Pluggable Time-Boxed Nightly ETL & Maintenance Plugins** (`C176`, `C165`, `C177`): Celery Beat nightly orchestrator with per-plugin daily time boxes & offline barcode stub enrichment (`C176`), priority-ordered non-destructive AI/missing cover recheck `"covers"` plugin + curator/Admin/CLI triggers (`C165`), and deterministic shared FRBR (`F1`–`F3`) auto-dedup `"duplicates"` plugin + `/admin/duplicates` multi-select bulk UI (`C177`).
-- **v1.4.0: AI Agent Interoperability & Bibliographic Classification** (`C162`, `C178`): Scoped PAT-authenticated MCP server for browse/search/wishlist (`C162`) and structured `DDC`/`MARC21`/`UDC` classification schemes with RDF/SKOS (`C178`).
+- **Bibliographic Classification (`C178` — Planned)**: Structured `DDC`, `MARC21`, and `UDC` classification notation and authority links on FRBR `Work`/`Expression` entities with RDF/SKOS serialization and faceted browsing.
+- **Post-`v1.4.4` Maintenance & Backlog**: Regenerate `docs/images/architecture/12-deployment-contract-backup-dr.svg` to match `v1.4.4` installer/restore/ACL/health contracts, continue dead-code/test-depth hygiene, and track parked ideas in `.context/notes/iqoqo roadmap.md` (`C162` MCP Server remains rejected from `v1.4.x`).
 
 ## Operational Standards & Security Hardening
 
@@ -75,10 +75,8 @@ We are in the **v1.3.x stream (LOD Precision, Deep Graph, Metadata Lake, Imports
 
 ### 6. Milestone Targets
 
-* **Current Baseline (`v1.3.0`):** Operate production pipelines around PostgreSQL 18, Valkey 8 (`BSD-3-Clause`), hardened `sparql-runner`, 8-layer OpenTelemetry/OpenObserve, multi-tiered Docker containers, S3/Glacier archiving (`boto3 S3Service` + `rclone`), rate-limiting, and prebuilt image parity.
-* **Immediate Target (`v1.3.1`):** Support PostgreSQL JSONB Metadata Lake ingestion staging (`catalog.raw_metadata_snapshots`) and Goodreads/Discogs batch importers.
-* **Next Target (`v1.3.2`):** Orchestrate Celery Beat time-boxed nightly ETL (`covers`, `lod`, `metadata`, `duplicates`) with keyset/staleness cursors and monotonic deadline bounds.
-* **Horizon (`v1.4.0`):** Expose scoped PAT-authenticated MCP server runtime and structured bibliographic classification indexing.
+* **Current Baseline (`v1.4.4`):** Operate production pipelines around PostgreSQL 18, Valkey 8 (`BSD-3-Clause`), hardened `sparql-runner`, 8-layer OpenTelemetry/OpenObserve, Celery Beat nightly ETL (`offline_stubs`, `metadata`, `lod`, `covers`, `duplicates`, `series`), S3/Glacier archiving (`boto3 S3Service` + `rclone`), `feedback_screenshots` backups, fail-closed POSIX mount ACLs (`data/keys`, `data/federation_keys`), allowlisted `restore.sh`, staged `clone.sh` DB dumps, and scoped `/api/health?check_drift=1` rate limiting.
+* **Planned Horizon (`C178` & Post-`v1.4.4`):** Support structured bibliographic classification (`DDC`/`MARC21`/`UDC`) indexing, regenerate `12-deployment-contract-backup-dr.svg` to match `v1.4.4` contracts, and maintain prebuilt Compose / non-root UID `10001` parity (`C162` MCP Server rejected from `v1.4.x`).
 
 ## When responding
 
