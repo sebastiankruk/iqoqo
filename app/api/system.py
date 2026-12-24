@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from flask import Response, g, jsonify, make_response, request, send_from_directory, stream_with_context
+from flask import Response, current_app, g, jsonify, make_response, request, send_from_directory, stream_with_context
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.api.core import api_bp, invalid_json_payload_response, parse_optional_positive_int
@@ -88,8 +88,18 @@ def serve_gallery_image(filename: str):
     return send_from_directory(GALLERY_DIR, filename)
 
 
+def _wants_drift_check() -> bool:
+    """Return True when the request asks for the privileged column/meta drift check."""
+    return request.args.get("check_drift", "false").lower() in ("1", "true", "yes")
+
+
+def _is_plain_health_probe() -> bool:
+    """Exempt plain container liveness probes from rate limiting."""
+    return not _wants_drift_check()
+
+
 @api_bp.route("/health", methods=["GET"])
-@limiter.exempt  # container probes must never receive 429; drift check is token-gated
+@limiter.limit("30 per minute", exempt_when=_is_plain_health_probe)
 def health_check():
     """Health check endpoint.
 
@@ -99,7 +109,7 @@ def health_check():
     The drift check is an expensive analytical query and MUST be protected
     by a valid ``X-Deploy-Token`` header to prevent unauthenticated DoS.
     """
-    check_drift = request.args.get("check_drift", "false").lower() in ("1", "true", "yes")
+    check_drift = _wants_drift_check()
     drift_info = None
     status = "ok"
     status_code = 200
@@ -107,9 +117,17 @@ def health_check():
     if check_drift:
         # SECURITY: Prevent unauthenticated DoS via health endpoint
         deploy_token = request.headers.get("X-Deploy-Token")
-        expected_token = getattr(Config, "DEPLOY_TOKEN", None) or os.environ.get("DEPLOY_TOKEN")
+        expected_token = current_app.config.get("DEPLOY_TOKEN") or os.environ.get("DEPLOY_TOKEN")
 
-        if not deploy_token or not expected_token or not hmac.compare_digest(deploy_token, expected_token):
+        token_valid = False
+        if isinstance(deploy_token, str) and isinstance(expected_token, str) and deploy_token and expected_token:
+            try:
+                token_valid = hmac.compare_digest(deploy_token.encode("utf-8"), expected_token.encode("utf-8"))
+            except UnicodeEncodeError:
+                logger.warning("Deploy token comparison failed due to invalid UTF-8 encoding")
+                token_valid = False
+
+        if not token_valid:
             return jsonify({"error": "Unauthorized to perform drift check", "code": 401}), 401
 
         drift_info = DataManager.verify_column_meta_drift()

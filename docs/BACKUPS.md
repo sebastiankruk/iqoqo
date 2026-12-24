@@ -238,13 +238,13 @@ Introduced in **v0.7.14**, AI cover generation scripts (`generate_ai_covers.py` 
 
 ## 4. Feedback Screenshot Storage
 
-Feedback ticket screenshots are stored locally on the host bind mount at `./app/static/gallery/`. No remote object-storage bucket or rclone remote needs to be provisioned for feedback screenshots.
+Feedback ticket screenshots are stored locally on the host bind mount at `./app/static/feedback_screenshots/` (with legacy fallback reads from `./app/static/gallery/`). No remote object-storage bucket or rclone remote needs to be provisioned for feedback screenshots.
 
 ### How Feedback Screenshot Durability Works
 
-1. When a user submits a bug report or feedback ticket with screenshot attachments, the file is saved directly to local storage at `./app/static/gallery/`.
+1. When a user submits a bug report or feedback ticket with screenshot attachments, the file is saved directly to local storage at `./app/static/feedback_screenshots/`.
 2. The directory is mounted into the `web` and `worker` containers, surviving container restarts and recreations.
-3. Off-site disaster-recovery durability is provided by the nightly host backup (`scripts/cloud_backup.sh`), whose asset archive includes `app/static/gallery/`. No runtime cloud upload task or bucket credentials are required.
+3. Off-site disaster-recovery durability is provided by the nightly host backup (`scripts/cloud_backup.sh`), whose `ASSET_PATHS` archive includes `app/static/feedback_screenshots/` alongside `app/static/covers/`, `app/static/gallery/`, `app/static/uploads/raw_covers/`, `data/keys/`, and `data/federation_keys/`. No runtime cloud upload task or bucket credentials are required.
 
 ---
 
@@ -304,9 +304,11 @@ For non-interactive or CI execution:
 
 The restore script automatically:
 
-1. Validates SQL dump integrity and restores all database schemas via `docker exec` or `docker compose`.
-2. Extracts uploaded cover art and gallery assets into place.
-3. Restores `data/keys/` (and legacy `data/federation_keys/` if archived) and enforces strict owner-only permissions (`chmod 0700` on directory and `chmod 0600` on private key files).
+1. Validates archive entries against strict traversal, link, device, FIFO, symlink-parent, and asset path prefix allowlists (`app/static/`, `exports/`, `data/`), extracting without preserving archive owner or mode bits (`--no-same-owner --no-same-permissions`).
+2. Validates SQL dump integrity and restores all database schemas via `docker exec` or `docker compose`.
+3. Extracts uploaded cover art and gallery assets into place under `umask 077` to avoid exposing restored secrets.
+4. Invokes `scripts/ensure_mount_perms.sh --force <project_root>` when present (as root or when `setfacl` is installed) so files extracted under `umask 077` inside already-ACL'd directories are still normalized for container UID `10001`.
+5. Fails closed on non-root Linux hosts lacking `setfacl` or `scripts/ensure_mount_perms.sh` (never applying sticky `1777` to `data/keys/` or `data/federation_keys/`), while normalizing `0755`/`0644` public media, `0750`/`0640` private media/`exports/`/`data/`, and `0700`/`0600` keys/`*.pem` and skipping symlinks.
 
 ---
 

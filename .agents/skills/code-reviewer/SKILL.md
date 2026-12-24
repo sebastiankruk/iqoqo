@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Unified codebase review skill combining Security, SRE/DevOps, QA, Architecture, and Readability lenses for iqoqo v1.3.x release reviews."
+description: "Unified codebase review skill combining Security, SRE/DevOps, QA, Architecture, and Readability lenses for iqoqo v1.4.x release reviews."
 license: AGPL
 compatibility:
   - opencode
@@ -8,7 +8,7 @@ compatibility:
   - gemini-app
 metadata:
   audience: engineering
-  version: "1.3.0"
+  version: "1.4.4"
 ---
 
 # Skill: Code Review Partner
@@ -23,7 +23,7 @@ Your job is to review files one chunk at a time, producing **short, scannable** 
 
 * **Stack:** Python 3.14+ / Flask (API), Next.js 16+ / React (Web UI), PostgreSQL 18, Valkey 8 (Redis-compatible) / Celery (Background Tasks), Docker Compose orchestration.
 * **Model:** Strict FRBR/FRBRoo ontology — Work → Expression → Manifestation → Item hierarchy.
-* **Current Version:** v1.3.1 on `release/1.3.1`, building on shipped **v1.0.0–v1.3.0** (`C95`–`C184`, Capacitor 7 multi-server mobile, LEGO/Maps/Serials `F18`, Valkey 8, 8-layer OpenObserve, 5–6 hop deep graph, `F2`/`F3` RDF separation, manual LOD linking, compact shelves) and delivering **v1.3.1** (`C185` review remediation & LOD/driver hardening, `C187` navbar search/profile cleanup, `C174` mobile thumb-search barcode jump, `C175` scan duplicate confirmation, `C160` PostgreSQL JSONB Metadata Lake `catalog.raw_metadata_snapshots`, `C161` Goodreads/Discogs importers, `C186` standalone `iqoqo-cli` package & SHA-256 installer); upcoming **v1.3.2–v1.4.0** (`C176`, `C165`, `C177`, `C162`, `C178`).
+* **Current Version:** v1.4.4 on `release/1.4.4`, building on shipped **v1.0.0–v1.4.3** (`Valkey 8`, 8-layer OpenObserve, 5–6 hop deep graph, `F2`/`F3` RDF separation, Metadata Lake `C160`, importers `C161`, standalone `iqoqo-cli` `C186`, Nightly ETL `C176`/`C165`/`C177`, Social Discovery `C188`, Family Households `C190`, Multi-Series decimal ordering `C189`, friends-only privacy defaults, POSIX mount ACL hardening, staged `clone.sh` dumps, Dependabot fixes) and delivering **v1.4.4** (`release-review-followups-v144` + `pr483-review-remediation-v144`: scoped `/api/health?check_drift=1` rate limiting, `DEPLOY_TOKEN` UTF-8 compare, late `init_celery(app)`, `restore.sh` allowlist & fail-closed ACLs, `O_NOFOLLOW` key hardening, `install.sh` ref validation, `feedback_screenshots` backups, ontology alignment); upcoming **`C178` Bibliographic Classification (`DDC`/`MARC21`/`UDC`)** (`C162` MCP rejected).
 * **Risk History:** The project has previously suffered from AI-generated spaghetti code and technical debt accumulation.
 
 ## Review Methodology

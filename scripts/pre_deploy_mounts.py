@@ -36,6 +36,7 @@ import os
 import platform
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -96,6 +97,8 @@ def _ensure_writable_dir_perms(
     host_uid: int,
     setfacl_bin: str | None,
     warned_no_acl: list[bool],
+    allow_sticky_fallback: bool = True,
+    errors: list[str] | None = None,
 ) -> None:
     """Ensure a writable mount directory grants access to UID 10001 safely."""
     if target_dir.is_symlink() or not target_dir.is_dir():
@@ -126,20 +129,51 @@ def _ensure_writable_dir_perms(
         try:
             if _apply_mount_acl(target_dir, base_mode, host_uid, setfacl_bin):
                 return
+            if not allow_sticky_fallback:
+                msg = (
+                    f"'setfacl' failed on sensitive key directory '{target_dir}' (filesystem may lack POSIX ACL support); "
+                    "refusing sticky 1777 fallback. Enable ACLs or run as root."
+                )
+                if errors is not None:
+                    errors.append(msg)
+                else:
+                    print(f"❌ Error: {msg}", file=sys.stderr)
+                return
             print(
                 f"⚠️ Warning: 'setfacl' failed on {target_dir} (filesystem may lack ACL support); " "falling back to sticky 1777.",
                 file=sys.stderr,
             )
         except OSError as exc:
+            if not allow_sticky_fallback:
+                msg = f"Failed executing setfacl on sensitive key directory '{target_dir}': {exc}. Refusing sticky 1777 fallback."
+                if errors is not None:
+                    errors.append(msg)
+                else:
+                    print(f"❌ Error: {msg}", file=sys.stderr)
+                return
             print(f"⚠️ Warning: Failed executing setfacl on {target_dir}: {exc}", file=sys.stderr)
-    elif is_linux and not warned_no_acl[0]:
-        print(
-            "⚠️ Warning: 'setfacl' (acl package) is not installed on this Linux host. "
-            "Install it with 'sudo apt-get install -y acl' for least-privilege POSIX ACL mount permissions; "
-            "falling back to sticky 1777 on host-owned writable directories.",
-            file=sys.stderr,
-        )
-        warned_no_acl[0] = True
+    elif is_linux:
+        if not allow_sticky_fallback:
+            msg = (
+                f"Sensitive key directory '{target_dir}' requires POSIX ACLs ('setfacl') or root ownership on Linux; "
+                "refusing sticky 1777 fallback. Install 'acl' ('sudo apt-get install -y acl') or run as root."
+            )
+            if errors is not None:
+                errors.append(msg)
+            else:
+                print(f"❌ Error: {msg}", file=sys.stderr)
+            return
+        if not warned_no_acl[0]:
+            print(
+                "⚠️ Warning: 'setfacl' (acl package) is not installed on this Linux host. "
+                "Install it with 'sudo apt-get install -y acl' for least-privilege POSIX ACL mount permissions; "
+                "falling back to sticky 1777 on host-owned writable directories.",
+                file=sys.stderr,
+            )
+            warned_no_acl[0] = True
+
+    if not allow_sticky_fallback:
+        return
 
     try:
         os.chmod(target_dir, 0o1777)
@@ -155,7 +189,7 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
 
     # 1. Tighten .env permissions (0600)
     env_file = deploy_dir / ".env"
-    if env_file.exists() and env_file.is_file():
+    if env_file.exists() and env_file.is_file() and not env_file.is_symlink():
         try:
             os.chmod(env_file, 0o600)
         except OSError as e:
@@ -163,7 +197,9 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
 
     # 2. File-target mount: .allegro_token.json
     allegro_token = deploy_dir / ".allegro_token.json"
-    if allegro_token.exists():
+    if allegro_token.is_symlink():
+        errors.append(f"File-target mount source '{allegro_token}' must not be a symlink.")
+    elif allegro_token.exists():
         if allegro_token.is_dir():
             # Check if directory is empty
             try:
@@ -245,9 +281,9 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
     # 4b. Parent traversal: bind mounts below app/static must be reachable by UID 10001
     # even when the process runs under a strict umask (0027/0077) that made
     # mkdir(parents=True) create these parents unreadable.
-    for parent_rel, parent_mode, parent_acl in (
-        ("app/static", 0o755, None),
-        ("app/static/uploads", 0o750, f"u:{APP_UID}:rx,m::rx"),
+    for parent_rel, parent_mode, fallback_mode, parent_acl in (
+        ("app/static", 0o755, 0o755, None),
+        ("app/static/uploads", 0o750, 0o751, f"u:{APP_UID}:rx,m::rx"),
     ):
         parent_dir = deploy_dir / parent_rel
         if parent_dir.is_symlink() or not parent_dir.is_dir():
@@ -257,23 +293,32 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
                 continue
             if parent_acl and is_linux and setfacl_bin and host_uid != 0:
                 os.chmod(parent_dir, parent_mode)
-                result = subprocess.run(
-                    [setfacl_bin, "-m", parent_acl, str(parent_dir)],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                if result.returncode != 0:
-                    os.chmod(parent_dir, 0o755)
+                try:
+                    result = subprocess.run(
+                        [setfacl_bin, "-m", parent_acl, "--", str(parent_dir)],
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if result.returncode != 0:
+                        print(
+                            f"⚠️ Warning: 'setfacl' failed on {parent_dir} (exit {result.returncode}); "
+                            f"falling back to execute-only traversal mode {oct(fallback_mode)}.",
+                            file=sys.stderr,
+                        )
+                        os.chmod(parent_dir, fallback_mode)
+                except OSError as exc:
+                    print(f"⚠️ Warning: Failed executing setfacl on {parent_dir}: {exc}", file=sys.stderr)
+                    os.chmod(parent_dir, fallback_mode)
             elif parent_acl and host_uid == 0:
                 os.chown(parent_dir, APP_UID, APP_GID)
                 os.chmod(parent_dir, parent_mode)
             else:
-                os.chmod(parent_dir, 0o755)
+                os.chmod(parent_dir, fallback_mode)
         except OSError as exc:
             print(f"⚠️ Warning: Could not set traversal mode on {parent_dir}: {exc}", file=sys.stderr)
 
-    # 5. Protect actor key directories (data/keys, data/federation_keys): 0700 + ACL when setfacl exists, else sticky 1777 fallback
+    # 5. Protect actor key directories (data/keys, data/federation_keys): 0700 + ACL required on non-root Linux
     for key_rel in ("data/keys", "data/federation_keys"):
         keys_dir = deploy_dir / key_rel
         if keys_dir.exists() and keys_dir.is_dir() and not keys_dir.is_symlink():
@@ -284,22 +329,41 @@ def prepare_deploy_mounts(deploy_dir_path: Path) -> int:
                 host_uid=host_uid,
                 setfacl_bin=setfacl_bin,
                 warned_no_acl=warned_no_acl,
+                allow_sticky_fallback=False,
+                errors=errors,
             )
             for pem in keys_dir.glob("*.pem"):
-                if pem.is_symlink():
-                    continue
+                fd: int | None = None
                 try:
-                    if host_uid in (0, pem.stat().st_uid):
-                        os.chmod(pem, 0o600)
-                        if is_linux and setfacl_bin and host_uid != 0:
-                            subprocess.run(
-                                [setfacl_bin, "-m", f"u:{APP_UID}:rw,m::rw", str(pem)],
-                                check=False,
-                                capture_output=True,
-                                text=True,
-                            )
+                    open_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                    fd = os.open(pem, open_flags)
+                    st = os.fstat(fd)
+                    if not stat.S_ISREG(st.st_mode):
+                        continue
+                    if host_uid in (0, st.st_uid):
+                        os.fchmod(fd, 0o600)
+                        if host_uid == 0:
+                            os.fchown(fd, APP_UID, APP_GID)
+                        elif is_linux and setfacl_bin:
+                            try:
+                                pem_acl = subprocess.run(
+                                    [setfacl_bin, "-m", f"g::---,u:{APP_UID}:rw,m::rw", "--", str(pem)],
+                                    check=False,
+                                    capture_output=True,
+                                    text=True,
+                                )
+                                if pem_acl.returncode != 0:
+                                    print(
+                                        f"⚠️ Warning: 'setfacl' failed on key file {pem} (exit {pem_acl.returncode}).",
+                                        file=sys.stderr,
+                                    )
+                            except OSError as exc:
+                                print(f"⚠️ Warning: Failed executing setfacl on key file {pem}: {exc}", file=sys.stderr)
                 except OSError:
-                    pass
+                    continue
+                finally:
+                    if fd is not None:
+                        os.close(fd)
 
     if errors:
         print("❌ Pre-deploy mount validation failed:", file=sys.stderr)

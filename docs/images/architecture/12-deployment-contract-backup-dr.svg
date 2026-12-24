@@ -15,9 +15,9 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1260" width="1600" height="1260" role="img" aria-labelledby="bp12-title bp12-desc">
-  <title id="bp12-title">iqoqo v1.4.3 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</title>
-  <desc id="bp12-desc">Deployment and disaster recovery architecture for iqoqo v1.4.3 comparing Path A Host Checkout and Path B Source-Free DEPLOY_DIR via standalone iqoqo-cli (iqoqo-&lt;version&gt;.pyz, scripts/install.sh delegation), pre-flight mount guards via scripts/ensure_mount_perms.sh (POSIX ACLs setfacl/getfacl -nc u:10001:rwx m::rwx and 1777 fallback covering app/static/feedback_screenshots/), aligned nginx.conf.example, Fernet secret reconciliation, OpenObserve RUM provisioning, non-bypassable FLASK_ENV=production restore.sh --force typed DB guards, and 4-stage S3Service/rclone DR preserving data/keys/ and data/federation_keys/.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1280" width="1600" height="1280" role="img" aria-labelledby="bp12-title bp12-desc">
+  <title id="bp12-title">iqoqo v1.4.4 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</title>
+  <desc id="bp12-desc">Deployment and disaster recovery architecture for iqoqo v1.4.4 comparing Path A Host Checkout and Path B Source-Free DEPLOY_DIR via standalone iqoqo-cli (iqoqo-&lt;version&gt;.pyz; scripts/install.sh fetches ensure_mount_perms.sh), pre-flight mount guards via scripts/ensure_mount_perms.sh (POSIX ACLs setfacl/getfacl -nc u:10001:rwx m::rwx, 00751 uploads fallback, fail-closed data/keys/ and data/federation_keys/ 0700/0600, covering app/static/feedback_screenshots/), aligned nginx.conf.example, Fernet secret reconciliation, OpenObserve RUM provisioning, /api/health vs /api/health?check_drift=1 30/min split, non-bypassable FLASK_ENV=production typed DB guards, and 4-stage S3Service/rclone DR where restore.sh invokes ensure_mount_perms.sh --force.</desc>
   <defs>
     <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
@@ -40,7 +40,7 @@
       }
       .subtitle {
         font-family: 'Inter', 'DejaVu Sans', 'Segoe UI', Roboto, Arial, sans-serif;
-        font-size: 12.2px;
+        font-size: 12px;
         font-weight: 500;
         fill: #475569;
       }
@@ -64,36 +64,36 @@
       }
       .card-sub {
         font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Fira Code', monospace;
-        font-size: 10.5px;
+        font-size: 10.4px;
         font-weight: 700;
       }
       .body-txt {
         font-family: 'Inter', 'DejaVu Sans', 'Segoe UI', Roboto, Arial, sans-serif;
-        font-size: 10.6px;
+        font-size: 10.5px;
         font-weight: 400;
         fill: #334155;
       }
       .mono-txt {
         font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Fira Code', monospace;
-        font-size: 9.8px;
+        font-size: 9.7px;
         font-weight: 500;
         fill: #1E293B;
       }
       .mono-cmd {
         font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Fira Code', monospace;
-        font-size: 9.8px;
+        font-size: 9.7px;
         font-weight: 700;
         fill: #1D4ED8;
       }
       .mono-green {
         font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Fira Code', monospace;
-        font-size: 9.8px;
+        font-size: 9.7px;
         font-weight: 700;
         fill: #047857;
       }
       .mono-red {
         font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Fira Code', monospace;
-        font-size: 9.8px;
+        font-size: 9.7px;
         font-weight: 600;
         fill: #991B1B;
       }
@@ -112,15 +112,15 @@
   </defs>
 
   <!-- Canvas Background -->
-  <rect width="1600" height="1260" fill="#F8FAFC"/>
-  <rect width="1600" height="1260" fill="url(#dotGrid)"/>
+  <rect width="1600" height="1280" fill="#F8FAFC"/>
+  <rect width="1600" height="1280" fill="url(#dotGrid)"/>
 
   <!-- HEADER BAR -->
   <rect x="24" y="18" width="1552" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
-  <text x="44" y="48" class="title">iqoqo v1.4.3 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</text>
-  <text x="44" y="70" class="subtitle">Blueprint 12 of 12 • Path A/B Topologies, iqoqo-cli (C186), POSIX ACL Mount Guards (ensure_mount_perms.sh), restore.sh --force &amp; Multi-Tier S3/rclone DR</text>
+  <text x="44" y="48" class="title">iqoqo v1.4.4 — Source-Free Deployment Contract, Multi-Instance CLI &amp; Backup / DR</text>
+  <text x="44" y="70" class="subtitle">Blueprint 12 of 12 • Path A/B Topologies, iqoqo-cli (C186), POSIX ACL Mount Guards (ensure_mount_perms.sh), /api/health?check_drift=1 (30/min) &amp; S3/rclone DR</text>
   <rect x="1370" y="34" width="186" height="32" rx="8" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1.2"/>
-  <text x="1463" y="54" text-anchor="middle" class="badge">iqoqo v1.4.3 • OPS/DR</text>
+  <text x="1463" y="54" text-anchor="middle" class="badge">iqoqo v1.4.4 • OPS/DR</text>
 
   <!-- ===================================================================== -->
   <!-- TOP ZONE: DEPLOYMENT TOPOLOGIES (PATH A / B) & STANDALONE iqoqo-cli   -->
@@ -153,8 +153,8 @@
   <text x="218" y="349" class="body-txt">SHA256SUMS-verified bootstrapper</text>
   <text x="218" y="363" class="body-txt">(~/.local/bin or /usr/local/bin)</text>
 
-  <text x="58" y="387" class="card-sub" fill="#065F46">Compatibility Shims &amp; Delegation:</text>
-  <text x="58" y="403" class="mono-txt">scripts/install.sh -&gt; delegates to install_cli.sh</text>
+  <text x="58" y="387" class="card-sub" fill="#065F46">Bootstrap Scripts &amp; Compatibility Shim:</text>
+  <text x="58" y="403" class="mono-txt">scripts/install.sh -&gt; fetches ensure_mount_perms.sh</text>
   <text x="58" y="419" class="mono-txt">scripts/iqoqo_installer.py -&gt; delegates to iqoqo-cli</text>
   <text x="58" y="435" class="body-txt">Runs on bare VPS hosts without cloning the repository.</text>
 
@@ -208,40 +208,43 @@
   <text x="1116" y="313" class="mono-txt">├── docker-compose.yml + monitoring.yml</text>
   <text x="1116" y="331" class="mono-txt">├── deploy/  (nginx.conf/.example, otel-collector-*)</text>
   <text x="1116" y="349" class="mono-txt">├── docs/ontology/ + shared/ + scripts/</text>
-  <text x="1116" y="367" class="mono-txt">├── app/static/  (covers/, gallery/, raw_covers/,</text>
-  <text x="1162" y="382" class="mono-txt">feedback_screenshots/ — ACL u:10001:rwx)</text>
-  <text x="1116" y="400" class="mono-txt">├── exports/  (UID 10001 ACL / 1777 fallback)</text>
-  <text x="1116" y="418" class="mono-txt">└── data/  (pgdata, keys/ &amp; federation_keys/ 0700)</text>
+  <text x="1116" y="367" class="mono-txt">├── app/static/  (covers/, gallery/, uploads/ [00751],</text>
+  <text x="1162" y="382" class="mono-txt">raw_covers/, feedback_screenshots/ u:10001:rwx)</text>
+  <text x="1116" y="400" class="mono-txt">├── exports/  (UID 10001 POSIX ACL / 1777 fallback)</text>
+  <text x="1116" y="418" class="mono-txt">└── data/  (pgdata; keys/ &amp; federation_keys/ 0700)</text>
 
   <!-- ===================================================================== -->
   <!-- MIDDLE ZONE: MOUNT GUARDS, SECRETS, OBSERVABILITY & PROD GUARDS       -->
   <!-- ===================================================================== -->
-  <rect x="24" y="480" width="1552" height="320" rx="12" fill="#FFFBEB" fill-opacity="0.72" stroke="#D97706" stroke-width="1.8"/>
-  <text x="42" y="504" class="zone-title" fill="#B45309">PRE-FLIGHT MOUNT GUARDS (POSIX ACLs), FERNET ALIGNMENT, OBSERVABILITY PROVISIONING &amp; NON-BYPASSABLE PROD GUARDS</text>
+  <rect x="24" y="480" width="1552" height="340" rx="12" fill="#FFFBEB" fill-opacity="0.72" stroke="#D97706" stroke-width="1.8"/>
+  <text x="42" y="504" class="zone-title" fill="#B45309">PRE-FLIGHT MOUNT GUARDS (POSIX ACLs &amp; FAIL-CLOSED KEYS), FERNET ALIGNMENT, RUM &amp; HEALTH/PROD GUARDS</text>
 
   <!-- Middle Card 1: Mount Guards & POSIX ACL Non-Root Invariants -->
-  <rect x="42" y="520" width="504" height="264" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+  <rect x="42" y="520" width="504" height="284" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
   <text x="58" y="542" class="card-title">Prebuilt Overlay, POSIX ACL Mounts &amp; Non-Root UIDs</text>
   <text x="58" y="560" class="mono-txt">scripts/ensure_mount_perms.sh | pre_deploy_mounts.py</text>
 
-  <text x="58" y="582" class="body-txt">• Resets dev bind-mounts (volumes: !reset []) so empty host</text>
-  <text x="58" y="597" class="body-txt">  dirs never shadow baked app code or Alembic migrations.</text>
+  <text x="58" y="581" class="body-txt">• Resets dev bind-mounts (volumes: !reset []) so empty host</text>
+  <text x="58" y="596" class="body-txt">  dirs never shadow baked app code or Alembic migrations.</text>
 
-  <text x="58" y="618" class="body-txt">• Enforces regular-file bind mounts for deploy/nginx.conf</text>
-  <text x="58" y="633" class="body-txt">  (aligned w/ nginx.conf.example) &amp; .allegro_token.json.</text>
+  <text x="58" y="616" class="body-txt">• Enforces regular-file bind mounts for deploy/nginx.conf</text>
+  <text x="58" y="631" class="body-txt">  (aligned w/ nginx.conf.example) &amp; .allegro_token.json.</text>
 
-  <text x="58" y="654" class="body-txt">• scripts/ensure_mount_perms.sh + docker-entrypoint.sh</text>
-  <text x="58" y="669" class="body-txt">  grant appuser (UID/GID 10001) write access across covers/,</text>
-  <text x="58" y="684" class="body-txt">  gallery/, uploads/raw_covers/, app/static/feedback_screenshots/,</text>
-  <text x="58" y="699" class="body-txt">  data/, exports/ via POSIX ACLs (no chmod a+rwX):</text>
-  <text x="58" y="715" class="mono-cmd">  setfacl u:10001:rwx, m::rwx | getfacl -nc | 1777 fallback</text>
+  <text x="58" y="651" class="body-txt">• scripts/ensure_mount_perms.sh + docker-entrypoint.sh</text>
+  <text x="58" y="666" class="body-txt">  grant appuser (UID/GID 10001) write access on covers/,</text>
+  <text x="58" y="681" class="body-txt">  gallery/, uploads/raw_covers/, app/static/feedback_screenshots/,</text>
+  <text x="58" y="696" class="body-txt">  data/, exports/ via POSIX ACLs (no chmod a+rwX):</text>
+  <text x="58" y="712" class="mono-cmd">  setfacl u:10001:rwx, m::rwx | getfacl -nc | 00751 uploads</text>
+  <text x="58" y="726" class="mono-txt">  fallback (1777 leaf fallback when ACLs unsupported)</text>
 
-  <text x="58" y="737" class="body-txt">• sparql-runner runs as UID 10002 (RO rootfs, 0 .env in</text>
-  <text x="58" y="752" class="body-txt">  frontend/sparql); prebuilt layers verified secret-free</text>
-  <text x="58" y="767" class="body-txt">  (no .env, rclone.conf, or private PEM keys baked in).</text>
+  <text x="58" y="747" class="body-txt">• Fail-closed key dirs: data/keys/ &amp; data/federation_keys/</text>
+  <text x="58" y="762" class="body-txt">  strictly 0700/0600 PEMs (aborts if locking fails).</text>
+
+  <text x="58" y="782" class="body-txt">• sparql-runner runs as UID 10002 (RO rootfs, 0 .env in</text>
+  <text x="58" y="796" class="body-txt">  frontend/sparql); images verified secret-free (no rclone.conf).</text>
 
   <!-- Middle Card 2: Secrets, Preview Reconcile & Observability Provisioning -->
-  <rect x="564" y="520" width="496" height="264" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+  <rect x="564" y="520" width="496" height="284" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
   <text x="580" y="542" class="card-title">Secrets, Preview Reconcile &amp; RUM Provisioning</text>
   <text x="580" y="560" class="mono-txt">ensure_env_secrets.py | make preview-reconcile</text>
 
@@ -249,154 +252,157 @@
   <text x="580" y="597" class="body-txt">  Fernet instance_settings &amp; RSA keys into preview while</text>
   <text x="580" y="612" class="body-txt">  preserving preview APP_VERSION container tags.</text>
 
-  <text x="580" y="634" class="body-txt">• Framed __IQOQO_SRC_SECRET_KEY__= first-line stdin pipe:</text>
-  <text x="580" y="649" class="body-txt">  source secret never touches disk, argv, or container env.</text>
+  <text x="580" y="635" class="body-txt">• Framed __IQOQO_SRC_SECRET_KEY__= first-line stdin pipe:</text>
+  <text x="580" y="650" class="body-txt">  source secret never touches disk, argv, or container env.</text>
 
-  <text x="580" y="671" class="body-txt">• check_encrypted_settings_drift() + make status flag drift;</text>
-  <text x="580" y="686" class="body-txt">  monitoring-reset-auth pipes OpenObserve creds via stdin.</text>
+  <text x="580" y="673" class="body-txt">• check_encrypted_settings_drift() + make status flag drift;</text>
+  <text x="580" y="688" class="body-txt">  monitoring-reset-auth pipes OpenObserve creds via stdin.</text>
 
-  <text x="580" y="712" class="card-sub" fill="#B45309">Observability &amp; Env Provisioning:</text>
-  <text x="580" y="729" class="body-txt">• provision_rum_token.py -&gt; 127.0.0.1:${OPENOBSERVE_HOST_PORT}</text>
-  <text x="580" y="745" class="body-txt">• app/db/env.py derives BASE_URL &amp; DATABASE_URL; checks</text>
-  <text x="580" y="761" class="body-txt">  OPENOBSERVE_BASIC_AUTH against volume auth state.</text>
+  <text x="580" y="716" class="card-sub" fill="#B45309">Observability, Env &amp; Health Split:</text>
+  <text x="580" y="734" class="body-txt">• provision_rum_token.py -&gt; 127.0.0.1:${OPENOBSERVE_HOST_PORT}</text>
+  <text x="580" y="750" class="body-txt">• app/db/env.py derives BASE_URL &amp; DATABASE_URL; checks</text>
+  <text x="580" y="765" class="body-txt">  OPENOBSERVE_BASIC_AUTH against volume auth state.</text>
+  <text x="580" y="784" class="mono-cmd">• /api/health vs /api/health?check_drift=1 (30/min split)</text>
 
   <!-- Middle Card 3: Non-Bypassable Prod Guards & Guarded Upgrade -->
-  <rect x="1078" y="520" width="480" height="264" rx="9" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.6"/>
+  <rect x="1078" y="520" width="480" height="284" rx="9" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.6"/>
   <text x="1094" y="542" class="card-title">Non-Bypassable Prod Guards &amp; Guarded Upgrade</text>
-  <text x="1094" y="560" class="mono-red">FLASK_ENV=production • --force &amp; Typed DB Confirm</text>
+  <text x="1094" y="560" class="mono-red">FLASK_ENV=production • Typed DB Name Confirmation</text>
 
   <text x="1094" y="582" class="body-txt">• Scripts that mutate or reset databases enforce strict</text>
-  <text x="1094" y="597" class="body-txt">  non-bypassable prod checks, explicit flags &amp; typed DB</text>
-  <text x="1094" y="612" class="body-txt">  name confirmation before destructive execution:</text>
+  <text x="1094" y="597" class="body-txt">  non-bypassable prod checks &amp; typed DB name confirmation</text>
+  <text x="1094" y="612" class="body-txt">  before destructive execution:</text>
 
   <rect x="1094" y="622" width="448" height="44" rx="6" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
-  <text x="1106" y="640" class="mono-red">clone.sh  |  init_db.py --reset  |  restore.sh --force</text>
+  <text x="1106" y="640" class="mono-red">clone.sh  |  init_db.py --reset  |  restore.sh</text>
   <text x="1106" y="657" class="mono-red">backfill_legacy_covers.py --apply</text>
 
-  <text x="1094" y="690" class="card-sub" fill="#1E40AF">iqoqo-cli upgrade Safety Gate:</text>
+  <text x="1094" y="690" class="card-sub" fill="#1E40AF">iqoqo-cli upgrade Safety Gate &amp; Health Split:</text>
   <text x="1094" y="708" class="body-txt">1. Mandatory pre-upgrade DB + keys backup &amp; image pull.</text>
   <text x="1094" y="725" class="body-txt">2. One-shot migration gate (alembic upgrade head);</text>
   <text x="1094" y="740" class="body-txt">   aborts on non-zero exit before restarting web/worker.</text>
-  <text x="1094" y="758" class="body-txt">3. Polls /api/health; instant rollback via GHCR tag.</text>
+  <text x="1094" y="758" class="body-txt">3. Polls /api/health (liveness) vs /api/health?check_drift=1</text>
+  <text x="1094" y="773" class="body-txt">   (X-Deploy-Token, func.count(), 30/min split); instant</text>
+  <text x="1094" y="788" class="body-txt">   rollback via pinned GHCR image tag.</text>
 
   <!-- ===================================================================== -->
   <!-- BOTTOM ZONE: MULTI-TIER BACKUP, COLD ARCHIVE & HARDENED DR (4 STAGES) -->
   <!-- ===================================================================== -->
-  <rect x="24" y="814" width="1552" height="378" rx="12" fill="#ECFDF5" fill-opacity="0.75" stroke="#059669" stroke-width="1.8"/>
-  <text x="42" y="838" class="zone-title" fill="#047857">MULTI-TIER BACKUP, COLD ARCHIVE &amp; HARDENED UID 10001 DISASTER RECOVERY (4 STAGES)</text>
+  <rect x="24" y="834" width="1552" height="378" rx="12" fill="#ECFDF5" fill-opacity="0.75" stroke="#059669" stroke-width="1.8"/>
+  <text x="42" y="858" class="zone-title" fill="#047857">MULTI-TIER BACKUP, COLD ARCHIVE &amp; HARDENED UID 10001 DISASTER RECOVERY (4 STAGES)</text>
 
   <!-- Stage 1: Snapshot & Archive Triggers -->
-  <rect x="42" y="854" width="350" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="58" y="876" class="card-title">Stage 1: Snapshot &amp; Archive Triggers</text>
-  <text x="58" y="896" class="card-sub" fill="#047857">CLI, Make &amp; Cron Entrypoints:</text>
-  <text x="58" y="916" class="mono-txt">iqoqo-cli --dir $DEPLOY_DIR backup</text>
-  <text x="58" y="934" class="mono-txt">make backup-install remote=&lt;name&gt;</text>
-  <text x="58" y="952" class="mono-txt">make backup-run remote=&lt;name&gt;</text>
-  <text x="58" y="970" class="mono-txt">make archive-install / archive-run</text>
+  <rect x="42" y="874" width="350" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="58" y="896" class="card-title">Stage 1: Snapshot &amp; Archive Triggers</text>
+  <text x="58" y="916" class="card-sub" fill="#047857">CLI, Make &amp; Cron Entrypoints:</text>
+  <text x="58" y="936" class="mono-txt">iqoqo-cli --dir $DEPLOY_DIR backup</text>
+  <text x="58" y="954" class="mono-txt">make backup-install remote=&lt;name&gt;</text>
+  <text x="58" y="972" class="mono-txt">make backup-run remote=&lt;name&gt;</text>
+  <text x="58" y="990" class="mono-txt">make archive-install / archive-run</text>
 
-  <text x="58" y="996" class="body-txt">• Daily host cron at 03:00 executes</text>
-  <text x="58" y="1011" class="body-txt">  scripts/cloud_backup.sh guarded by</text>
-  <text x="58" y="1026" class="body-txt">  flock exclusive lock against overlap.</text>
+  <text x="58" y="1016" class="body-txt">• Daily host cron at 03:00 executes</text>
+  <text x="58" y="1031" class="body-txt">  scripts/cloud_backup.sh guarded by</text>
+  <text x="58" y="1046" class="body-txt">  flock exclusive lock against overlap.</text>
 
-  <text x="58" y="1052" class="body-txt">• Supports containerized execution</text>
-  <text x="58" y="1067" class="mono-txt">  (USE_DOCKER=true via web/worker)</text>
-  <text x="58" y="1083" class="body-txt">  and source-free host cron runs.</text>
+  <text x="58" y="1072" class="body-txt">• Supports containerized execution</text>
+  <text x="58" y="1087" class="mono-txt">  (USE_DOCKER=true via web/worker)</text>
+  <text x="58" y="1103" class="body-txt">  and source-free host cron runs.</text>
 
-  <text x="58" y="1109" class="body-txt">• Emits OTel metrics &amp; alerts on error.</text>
+  <text x="58" y="1129" class="body-txt">• Emits OTel metrics &amp; alerts on error.</text>
 
   <!-- Arrow Stage 1 -> 2 -->
-  <path d="M 392 1015 L 422 1015" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 392 1035 L 422 1035" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
 
   <!-- Stage 2: Consistent Dump & Key Bundle -->
-  <rect x="428" y="854" width="356" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="444" y="876" class="card-title">Stage 2: Consistent Dump &amp; Archive</text>
-  <text x="444" y="896" class="mono-txt">scripts/cloud_backup.sh</text>
+  <rect x="428" y="874" width="356" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="444" y="896" class="card-title">Stage 2: Consistent Dump &amp; Archive</text>
+  <text x="444" y="916" class="mono-txt">scripts/cloud_backup.sh</text>
 
-  <text x="444" y="920" class="body-txt">• PostgreSQL 18 authoritative dump:</text>
-  <text x="444" y="936" class="mono-txt">  pg_dumpall (db container, 7 schemas)</text>
-  <text x="444" y="952" class="body-txt">  Single SSoT; Valkey redis is ephemeral.</text>
+  <text x="444" y="940" class="body-txt">• PostgreSQL 18 authoritative dump:</text>
+  <text x="444" y="956" class="mono-txt">  pg_dumpall (db container, 7 schemas)</text>
+  <text x="444" y="972" class="body-txt">  Single SSoT; Valkey redis is ephemeral.</text>
 
-  <text x="444" y="976" class="body-txt">• Tar-compressed media &amp; upload dirs:</text>
-  <text x="444" y="992" class="mono-txt">  app/static/covers/ + gallery/</text>
-  <text x="444" y="1008" class="mono-txt">  app/static/uploads/raw_covers/</text>
-  <text x="444" y="1024" class="mono-txt">  app/static/feedback_screenshots/</text>
+  <text x="444" y="996" class="body-txt">• Tar-compressed media &amp; upload dirs:</text>
+  <text x="444" y="1012" class="mono-txt">  app/static/covers/ + gallery/</text>
+  <text x="444" y="1028" class="mono-txt">  app/static/uploads/raw_covers/</text>
+  <text x="444" y="1044" class="mono-txt">  app/static/feedback_screenshots/</text>
 
-  <text x="444" y="1048" class="body-txt">• Cryptographic Federation Keys:</text>
-  <text x="444" y="1064" class="mono-txt">  data/keys/ (0700 dir / 0600 PEMs)</text>
-  <text x="444" y="1080" class="mono-txt">  + data/federation_keys/ fallback</text>
+  <text x="444" y="1068" class="body-txt">• Cryptographic Federation Keys:</text>
+  <text x="444" y="1084" class="mono-txt">  data/keys/ (0700 dir / 0600 PEMs)</text>
+  <text x="444" y="1100" class="mono-txt">  + data/federation_keys/ fallback</text>
 
-  <text x="444" y="1104" class="body-txt">• Encrypted .env escrow + SHA-256</text>
-  <text x="444" y="1119" class="body-txt">  manifest &amp; local retention rotation</text>
-  <text x="444" y="1134" class="body-txt">  prior to off-site cloud transfer.</text>
+  <text x="444" y="1124" class="body-txt">• Encrypted .env escrow + SHA-256</text>
+  <text x="444" y="1139" class="body-txt">  manifest &amp; local retention rotation</text>
+  <text x="444" y="1154" class="body-txt">  prior to off-site cloud transfer.</text>
 
   <!-- Arrow Stage 2 -> 3 -->
-  <path d="M 784 1015 L 814 1015" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
+  <path d="M 784 1035 L 814 1035" stroke="#059669" stroke-width="2.2" marker-end="url(#arrowEmerald)"/>
 
   <!-- Stage 3: Native S3Service & Hardened rclone Sync -->
-  <rect x="820" y="854" width="356" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
-  <text x="836" y="876" class="card-title">Stage 3: Native S3Service &amp; rclone Sync</text>
-  <text x="836" y="896" class="mono-txt">app/core/s3_service.py (boto3) + rclone</text>
+  <rect x="820" y="874" width="356" height="322" rx="9" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+  <text x="836" y="896" class="card-title">Stage 3: Native S3Service &amp; rclone Sync</text>
+  <text x="836" y="916" class="mono-txt">app/core/s3_service.py (boto3) + rclone</text>
 
-  <text x="836" y="920" class="body-txt">• Dual-backend router:</text>
-  <text x="836" y="936" class="mono-txt">  S3_BACKEND=auto|rclone|s3</text>
+  <text x="836" y="940" class="body-txt">• Dual-backend router:</text>
+  <text x="836" y="956" class="mono-txt">  S3_BACKEND=auto|rclone|s3</text>
 
-  <text x="836" y="960" class="mono-green">1. S3_BUCKET_BACKUP (Hot Daily Tier)</text>
-  <text x="836" y="976" class="body-txt">   AWS S3, Cloudflare R2, MinIO, B2.</text>
+  <text x="836" y="980" class="mono-green">1. S3_BUCKET_BACKUP (Hot Daily Tier)</text>
+  <text x="836" y="996" class="body-txt">   AWS S3, Cloudflare R2, MinIO, B2.</text>
 
-  <text x="836" y="1002" class="mono-green">2. S3_BUCKET_ARCHIVE (Cold Glacier)</text>
-  <text x="836" y="1018" class="mono-txt">   S3_ARCHIVE_PREFIX</text>
-  <text x="836" y="1034" class="mono-txt">   S3_ARCHIVE_STORAGE_CLASS</text>
-  <text x="836" y="1050" class="body-txt">   (GLACIER / DEEP_ARCHIVE cold vault).</text>
+  <text x="836" y="1022" class="mono-green">2. S3_BUCKET_ARCHIVE (Cold Glacier)</text>
+  <text x="836" y="1038" class="mono-txt">   S3_ARCHIVE_PREFIX</text>
+  <text x="836" y="1054" class="mono-txt">   S3_ARCHIVE_STORAGE_CLASS</text>
+  <text x="836" y="1070" class="body-txt">   (GLACIER / DEEP_ARCHIVE cold vault).</text>
 
-  <text x="836" y="1076" class="body-txt">• Native boto3 S3Service runs in-container</text>
-  <text x="836" y="1091" class="body-txt">  with zero host rclone dependency; host</text>
-  <text x="836" y="1106" class="body-txt">  rclone uses "--" option delimiter guard.</text>
-  <text x="836" y="1128" class="body-txt">• TLS-verified uploads &amp; lifecycle prune.</text>
+  <text x="836" y="1096" class="body-txt">• Native boto3 S3Service runs in-container</text>
+  <text x="836" y="1111" class="body-txt">  with zero host rclone dependency; host</text>
+  <text x="836" y="1126" class="body-txt">  rclone uses "--" option delimiter guard.</text>
+  <text x="836" y="1148" class="body-txt">• TLS-verified uploads &amp; lifecycle prune.</text>
 
   <!-- Arrow Stage 3 -> 4 -->
-  <path d="M 1176 1015 L 1206 1015" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrowViolet)"/>
+  <path d="M 1176 1035 L 1206 1035" stroke="#7C3AED" stroke-width="2.2" marker-end="url(#arrowViolet)"/>
 
   <!-- Stage 4: Verify & Hardened UID 10001 Restore -->
-  <rect x="1212" y="854" width="346" height="322" rx="9" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.6"/>
-  <text x="1228" y="876" class="card-title">Stage 4: Verify &amp; Hardened Restore</text>
-  <text x="1228" y="896" class="mono-txt">scripts/restore.sh --force | archive-check</text>
+  <rect x="1212" y="874" width="346" height="322" rx="9" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.6"/>
+  <text x="1228" y="896" class="card-title">Stage 4: Verify &amp; Hardened Restore</text>
+  <text x="1228" y="916" class="mono-txt">scripts/restore.sh | archive-check</text>
 
-  <text x="1228" y="918" class="body-txt">• Continuous remote verification:</text>
-  <text x="1228" y="934" class="mono-txt">  make backup-check</text>
-  <text x="1228" y="950" class="mono-txt">  make archive-check --archive</text>
-  <text x="1228" y="966" class="body-txt">  Checks object presence, age &amp; SHA-256.</text>
+  <text x="1228" y="938" class="body-txt">• Continuous remote verification:</text>
+  <text x="1228" y="954" class="mono-txt">  make backup-check</text>
+  <text x="1228" y="970" class="mono-txt">  make archive-check --archive</text>
+  <text x="1228" y="986" class="body-txt">  Checks object presence, age &amp; SHA-256.</text>
 
-  <text x="1228" y="990" class="card-sub" fill="#6D28D9">Hardened scripts/restore.sh (v1.4.2):</text>
-  <text x="1228" y="1008" class="body-txt">1. Non-bypassable FLASK_ENV=production</text>
-  <text x="1228" y="1023" class="body-txt">   guard + restore.sh --force &amp; typed DB.</text>
-  <text x="1228" y="1042" class="body-txt">2. Restores PG 18 dump &amp; media (incl.</text>
-  <text x="1228" y="1057" class="body-txt">   feedback_screenshots/) w/ Zip-Slip guard.</text>
-  <text x="1228" y="1076" class="body-txt">3. Re-applies UID 10001 ACLs via</text>
-  <text x="1228" y="1091" class="mono-txt">   ensure_mount_perms.sh (no a+rwX / rclone).</text>
-  <text x="1228" y="1110" class="body-txt">4. Restores data/keys/ &amp; data/federation_keys/</text>
-  <text x="1228" y="1125" class="body-txt">   (0700/0600) + alembic upgrade head &amp; FTS.</text>
+  <text x="1228" y="1010" class="card-sub" fill="#6D28D9">Hardened scripts/restore.sh (v1.4.2):</text>
+  <text x="1228" y="1028" class="body-txt">1. Non-bypassable FLASK_ENV=production</text>
+  <text x="1228" y="1043" class="body-txt">   check + typed DB confirmation guard.</text>
+  <text x="1228" y="1062" class="body-txt">2. Restores PG 18 dump &amp; media (incl.</text>
+  <text x="1228" y="1077" class="body-txt">   feedback_screenshots/) w/ Zip-Slip guard.</text>
+  <text x="1228" y="1096" class="body-txt">3. Invokes ensure_mount_perms.sh --force</text>
+  <text x="1228" y="1111" class="mono-txt">   (UID 10001 ACLs / 00751 uploads; no a+rwX).</text>
+  <text x="1228" y="1130" class="body-txt">4. Restores data/keys/ &amp; data/federation_keys/</text>
+  <text x="1228" y="1145" class="body-txt">   (0700/0600 fail-closed) + alembic &amp; FTS.</text>
 
   <!-- ===================================================================== -->
   <!-- LEGEND BAR                                                            -->
   <!-- ===================================================================== -->
-  <rect x="24" y="1206" width="1552" height="40" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="44" y="1230" class="zone-title" fill="#475569">LEGEND:</text>
+  <rect x="24" y="1226" width="1552" height="40" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="44" y="1250" class="zone-title" fill="#475569">LEGEND:</text>
 
-  <rect x="122" y="1219" width="14" height="14" rx="3" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
-  <text x="144" y="1230" class="legend-txt">Path A/B &amp; iqoqo-cli (C186)</text>
+  <rect x="122" y="1239" width="14" height="14" rx="3" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="144" y="1250" class="legend-txt">Path A/B &amp; iqoqo-cli (C186)</text>
 
-  <rect x="336" y="1219" width="14" height="14" rx="3" fill="#F0FDF4" stroke="#059669" stroke-width="1.5"/>
-  <text x="358" y="1230" class="legend-txt">Source-Free DEPLOY_DIR &amp; Backup</text>
+  <rect x="336" y="1239" width="14" height="14" rx="3" fill="#F0FDF4" stroke="#059669" stroke-width="1.5"/>
+  <text x="358" y="1250" class="legend-txt">Source-Free DEPLOY_DIR &amp; Backup</text>
 
-  <rect x="596" y="1219" width="14" height="14" rx="3" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
-  <text x="618" y="1230" class="legend-txt">POSIX ACL, Fernet &amp; RUM Guards</text>
+  <rect x="596" y="1239" width="14" height="14" rx="3" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+  <text x="618" y="1250" class="legend-txt">POSIX ACL, Fail-Closed Keys &amp; RUM</text>
 
-  <rect x="836" y="1219" width="14" height="14" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
-  <text x="858" y="1230" class="legend-txt">Non-Bypassable Prod DB Guards</text>
+  <rect x="854" y="1239" width="14" height="14" rx="3" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+  <text x="876" y="1250" class="legend-txt">Non-Bypassable Prod DB Guards</text>
 
-  <rect x="1084" y="1219" width="14" height="14" rx="3" fill="#ECFDF5" stroke="#047857" stroke-width="1.5"/>
-  <text x="1106" y="1230" class="legend-txt">Native S3Service (boto3) &amp; rclone Sync</text>
+  <rect x="1098" y="1239" width="14" height="14" rx="3" fill="#ECFDF5" stroke="#047857" stroke-width="1.5"/>
+  <text x="1120" y="1250" class="legend-txt">Native S3Service (boto3) &amp; rclone Sync</text>
 
-  <rect x="1372" y="1219" width="14" height="14" rx="3" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
-  <text x="1394" y="1230" class="legend-txt">UID 10001 Hardened Restore</text>
+  <rect x="1384" y="1239" width="14" height="14" rx="3" fill="#F5F3FF" stroke="#7C3AED" stroke-width="1.5"/>
+  <text x="1406" y="1250" class="legend-txt">UID 10001 Hardened Restore</text>
 </svg>

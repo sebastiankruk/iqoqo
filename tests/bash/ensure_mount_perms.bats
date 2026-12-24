@@ -81,14 +81,14 @@ EOF
     [ -d "${TARGET_DIR}/${rel}" ]
   done
 
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/app/static/gallery" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/app/static/uploads/raw_covers" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/exports" "${CALL_LOG}"
-  grep -q "chown 10001:10001 ${TARGET_DIR}/data" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/data/federation_keys" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/app/static/gallery" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/app/static/uploads/raw_covers" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/exports" "${CALL_LOG}"
+  grep -q "chown -P 10001:10001 ${TARGET_DIR}/data" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/data/federation_keys" "${CALL_LOG}"
   grep -q "chmod 0755 ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
   grep -q "chmod 0750 ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
   grep -q "chmod 0700 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
@@ -161,6 +161,7 @@ EOF
   grep -q "setfacl -m u:10001:rwx,d:u:10001:rwx,d:u:${real_uid}:rwx,m::rwx ${TARGET_DIR}/app/static/feedback_screenshots" "${CALL_LOG}"
   grep -q "chmod 0700 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
   grep -q "chmod 0600 ${TARGET_DIR}/data/keys/server.pem" "${CALL_LOG}"
+  grep -q "setfacl -m g::--- ${TARGET_DIR}/data/keys/server.pem" "${CALL_LOG}"
   grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/data/keys/server.pem" "${CALL_LOG}"
 }
 
@@ -258,8 +259,9 @@ EOF
   ! grep -q "covers" "${CALL_LOG}"
 }
 
-@test "ensure_mount_perms.sh falls back to sticky 1777 and warns on Linux without setfacl" {
+@test "ensure_mount_perms.sh fails closed on key dirs without setfacl on Linux" {
   mkdir -p "${TARGET_DIR}/data/keys" "${TARGET_DIR}/app/static/feedback_screenshots"
+  chmod 0700 "${TARGET_DIR}/data/keys"
   echo "pemdata" > "${TARGET_DIR}/data/keys/server.pem"
   chmod 0644 "${TARGET_DIR}/data/keys/server.pem"
 
@@ -274,13 +276,13 @@ EOF
   ln -sf "$(command -v id)" "${MOCK_BIN}/id"
 
   run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" =~ "sudo apt-get install -y acl" ]]
-  [[ "$output" =~ "1777" ]]
+  [[ "$output" =~ "refusing sticky 1777 fallback" ]]
 
   [ "$(stat -c '%a' "${TARGET_DIR}/app/static/covers")" = "1777" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/app/static/feedback_screenshots")" = "1777" ]
-  [ "$(stat -c '%a' "${TARGET_DIR}/data/keys")" = "1777" ]
+  [ "$(stat -c '%a' "${TARGET_DIR}/data/keys")" = "700" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/data/keys/server.pem")" = "600" ]
 }
 
@@ -399,12 +401,13 @@ EOF
   ! grep -q "chown .*${TARGET_DIR}/data/keys" "${CALL_LOG}"
 }
 
-@test "ensure_mount_perms.sh falls back to sticky 1777 and warns when setfacl fails at runtime" {
+@test "ensure_mount_perms.sh fails closed on key dirs when setfacl fails at runtime" {
   local real_uid real_user real_group
   real_uid="$(id -u)"
   real_user="$(id -un)"
   real_group="$(id -gn)"
   mkdir -p "${TARGET_DIR}/app/static/covers" "${TARGET_DIR}/app/static/feedback_screenshots" "${TARGET_DIR}/data/sub" "${TARGET_DIR}/data/keys" "${TARGET_DIR}/data/federation_keys"
+  chmod 0700 "${TARGET_DIR}/data/keys" "${TARGET_DIR}/data/federation_keys"
   echo "cover" > "${TARGET_DIR}/app/static/covers/a.jpg"
   echo "pem" > "${TARGET_DIR}/data/keys/server.pem"
   echo "fed" > "${TARGET_DIR}/data/federation_keys/actor.pem"
@@ -440,18 +443,18 @@ EOF
   setup_isolated_bin
 
   run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" =~ "'setfacl' failed on" ]]
-  [[ "$output" =~ "applying sticky 1777 fallback" ]]
+  [[ "$output" =~ "refusing sticky 1777 fallback" ]]
 
   [ "$(stat -c '%a' "${TARGET_DIR}/app/static/covers")" = "1777" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/app/static/covers/a.jpg")" = "644" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/app/static/feedback_screenshots")" = "1777" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/data")" = "1777" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/data/sub")" = "1777" ]
-  [ "$(stat -c '%a' "${TARGET_DIR}/data/keys")" = "1777" ]
+  [ "$(stat -c '%a' "${TARGET_DIR}/data/keys")" = "700" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/data/keys/server.pem")" = "600" ]
-  [ "$(stat -c '%a' "${TARGET_DIR}/data/federation_keys")" = "1777" ]
+  [ "$(stat -c '%a' "${TARGET_DIR}/data/federation_keys")" = "700" ]
   [ "$(stat -c '%a' "${TARGET_DIR}/data/federation_keys/actor.pem")" = "600" ]
 }
 
@@ -538,10 +541,10 @@ EOF
   chmod +x "${MOCK_BIN}/chown"
   run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
   [ "$status" -eq 0 ]
-  grep -q "chown -R 10001:10001 ${TARGET_DIR}/data/sub" "${CALL_LOG}"
-  grep -q "chown 10001:10001 ${TARGET_DIR}/data/state.json" "${CALL_LOG}"
+  grep -q "chown -RP 10001:10001 ${TARGET_DIR}/data/sub" "${CALL_LOG}"
+  grep -q "chown -P 10001:10001 ${TARGET_DIR}/data/state.json" "${CALL_LOG}"
   grep -q "chmod 0640 ${TARGET_DIR}/data/state.json" "${CALL_LOG}"
-  ! grep -q "chown -R 10001:10001 ${TARGET_DIR}/data$" "${CALL_LOG}"
+  ! grep -q "chown -RP 10001:10001 ${TARGET_DIR}/data$" "${CALL_LOG}"
   ! grep -q "chmod 0750 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
   ! grep -q "chmod 0640 ${TARGET_DIR}/data/keys" "${CALL_LOG}"
   ! grep -q "chmod 0750 ${TARGET_DIR}/data/federation_keys" "${CALL_LOG}"
@@ -689,4 +692,105 @@ EOF2
   run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
   [ "$status" -eq 1 ]
   [[ "$output" =~ "Required mount directory" ]]
+}
+
+@test "ensure_mount_perms.sh supports --no-skip and --force after target directory" {
+  setup_acl_complete_host
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" --no-skip "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
+
+  : > "${CALL_LOG}"
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}" --force
+  [ "$status" -eq 0 ]
+  grep -q "setfacl -m u:10001:rw,m::rw ${TARGET_DIR}/app/static/covers/a.jpg" "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh rejects unknown flags and extra positional arguments" {
+  run bash "${SCRIPT}" --bogus "${TARGET_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unknown option" ]]
+
+  run bash "${SCRIPT}" -f "${TARGET_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unknown option" ]]
+
+  run bash "${SCRIPT}" --force=1 "${TARGET_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unknown option" ]]
+
+  run bash "${SCRIPT}" "${TARGET_DIR}" "${TEST_TEMP_DIR}"
+  [ "$status" -eq 1 ]
+  [[ "$output" =~ "Unexpected extra argument" ]]
+
+  run bash "${SCRIPT}" -- "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+}
+
+@test "ensure_mount_perms.sh requires numeric -n flag when parsing getfacl output" {
+  setup_acl_complete_host
+  local real_uid
+  real_uid="$(id -u)"
+  cat > "${MOCK_BIN}/getfacl" <<EOF2
+#!/bin/sh
+echo "getfacl \$*" >> "${CALL_LOG}"
+if [ "\$1" != "-nc" ]; then
+  printf 'user::rwx\nuser:nobody:rwx\nmask::rwx\nother::r-x\n'
+  exit 0
+fi
+printf 'user::rwx\nuser:10001:rwx\ngroup::r-x\nmask::rwx\nother::r-x\n'
+printf 'default:user::rwx\ndefault:user:10001:rwx\ndefault:user:${real_uid}:rwx\ndefault:mask::rwx\ndefault:other::r-x\n'
+EOF2
+  chmod +x "${MOCK_BIN}/getfacl"
+
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${TARGET_DIR}"
+  [ "$status" -eq 0 ]
+  grep -q "getfacl -nc ${TARGET_DIR}/app/static/covers" "${CALL_LOG}"
+  ! grep -q "getfacl -c " "${CALL_LOG}"
+}
+
+@test "ensure_mount_perms.sh single-quotes paths with spaces and literal quotes in chown remediation" {
+  local real_uid real_user real_group spaced_root
+  real_uid="$(id -u)"
+  real_user="$(id -un)"
+  real_group="$(id -gn)"
+  spaced_root="${TEST_TEMP_DIR}/deploy's with space"
+  mkdir -p "${spaced_root}/app/static/feedback_screenshots"
+
+  cat > "${MOCK_BIN}/id" <<EOF2
+#!/bin/sh
+case "\$1" in
+  -u) echo ${real_uid} ;;
+  -un) echo ${real_user} ;;
+  -gn) echo ${real_group} ;;
+  *) echo ${real_uid} ;;
+esac
+EOF2
+  cat > "${MOCK_BIN}/stat" <<EOF2
+#!/bin/sh
+target="\$3"
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  if [ "\$target" = "${spaced_root}/app/static/feedback_screenshots" ]; then
+    echo 65534
+  else
+    echo 10001
+  fi
+elif [ "\$1" = "-c" ] && [ "\$2" = "%a" ]; then
+  echo 755
+else
+  /usr/bin/stat "\$@"
+fi
+EOF2
+  cat > "${MOCK_BIN}/uname" <<'EOF2'
+#!/bin/sh
+echo Linux
+EOF2
+  chmod +x "${MOCK_BIN}/id" "${MOCK_BIN}/stat" "${MOCK_BIN}/uname"
+  setup_isolated_bin
+
+  run env PATH="${MOCK_BIN}" bash "${SCRIPT}" "${spaced_root}"
+  [ "$status" -eq 1 ]
+  local expected_path="${spaced_root}/app/static/feedback_screenshots"
+  local expected_quoted="'${expected_path//\'/\'\\\'\'}'"
+  [[ "$output" == *"sudo chown -R ${real_user}:${real_group} ${expected_quoted}"* ]]
 }

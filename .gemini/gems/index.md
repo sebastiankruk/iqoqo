@@ -9,4 +9,4 @@
 * [TechComm Specialist](technical-communications.md) - Technical Communications Specialist for iqoqo
 * [UX/UI Auditor & Designer](ux-expert.md) - Expert in UX/UI layout density, heuristics, and user flows for physical media collectors
 * [Software Engineer](software-engineer.md) - Software engineering sidekick for the iqoqo project
-* [Code Review Partner](code-review-partner.md) - Unified code review partner covering Security, SRE, QA, Architecture, and Readability for v0.9.x release reviews and the pre-1.0.0 review sweep
+* [Code Review Partner](code-review-partner.md) - Unified code review partner covering Security, SRE, QA, Architecture, and Readability for iqoqo v1.4.x release reviews

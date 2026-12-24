@@ -15,6 +15,7 @@
 #
 """Tests for validating AI skills and Gemini Gems architecture and harmonization."""
 
+import json
 import unittest
 from pathlib import Path
 
@@ -75,8 +76,20 @@ class TestAISkillsIntegrity(unittest.TestCase):
         legacy_backup = self.skills_dir / "cloud-backup-setup"
         self.assertFalse(legacy_backup.exists(), "cloud-backup-setup must be removed")
 
-    def test_persona_skills_and_gems_harmonized_to_v13x(self) -> None:
-        """Persona skills and gems must reflect v1.3.1 shipped baseline and v1.3.2+ roadmap."""
+    def test_persona_skills_and_gems_harmonized_to_active_version(self) -> None:
+        """Persona skills and gems must reflect the active package.json release stream and Upcoming section."""
+        pkg = json.loads((self.repo_root / "package.json").read_text(encoding="utf-8"))
+        version = str(pkg["version"])
+        major, minor, *_ = version.split(".")
+        stream_marker = f"v{major}.{minor}.x stream"
+        version_marker = f"v{version}"
+        stale_markers = (
+            "v0.9.4, feature-complete",
+            "## Upcoming (v1.0.1 & Beyond)",
+            "## Upcoming (v1.0.3 & Beyond)",
+            "## Upcoming (v1.3.2 & Beyond)",
+        )
+
         persona_skills = [
             "mobile-capacitor-expert",
             "implementation-expert",
@@ -95,12 +108,11 @@ class TestAISkillsIntegrity(unittest.TestCase):
             skill_file = self.skills_dir / skill_name / "SKILL.md"
             self.assertTrue(skill_file.is_file(), f"Missing persona skill: {skill_file}")
             text = skill_file.read_text(encoding="utf-8")
-            self.assertIn("v1.3.x stream", text, f"{skill_name} missing 'v1.3.x stream' in Current State")
-            self.assertIn("v1.3.1", text, f"{skill_name} missing 'v1.3.1' shipped baseline")
-            self.assertIn("## Upcoming (v1.3.2 & Beyond)", text, f"{skill_name} missing v1.3.2 Upcoming section")
-            self.assertNotIn("v0.9.4, feature-complete", text, f"{skill_name} has stale v0.9.4 reference")
-            self.assertNotIn("## Upcoming (v1.0.1 & Beyond)", text, f"{skill_name} has stale v1.0.1 Upcoming section")
-            self.assertNotIn("## Upcoming (v1.0.3 & Beyond)", text, f"{skill_name} has stale v1.0.3 Upcoming section")
+            self.assertIn(stream_marker, text, f"{skill_name} missing '{stream_marker}' in Current State")
+            self.assertIn(version_marker, text, f"{skill_name} missing '{version_marker}' baseline")
+            self.assertIn("## Upcoming (", text, f"{skill_name} missing Upcoming section")
+            for stale in stale_markers:
+                self.assertNotIn(stale, text, f"{skill_name} has stale marker '{stale}'")
 
         gem_files = [
             "software-engineer.md",
@@ -118,12 +130,11 @@ class TestAISkillsIntegrity(unittest.TestCase):
             gem_file = self.gems_dir / gem_name
             self.assertTrue(gem_file.is_file(), f"Missing gem: {gem_file}")
             text = gem_file.read_text(encoding="utf-8")
-            self.assertIn("v1.3.x stream", text, f"{gem_name} missing 'v1.3.x stream'")
-            self.assertIn("v1.3.1", text, f"{gem_name} missing 'v1.3.1' shipped baseline")
-            self.assertIn("## Upcoming (v1.3.2 & Beyond)", text, f"{gem_name} missing v1.3.2 Upcoming section")
-            self.assertNotIn("v0.9.4, feature-complete", text, f"{gem_name} has stale v0.9.4 reference")
-            self.assertNotIn("## Upcoming (v1.0.1 & Beyond)", text, f"{gem_name} has stale v1.0.1 Upcoming section")
-            self.assertNotIn("## Upcoming (v1.0.3 & Beyond)", text, f"{gem_name} has stale v1.0.3 Upcoming section")
+            self.assertIn(stream_marker, text, f"{gem_name} missing '{stream_marker}'")
+            self.assertIn(version_marker, text, f"{gem_name} missing '{version_marker}' baseline")
+            self.assertIn("## Upcoming (", text, f"{gem_name} missing Upcoming section")
+            for stale in stale_markers:
+                self.assertNotIn(stale, text, f"{gem_name} has stale marker '{stale}'")
 
 
 if __name__ == "__main__":

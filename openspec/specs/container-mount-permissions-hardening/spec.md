@@ -37,11 +37,11 @@ The orchestration automation in `Makefile` (`ensure-mount-perms`, `preview-up`) 
 - **THEN** for host-owned directories, the script applies POSIX ACLs granting `u:10001:rwX` and default ACLs (`d:u:10001:rwx`, `d:u:<host_uid>:rwx`) AFTER any base `chmod` so the ACL mask preserves write access for UID `10001` while keeping `o::rx` on `covers`/`gallery` and `o::---` on `raw_covers`, `feedback_screenshots`, `exports`, `data`, `data/keys`, and `data/federation_keys`
 - **THEN** directories already owned by UID `10001` (such as an existing production tree) MUST NOT have ownership overwritten or non-owner `chmod` failures abort startup
 
-#### Scenario: Non-root host without `setfacl` falls back safely without silent lockout
+#### Scenario: Non-root host without `setfacl` fails closed on key dirs and falls back on non-key dirs
 
-- **WHEN** an operator invokes `make ensure-mount-perms` or `make start` as a non-root user (`id -u != 0`) on a host without `setfacl` (e.g., macOS or minimal Linux without `acl`)
-- **THEN** on Linux hosts, the command emits a clear diagnostic recommending `acl` installation (`sudo apt-get install -y acl`)
-- **THEN** for host-owned directories that cannot be granted ACLs or `chown`ed, the command MUST NOT strip write access with `0755`/`0750` (applying sticky `1777` fallback on `data/keys` and writable mount dirs or preserving existing `10001`-owned permissions) so container UID `10001` is never silently locked out
+- **WHEN** an operator invokes `make ensure-mount-perms` or `make start` as a non-root user (`id -u != 0`) on a Linux host without `setfacl` (e.g., minimal Linux without `acl`)
+- **THEN** the command emits a clear diagnostic recommending `acl` installation (`sudo apt-get install -y acl`)
+- **THEN** non-key host-owned writable directories may fall back to sticky `1777`, while sensitive key directories (`data/keys`, `data/federation_keys`) MUST fail closed (exit non-zero, never `1777`) requiring `acl` or root ownership
 
 #### Scenario: Directory owned by third-party UID (e.g., `nobody` or `root`) cannot be modified by non-root operator
 
