@@ -23,7 +23,7 @@
     "source-map-js": "^1.2.2",
     "postcss-selector-parser": "^7.1.8",
     "re2js": ">=2.8.7",
-    "minimatch": ">=11.0.8",
+    "minimatch": ">=11.0.25",
     "cross-spawn": ">=7.1.1"
   },
   "repository": {
