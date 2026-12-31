@@ -425,6 +425,7 @@ def test_manual_add_lego_21065_fields_and_dedup(app, client, normal_user_headers
         assert man.format == "technic_set"
         assert man.format_type == "technic_set"
         assert man.meta.get("set_number") == "42056"
+        assert man.meta.get("ISBN") is None
         assert man.expression.content_type == MediaCategory.LEGO
         assert item.status == "want_to_build"
 
@@ -445,6 +446,21 @@ def test_manual_add_lego_21065_fields_and_dedup(app, client, normal_user_headers
                 }
             )
             seeded_id = seeded.id
+
+    # LIKE wildcard characters must not match unrelated LEGO sets.
+    resp_wildcard = client.post(
+        "/api/items/manual",
+        json={
+            "Title": "Wildcard Set",
+            "Authors": ["LEGO"],
+            "Format": "lego",
+            "ISBN": "%",
+            "Publisher": "LEGO",
+        },
+        headers=normal_user_headers,
+    )
+    assert resp_wildcard.status_code in (200, 201), resp_wildcard.get_json()
+    assert resp_wildcard.get_json()["data"]["manifestation_id"] != seeded_id
 
     resp_dup = client.post(
         "/api/items/manual",

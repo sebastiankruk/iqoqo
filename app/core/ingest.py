@@ -401,11 +401,12 @@ class IngestService:
         if is_lego and candidate_set_num:
             s_clean = str(candidate_set_num).strip()
             base_s = s_clean.split("-", 1)[0] if "-" in s_clean else s_clean
+            escaped_base = base_s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             conditions.extend(
                 [
                     Manifestation.meta["set_number"].as_string() == s_clean,
                     Manifestation.meta["set_number"].as_string() == base_s,
-                    Manifestation.meta["set_number"].as_string().like(f"{base_s}-%"),
+                    Manifestation.meta["set_number"].as_string().like(f"{escaped_base}-%", escape="\\"),
                     Manifestation.barcode == s_clean,
                     Manifestation.barcode == base_s,
                 ]

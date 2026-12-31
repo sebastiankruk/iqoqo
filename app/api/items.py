@@ -1990,12 +1990,13 @@ def add_item_manual() -> Response | tuple[Response, int]:
             raw_set_num = str(isbn or extra_dump.get("set_number") or extra_dump.get("set_num") or "").strip()
             base_set_num = raw_set_num.split("-", 1)[0] if "-" in raw_set_num else raw_set_num
             if raw_set_num:
+                escaped_base = base_set_num.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                 lego_conditions = [
                     Manifestation.barcode == raw_set_num,
                     Manifestation.barcode == base_set_num,
                     Manifestation.meta["set_number"].as_string() == raw_set_num,
                     Manifestation.meta["set_number"].as_string() == base_set_num,
-                    Manifestation.meta["set_number"].as_string().like(f"{base_set_num}-%"),
+                    Manifestation.meta["set_number"].as_string().like(f"{escaped_base}-%", escape="\\"),
                 ]
                 existing_manifestation = (
                     db.session.execute(
@@ -2017,6 +2018,8 @@ def add_item_manual() -> Response | tuple[Response, int]:
                 db.session.flush()
 
                 lego_meta = dict(extra_dump)
+                lego_meta.pop("ISBN", None)
+                lego_meta.pop("isbn", None)
                 lego_meta["format"] = lego_format
                 lego_meta["category"] = MediaCategory.LEGO
                 if raw_set_num:
