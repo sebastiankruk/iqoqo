@@ -28,6 +28,7 @@ from flask import Response, current_app, g, jsonify, request
 from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import or_, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.core import api_bp, invalid_json_payload_response
 from app.api.decorators import require_auth, require_permission
@@ -40,6 +41,7 @@ from app.core.tasks import get_task_result, submit_task
 from app.core.wishlist_service import fulfill_wishlist_intent_for_manifestation, upsert_wishlist_intent_for_manifestation
 from app.db.models import Expression, Item, Manifestation, ScanTelemetry, User, Work, db
 from app.strategies import LookupStrategyFactory
+from app.utils.covers import start_cover_processing
 from app.utils.discogs import fetch_discogs_by_id, fetch_discogs_candidates
 from app.utils.issn import parse_issn_or_977
 from app.utils.vision import extract_metadata_from_cover
@@ -379,7 +381,11 @@ def lookup_barcode_preview(query: str) -> Response | tuple[Response, int]:
                 allegro_cands = fetch_allegro_candidates(query, max_results=10 - len(candidates))
                 candidates.extend(allegro_cands)
 
-        if category_hint == "lego" or format_hint in ("lego", "construction_set"):
+        if (
+            category_hint == "lego"
+            or format_hint in ("lego", "construction_set")
+            or (format_hint in (None, "") and "lego" in query.lower())
+        ):
             from app.strategies.lego import LegoLookupStrategy
 
             lego_strategy = LegoLookupStrategy()
@@ -975,18 +981,16 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
 
                 category_hint = FORMAT_ALIAS_TO_CATEGORY.get(format_hint) if format_hint else None
 
-                # Support pure numeric Discogs Release IDs
-                is_discogs_numeric = False
-                if barcode and barcode.isdigit() and len(barcode) <= 8:
-                    is_discogs_numeric = True
+                # Support pure numeric Discogs Release IDs without preempting explicit metadata or non-music hints
+                is_discogs_numeric = bool(barcode and barcode.isdigit() and len(barcode) <= 8)
 
-                if is_discogs_numeric and barcode and (category_hint == "music" or format_hint is None):
+                if is_discogs_numeric and barcode and not payload.meta and (category_hint == "music" or format_hint is None):
                     meta = fetch_discogs_by_id(barcode)
                     if meta:
-                        manifestation = IngestService.ingest_from_meta(meta)
+                        manifestation = IngestService.ingest_from_meta(meta, commit=False)
 
                 if not manifestation and payload.meta:
-                    manifestation = IngestService.ingest_from_meta(payload.meta)
+                    manifestation = IngestService.ingest_from_meta(payload.meta, commit=False)
 
                 if not manifestation and barcode:
                     manifestation = _ingest_by_hint(barcode, category_hint, format_hint)
@@ -994,6 +998,7 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
                 is_new_manifestation = True
 
             except (ValueError, ConnectionError, KeyError, AttributeError, TypeError, OSError, RuntimeError) as e:
+                db.session.rollback()
                 _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")
                 logger.warning("Barcode resolution failed for %s: %s", barcode, e)
                 code = 404
@@ -1007,6 +1012,7 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
                 return jsonify({"success": False, "data": None, "error": err_msg}), code
 
     if not manifestation:
+        db.session.rollback()
         _record_scan_telemetry(barcode, format_hint, provider=format_hint or "ingest", status="failed")
         return jsonify({"success": False, "data": None, "error": "Could not resolve barcode"}), 404
 
@@ -1021,11 +1027,36 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
 
     if collection_status == "lent":
         if not payload.lent_to_user_id and not (payload.lent_to_name and payload.lent_to_name.strip()):
+            if is_new_manifestation:
+                db.session.rollback()
             return jsonify({"error": "Lent items require either a borrower user ID or a name.", "code": 400}), 400
 
     user_id = getattr(g, "user_id", None)
 
+    def _finalize_cover_task() -> None:
+        if not is_new_manifestation or not manifestation:
+            return
+        man_meta = manifestation.meta or {}
+        identifier = str(man_meta.get("identifier") or man_meta.get("barcode") or man_meta.get("isbn") or manifestation.title or "")
+        author_name = _get_manifestation_author(manifestation) or ""
+        try:
+            start_cover_processing(
+                manifestation_id=manifestation.id,
+                identifier=identifier,
+                title=manifestation.title or "",
+                author=author_name,
+            )
+        except (OSError, RuntimeError, ValueError, TypeError, SQLAlchemyError) as cover_exc:
+            logger.debug("Deferred cover processing skipped for manifestation %s: %s", manifestation.id, cover_exc)
+
     if policy in ("catalog", "catalog_only"):
+        try:
+            if is_new_manifestation:
+                db.session.commit()
+                _finalize_cover_task()
+        except SQLAlchemyError:
+            db.session.rollback()
+            raise
         _record_scan_telemetry(
             barcode or manifestation.title,
             format_hint,
@@ -1065,24 +1096,44 @@ def scan_barcode() -> Response | tuple[Response, int]:  # pylint: disable=too-ma
         )
 
     if policy == "wishlist" or collection_status == "wish_list":
-        return _scan_to_wishlist(barcode, manifestation, format_hint, is_new_manifestation, default_progress, user_id)
+        try:
+            resp, status_code = _scan_to_wishlist(barcode, manifestation, format_hint, is_new_manifestation, default_progress, user_id)
+        except SQLAlchemyError:
+            db.session.rollback()
+            raise
+        if status_code >= 400 and is_new_manifestation:
+            db.session.rollback()
+        elif status_code < 400:
+            _finalize_cover_task()
+        return resp, status_code
 
     guard_err = reject_if_federation_head_item_write()
     if guard_err:
+        if is_new_manifestation:
+            db.session.rollback()
         return guard_err
 
-    return _scan_to_library(
-        barcode,
-        manifestation,
-        payload,
-        ScanLibraryContext(
-            format_hint=format_hint,
-            collection_status=collection_status,
-            is_new_manifestation=is_new_manifestation,
-            default_progress=default_progress,
-            user_id=user_id,
-        ),
-    )
+    try:
+        resp, status_code = _scan_to_library(
+            barcode,
+            manifestation,
+            payload,
+            ScanLibraryContext(
+                format_hint=format_hint,
+                collection_status=collection_status,
+                is_new_manifestation=is_new_manifestation,
+                default_progress=default_progress,
+                user_id=user_id,
+            ),
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+    if status_code >= 400 and is_new_manifestation:
+        db.session.rollback()
+    elif status_code < 400:
+        _finalize_cover_task()
+    return resp, status_code
 
 
 @api_bp.route("/vision/extract", methods=["POST"])

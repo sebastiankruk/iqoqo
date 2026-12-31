@@ -62,4 +62,23 @@ describe("DisambiguationSheet Component", () => {
     fireEvent.click(closeBtn);
     expect(mockDismiss).toHaveBeenCalledOnce();
   });
+
+  it("renders LEGO candidates with human-readable LEGO Set badge", () => {
+    const legoCandidates: IsbnMeta[] = [
+      {
+        manifestation_id: 10021,
+        title: "Sagrada Família",
+        authors: [],
+        category: "lego",
+        format: "standard_set",
+        set_number: "21065-1",
+        cover_url: "",
+      } as never,
+    ];
+
+    render(<DisambiguationSheet candidates={legoCandidates} onSelect={vi.fn()} onDismiss={vi.fn()} />);
+
+    expect(screen.getByText("Sagrada Família")).toBeInTheDocument();
+    expect(screen.getByText("LEGO Set")).toBeInTheDocument();
+  });
 });

@@ -247,3 +247,221 @@ def test_normalize_preview_meta_preserves_movie_with_null_set_number() -> None:
     }
     normalized_fallback = _normalize_preview_meta(empty_hint_meta, format_hint="video")
     assert normalized_fallback["format"] == MediaFormat.DVD
+
+
+def test_scan_lego_21065_inventory_and_wishlist(app, client, normal_user_headers) -> None:
+    """POST /api/scan persists LEGO 21065 to inventory and wishlist with want_to_build status."""
+    from app.db.models import Item, UserWorkIntent
+
+    payload_meta = {
+        "title": "Sagrada Família",
+        "format": "standard_set",
+        "category": "lego",
+        "set_number": "21065-1",
+        "barcode": "21065",
+        "data_source": "rebrickable",
+        "theme": "Architecture",
+    }
+
+    with patch("app.api.scanner.start_cover_processing"):
+        resp_inv = client.post(
+            "/api/scan",
+            json={
+                "barcode": "21065-1",
+                "format": "standard_set",
+                "collection_status": "available",
+                "policy": "inventory",
+                "meta": payload_meta,
+            },
+            headers=normal_user_headers,
+        )
+        assert resp_inv.status_code == 201, resp_inv.get_json()
+        inv_data = resp_inv.get_json()["data"]
+        assert inv_data["action"] == "added_to_inventory"
+
+        resp_wish = client.post(
+            "/api/scan",
+            json={
+                "barcode": "21065-1",
+                "manifestation_id": inv_data["manifestation_id"],
+                "format": "standard_set",
+                "collection_status": "wish_list",
+                "policy": "wishlist",
+            },
+            headers=normal_user_headers,
+        )
+        assert resp_wish.status_code == 201, resp_wish.get_json()
+        wish_data = resp_wish.get_json()["data"]
+        assert wish_data["action"] == "added_to_wishlist"
+
+    with app.app_context():
+        item = db.session.get(Item, inv_data["item_id"])
+        assert item is not None
+        assert item.status == "want_to_build"
+        assert item.collection_status == "available"
+        intent = db.session.get(UserWorkIntent, wish_data["intent_id"])
+        assert intent is not None
+        assert intent.status == "want_to_build"
+
+
+def test_scan_numeric_lego_not_hijacked_by_discogs(client, normal_user_headers) -> None:
+    """Numeric LEGO set numbers must not trigger fetch_discogs_by_id when meta or lego hint is present."""
+    payload_meta = {
+        "title": "Sagrada Família",
+        "format": "standard_set",
+        "category": "lego",
+        "set_number": "21065-1",
+        "barcode": "21065",
+        "data_source": "rebrickable",
+    }
+
+    with (
+        patch("app.api.scanner.fetch_discogs_by_id") as mock_discogs,
+        patch("app.api.scanner.start_cover_processing"),
+    ):
+        resp = client.post(
+            "/api/scan",
+            json={
+                "barcode": "21065",
+                "format": "standard_set",
+                "collection_status": "available",
+                "policy": "inventory",
+                "meta": payload_meta,
+            },
+            headers=normal_user_headers,
+        )
+        assert resp.status_code == 201
+        mock_discogs.assert_not_called()
+
+    with (
+        patch("app.api.scanner.fetch_discogs_by_id") as mock_discogs,
+        patch("app.api.scanner._ingest_by_hint", side_effect=ValueError("not found")),
+    ):
+        resp_hint = client.post(
+            "/api/scan",
+            json={
+                "barcode": "99999",
+                "format": "lego",
+                "collection_status": "available",
+                "policy": "inventory",
+            },
+            headers=normal_user_headers,
+        )
+        assert resp_hint.status_code == 400
+        mock_discogs.assert_not_called()
+
+
+def test_scan_rollback_atomicity_on_item_insert_failure(app, client, normal_user_headers) -> None:
+    """When _scan_to_library fails on DB constraint error, no orphan Work/Expression/Manifestation remains."""
+    from sqlalchemy import func, select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db.models import Expression, Work
+
+    with app.app_context():
+        work_before = db.session.execute(select(func.count(Work.id))).scalar_one()  # pylint: disable=not-callable
+        expr_before = db.session.execute(select(func.count(Expression.id))).scalar_one()  # pylint: disable=not-callable
+        man_before = db.session.execute(select(func.count(Manifestation.id))).scalar_one()  # pylint: disable=not-callable
+
+    payload_meta = {
+        "title": "Rollback Test Set",
+        "format": "standard_set",
+        "category": "lego",
+        "set_number": "77777-1",
+        "barcode": "77777",
+        "data_source": "rebrickable",
+    }
+
+    with (
+        patch("app.api.scanner._scan_to_library", side_effect=IntegrityError("INSERT", {}, Exception("ck_items_status"))),
+        patch("app.api.scanner.start_cover_processing") as mock_cover,
+    ):
+        app.config["PROPAGATE_EXCEPTIONS"] = False
+        resp = client.post(
+            "/api/scan",
+            json={
+                "barcode": "77777",
+                "format": "standard_set",
+                "collection_status": "available",
+                "policy": "inventory",
+                "meta": payload_meta,
+            },
+            headers=normal_user_headers,
+        )
+        assert resp.status_code == 500
+        mock_cover.assert_not_called()
+
+    with app.app_context():
+        assert db.session.execute(select(func.count(Work.id))).scalar_one() == work_before  # pylint: disable=not-callable
+        assert db.session.execute(select(func.count(Expression.id))).scalar_one() == expr_before  # pylint: disable=not-callable
+        assert db.session.execute(select(func.count(Manifestation.id))).scalar_one() == man_before  # pylint: disable=not-callable
+
+
+def test_manual_add_lego_21065_fields_and_dedup(app, client, normal_user_headers) -> None:
+    """POST /api/items/manual stores LEGO set number in barcode/meta (not isbn13) and deduplicates."""
+    from app.db.models import Item
+
+    # Create a Technic set manually — sub-format must be preserved.
+    resp_new = client.post(
+        "/api/items/manual",
+        json={
+            "Title": "Porsche 911 GT3 RS",
+            "Authors": ["LEGO"],
+            "Format": "technic_set",
+            "ISBN": "42056",
+            "Publisher": "LEGO",
+        },
+        headers=normal_user_headers,
+    )
+    assert resp_new.status_code in (200, 201), resp_new.get_json()
+    new_data = resp_new.get_json()["data"]
+
+    with app.app_context():
+        man = db.session.get(Manifestation, new_data["manifestation_id"])
+        item = db.session.get(Item, new_data["item_id"])
+        assert man is not None and item is not None
+        assert man.isbn13 is None
+        assert man.barcode == "42056"
+        assert man.format == "technic_set"
+        assert man.format_type == "technic_set"
+        assert man.meta.get("set_number") == "42056"
+        assert man.expression.content_type == MediaCategory.LEGO
+        assert item.status == "want_to_build"
+
+    # Pre-seed a Rebrickable-style manifestation (barcode="21065", meta.set_number="21065-1")
+    # and verify manual entry with "21065" reuses it cleanly.
+    from app.core.ingest import IngestService
+
+    with app.app_context():
+        with patch("app.core.ingest.start_cover_processing"):
+            seeded = IngestService.ingest_from_meta(
+                {
+                    "title": "Sagrada Família",
+                    "format": "standard_set",
+                    "category": "lego",
+                    "barcode": "21065",
+                    "set_number": "21065-1",
+                    "data_source": "rebrickable",
+                }
+            )
+            seeded_id = seeded.id
+
+    resp_dup = client.post(
+        "/api/items/manual",
+        json={
+            "Title": "Sagrada Família",
+            "Authors": ["LEGO"],
+            "Format": "lego",
+            "ISBN": "21065",
+            "Publisher": "LEGO",
+        },
+        headers=normal_user_headers,
+    )
+    assert resp_dup.status_code in (200, 201), resp_dup.get_json()
+    dup_data = resp_dup.get_json()["data"]
+    assert dup_data["manifestation_id"] == seeded_id
+
+    with app.app_context():
+        item2 = db.session.get(Item, dup_data["item_id"])
+        assert item2 is not None
+        assert item2.status == "want_to_build"

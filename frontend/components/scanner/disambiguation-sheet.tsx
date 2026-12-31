@@ -16,13 +16,28 @@
 "use client";
 
 import Image from "next/image";
-import { X, ChevronRight, Disc, BookOpen, Film, Gamepad2 } from "lucide-react";
+import { X, ChevronRight, Disc, BookOpen, Film, Gamepad2, Boxes, Puzzle, Newspaper, Headphones } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { IsbnMeta } from "@/types/frbr";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { isAudioMedia } from "@/lib/utils";
+import { MEDIA_REGISTRY, getMediaMetadata } from "@/lib/media";
+
+const LEGO_DISAMBIG_ALIASES = new Set([
+  "lego",
+  "standard_set",
+  "ucs_collector_set",
+  "technic_set",
+  "minifigure_series",
+  "polybag",
+  "modular_building",
+  "unknown_lego",
+  "construction_set",
+  "brick_set",
+  "brick",
+]);
 
 interface DisambiguationSheetProps {
   candidates: IsbnMeta[];
@@ -61,10 +76,28 @@ export function DisambiguationSheet({ candidates, onSelect, onDismiss }: Disambi
         <CardContent className="p-0 max-h-[60vh] overflow-y-auto">
           <div className="divide-y divide-border">
             {candidates.map((cand, idx) => {
-              const format = (cand.format || cand.Format || "book").toLowerCase();
-              const isAudio = isAudioMedia(format);
-              const isVideo = ["video", "dvd", "bluray"].includes(format);
-              const isGame = ["boardgame", "game"].includes(format);
+              const rawFormat = (cand.format || cand.Format || "book").toLowerCase();
+              const isLego =
+                cand.category === "lego" ||
+                LEGO_DISAMBIG_ALIASES.has(rawFormat) ||
+                getMediaMetadata(rawFormat).apiCategory === "lego";
+              const isAudio = isAudioMedia(rawFormat);
+              const isVideo = ["video", "dvd", "bluray", "4k_uhd", "movie"].includes(rawFormat);
+              const isGame = ["boardgame", "board_game", "game"].includes(rawFormat);
+              const isPuzzle =
+                ["puzzle", "jigsaw", "jigsaw_puzzle", "mechanical_puzzle", "unknown_puzzle"].includes(rawFormat) ||
+                getMediaMetadata(rawFormat).apiCategory === "puzzle";
+              const isMagazine = rawFormat === "magazine";
+              const isAudiobook = rawFormat === "audiobook" || getMediaMetadata(rawFormat).apiCategory === "audiobook";
+
+              const regMeta = MEDIA_REGISTRY[rawFormat as keyof typeof MEDIA_REGISTRY];
+              const formatLabel = isLego
+                ? rawFormat === "lego" || rawFormat === "standard_set"
+                  ? "LEGO Set"
+                  : `LEGO ${regMeta?.label || "Set"}`
+                : isPuzzle
+                  ? regMeta?.label || "Puzzle"
+                  : regMeta?.label || rawFormat;
 
               const title = cand.title || cand.Title || "Unknown Title";
               const author = (cand.authors || cand.Authors || [cand.author])[0] || "Unknown";
@@ -77,7 +110,7 @@ export function DisambiguationSheet({ candidates, onSelect, onDismiss }: Disambi
                   className="w-full flex items-center gap-4 p-4 text-left hover:bg-accent transition-colors group"
                 >
                   <div
-                    className={`relative h-16 w-12 shrink-0 rounded bg-muted overflow-hidden ${isAudio ? "aspect-square h-12 w-12" : "aspect-[2/3]"}`}
+                    className={`relative h-16 w-12 shrink-0 rounded bg-muted overflow-hidden ${isAudio || isAudiobook || isLego ? "aspect-square h-12 w-12" : "aspect-[2/3]"}`}
                   >
                     {coverUrl && coverUrl !== "/file.svg" ? (
                       <Image
@@ -99,6 +132,14 @@ export function DisambiguationSheet({ candidates, onSelect, onDismiss }: Disambi
                           <Film className="h-6 w-6" />
                         ) : isGame ? (
                           <Gamepad2 className="h-6 w-6" />
+                        ) : isLego ? (
+                          <Boxes className="h-6 w-6" />
+                        ) : isPuzzle ? (
+                          <Puzzle className="h-6 w-6" />
+                        ) : isMagazine ? (
+                          <Newspaper className="h-6 w-6" />
+                        ) : isAudiobook ? (
+                          <Headphones className="h-6 w-6" />
                         ) : (
                           <BookOpen className="h-6 w-6" />
                         )}
@@ -109,7 +150,7 @@ export function DisambiguationSheet({ candidates, onSelect, onDismiss }: Disambi
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <Badge variant="outline" className="text-[10px] h-4 uppercase px-1">
-                        {format}
+                        {formatLabel}
                       </Badge>
                       {cand.already_in_collection && (
                         <Badge

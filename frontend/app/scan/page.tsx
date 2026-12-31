@@ -46,7 +46,7 @@ import { useRouter } from "next/navigation";
 import axios from "axios";
 import type { IsbnMeta, ScanFormat, ApiResponse, HouseholdScanMatch } from "@/types/frbr";
 import { apiClient } from "@/lib/api/client";
-import { mapFormatToApi } from "@/lib/media";
+import { getMediaMetadata, mapFormatToApi } from "@/lib/media";
 import {
   findOfflineDuplicate,
   enqueueOfflineManualEntry,
@@ -538,7 +538,7 @@ export default function ScanPage() {
       explicitDate = `${explicitDate}-${paddedMonth}-01`;
     }
 
-    const apiFormat = mapFormatToApi(data.format);
+    const apiFormat = getMediaMetadata(data.format).apiCategory === "lego" ? data.format : mapFormatToApi(data.format);
 
     const payload = {
       Title: data.title || "Unknown",

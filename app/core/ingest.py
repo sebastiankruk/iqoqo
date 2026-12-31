@@ -325,12 +325,15 @@ class IngestService:
         return ingested
 
     @staticmethod
-    def ingest_from_meta(meta: dict) -> Manifestation:
+    def ingest_from_meta(meta: dict, *, commit: bool = True) -> Manifestation:
         """Save a manifestation from pre-fetched metadata without calling any external API.
 
         Used by the 'Save to Catalog Only' flow so we can persist the data the
         lookup endpoint already retrieved, avoiding redundant / slow network calls.
         The caller must include at minimum a ``title`` and ``format`` key.
+
+        When ``commit=False``, the caller owns the transaction boundary and must
+        commit (or roll back) ``db.session`` and trigger cover processing after commit.
         """
         title = meta.get("title") or meta.get("Title") or "Unknown Title"
         raw_author = meta.get("author") or meta.get("artist") or (meta.get("Authors") or meta.get("authors") or [None])[0]
@@ -382,7 +385,7 @@ class IngestService:
             or is_977_periodical_barcode(str(candidate_ean or candidate_barcode or ""))
         )
         if is_serial:
-            return IngestService.ingest_serial_from_meta(meta)
+            return IngestService.ingest_serial_from_meta(meta, commit=commit)
 
         # Deduplicate existing manifestation
         conditions = []
@@ -397,15 +400,16 @@ class IngestService:
             conditions.extend([Manifestation.upc == u_str, Manifestation.meta["upc"].as_string() == u_str])
         if is_lego and candidate_set_num:
             s_clean = str(candidate_set_num).strip()
+            base_s = s_clean.split("-", 1)[0] if "-" in s_clean else s_clean
             conditions.extend(
                 [
                     Manifestation.meta["set_number"].as_string() == s_clean,
+                    Manifestation.meta["set_number"].as_string() == base_s,
+                    Manifestation.meta["set_number"].as_string().like(f"{base_s}-%"),
                     Manifestation.barcode == s_clean,
+                    Manifestation.barcode == base_s,
                 ]
             )
-            if "-" in s_clean:
-                base_s = s_clean.split("-")[0]
-                conditions.append(Manifestation.meta["set_number"].as_string() == base_s)
 
         if conditions:
             stmt = select(Manifestation).where(or_(*conditions))
@@ -482,10 +486,11 @@ class IngestService:
             media_category=content_type,
         )
         _attach_ingest_series_hints(work, meta)
-        db.session.commit()
+        if commit:
+            db.session.commit()
 
-        identifier = meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title
-        start_cover_processing(manifestation_id=manifestation.id, identifier=identifier, title=title, author=author_name or "")
+            identifier = meta.get("identifier") or meta.get("barcode") or meta.get("isbn") or title
+            start_cover_processing(manifestation_id=manifestation.id, identifier=identifier, title=title, author=author_name or "")
         return manifestation
 
     @staticmethod
