@@ -5,13 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.5] - TBD
+## [1.4.5] - 2026-12-31
 
-### Added
+### Security
+
+- **Dependabot npm alert remediations (5 medium alerts resolved)**:
+  - Bumped `minimatch` override (`>=11.0.8` → `>=11.0.25`, resolved `11.0.31`, alerts `#389` & `#390`) in both root `package.json` and `frontend/package.json`.
+  - Bumped `glob` override (`>=14.0.2` → `>=14.0.9`, resolved `15.0.20`, alerts `#391` & `#392`) and `tar` override (`>=8.0.2` → `>=8.1.9`, resolved `8.2.3`, alert `#388`) in `frontend/package.json`.
+- **SQL `LIKE` wildcard escaping & F3 field hygiene (`app/api/items.py`, `app/core/ingest.py`)**: Escaped `\`, `%`, and `_` in LEGO `set_number` prefix matching (`escape="\\"`) so wildcard input cannot match unrelated sets, and stripped `ISBN`/`isbn` from `lego_meta` in manual LEGO entry.
+
+### Fixed
+
+- **LEGO status `CHECK` constraint parity (`migrations/versions/v1_4_5_lego_status_checks.py`, `tests/test_status_constraint_parity.py`)**:
+  - Updated `inventory.items.ck_items_status`, `inventory.user_work_intents.ck_user_work_intents_status`, and `inventory.user_item_reading_states.ck_user_item_reading_states_status` to match canonical `ITEM_STATUSES` and `WORK_INTENT_STATUSES` (including `want_to_build`, `building`, and `built`), normalizing legacy reading-state values before tightening.
+  - Added Alembic-head schema parity tests enforcing single linear head, `<= 32` character revision IDs, frozen-tuple parity with `app.db.core`, and live constraint acceptance/rejection checks across all canonical statuses.
+- **Scanner LEGO classification & set number handling (`frontend/components/scanner/success-card.tsx`, `frontend/components/scanner/disambiguation-sheet.tsx`, `frontend/components/scanner/manual-entry-form.tsx`, `frontend/app/scan/page.tsx`)**:
+  - Mapped all LEGO, magazine, audiobook, and puzzle formats via `MEDIA_REGISTRY` with accurate badges, icons, and `<select>` options instead of falling back to `"Book / Text"`.
+  - Recognized 3–7 digit LEGO set numbers (`^\d{3,7}(?:-\d{1,2})?$`) in `SuccessCard` so Rebrickable sets (e.g., `21065-1`) display and submit accurately instead of sending `format: "book"` / `barcode: ""`.
+  - Passed `?format=<selected_format>` during `ManualEntryForm` inline lookup and preserved specific LEGO sub-formats (e.g., `technic_set`) through `ScanPage::handleManualSubmit()`.
+- **Manual LEGO persistence, Discogs guard & scan transaction atomicity (`app/api/items.py`, `app/api/scanner.py`, `app/core/ingest.py`)**:
+  - Updated `add_item_manual()` for `category == "lego"` to store `set_number` in `barcode` and `meta["set_number"]` (not `isbn13`), populate `format`/`format_type` (default `standard_set`), and deduplicate against existing LEGO manifestations including hyphenated variants.
+  - Guarded the numeric Discogs Release ID shortcut in `scan_barcode()` against preempting `payload.meta` or LEGO format hints, and queried LEGO candidates for unset-hint `"lego"` lookups.
+  - Added `commit: bool = True` to `IngestService.ingest_from_meta()` and deferred commits/cover processing in `POST /api/scan` until `Item`/`UserWorkIntent` persistence succeeds so failed scans roll back cleanly without orphaned catalog records.
+  - Added backend `pytest` (`tests/test_lego_allegro.py`) and frontend `Vitest` regression tests (`success-card.test.tsx`, `manual-entry-form.test.tsx`, `disambiguation-sheet.test.tsx`).
 
 ### Changed
 
-### Fixed
+- **Version & architecture diagram sync**: Bumped package versions to `1.4.5` (`package.json`, `frontend/package.json`, `pyproject.toml`, `cli/pyproject.toml`, `cli/iqoqo_cli/__init__.py`) and refreshed architecture SVG version footers.
 
 ## [1.4.4] - 2026-12-25
 
