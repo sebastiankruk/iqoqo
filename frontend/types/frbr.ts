@@ -595,6 +595,9 @@ export interface IsbnMeta {
   "ISBN-13"?: string;
   Format?: string;
   format?: string;
+  category?: string;
+  set_number?: string;
+  set_num?: string;
   barcode?: string;
   isbn?: string;
   identifier?: string;

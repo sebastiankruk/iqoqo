@@ -18,7 +18,21 @@
 import { useState } from "react";
 import Image from "next/image";
 import axios from "axios";
-import { AlertTriangle, Check, X, Plus, Disc, BookOpen, Film, Gamepad2, BookmarkPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  X,
+  Plus,
+  Disc,
+  BookOpen,
+  Film,
+  Gamepad2,
+  BookmarkPlus,
+  Boxes,
+  Puzzle,
+  Newspaper,
+  Headphones,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,7 +44,22 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { isAudioMedia, getCoverUrl } from "@/lib/utils";
+import { MEDIA_REGISTRY, getMediaMetadata } from "@/lib/media";
 import { triggerSuccessHaptic, triggerErrorHaptic } from "@/lib/capacitor/haptics";
+
+const LEGO_FORMATS = [
+  "lego",
+  "standard_set",
+  "ucs_collector_set",
+  "technic_set",
+  "minifigure_series",
+  "polybag",
+  "modular_building",
+  "unknown_lego",
+] as const;
+
+const LEGO_ALIAS_SET = new Set<string>([...LEGO_FORMATS, "construction_set", "brick_set", "brick"]);
+const LEGO_SET_NUMBER_RE = /^\d{3,7}(?:-\d{1,2})?$/;
 
 interface SuccessCardProps {
   isbn: string;
@@ -78,17 +107,33 @@ export function SuccessCard({
   onShowManualForm,
 }: SuccessCardProps) {
   const normalizeFormat = (f: string): string => {
-    const low = f.toLowerCase();
+    const low = (f || "").trim().toLowerCase();
+    const hasLegoHint = meta.category === "lego" || Boolean(meta.set_number || meta.set_num);
+
+    if (LEGO_ALIAS_SET.has(low)) {
+      return low in MEDIA_REGISTRY ? low : "standard_set";
+    }
+    if (hasLegoHint && (!low || low === "book" || low === "text" || low === "standard")) {
+      return "standard_set";
+    }
+    if (["magazine", "journal", "periodical", "serial"].includes(low)) return "magazine";
+    if (["audiobook", "audiobook_cd", "audiobook_cassette", "audiobook_digital", "unknown_audiobook"].includes(low)) {
+      return low in MEDIA_REGISTRY ? low : "audiobook";
+    }
     if (["book", "text", "standard"].includes(low)) return "book";
-    if (["video", "dvd", "bluray", "movie", "moving image"].includes(low)) return "video";
-    if (["audio", "cd", "vinyl", "sound", "lp", "music"].includes(low)) {
+    if (["video", "dvd", "bluray", "4k_uhd", "vcd", "vhs", "laserdisc", "movie", "moving image"].includes(low)) {
+      return "video";
+    }
+    if (["audio", "cd", "vinyl", "sound", "lp", "music", "sacd", "cassette", "minidisc"].includes(low)) {
       if (low === "vinyl" || low === "lp") return "vinyl";
       if (low === "cd") return "cd";
       return "audio";
     }
-    if (["game", "boardgame"].includes(low)) return "boardgame";
-    if (["puzzle", "jigsaw"].includes(low)) return "puzzle";
-    return "book";
+    if (["game", "boardgame", "board_game"].includes(low)) return "boardgame";
+    if (["puzzle", "jigsaw", "jigsaw_puzzle", "mechanical_puzzle", "unknown_puzzle"].includes(low)) {
+      return low in MEDIA_REGISTRY ? low : "puzzle";
+    }
+    return low in MEDIA_REGISTRY ? low : "book";
   };
 
   const t = useTranslations("scanner");
@@ -108,16 +153,44 @@ export function SuccessCard({
   const coverUrl = typeof rawCover === "string" && rawCover ? rawCover : "/file.svg";
 
   const format = selectedFormat;
+  const formatMeta = getMediaMetadata(format);
   const isAudio = isAudioMedia(format);
   const isVideo = ["video", "dvd", "bluray", "moving image"].includes(format);
-  const isGame = ["boardgame", "game"].includes(format);
+  const isGame = ["boardgame", "game", "board_game"].includes(format);
+  const isLego = format === "lego" || LEGO_ALIAS_SET.has(format) || formatMeta.apiCategory === "lego";
+  const isPuzzle = format === "puzzle" || formatMeta.apiCategory === "puzzle";
+  const isMagazine = format === "magazine";
+  const isAudiobook = format === "audiobook" || formatMeta.apiCategory === "audiobook";
 
-  const canonicalIdentifier = meta.identifier || meta.barcode || meta.isbn;
+  const isLegoMeta = isLego || meta.category === "lego" || Boolean(meta.set_number || meta.set_num);
+  const rawSetNumber =
+    typeof meta.set_number === "string" || typeof meta.set_number === "number"
+      ? String(meta.set_number).trim()
+      : typeof meta.set_num === "string" || typeof meta.set_num === "number"
+        ? String(meta.set_num).trim()
+        : "";
+  const canonicalIdentifier = isLegoMeta
+    ? rawSetNumber || meta.identifier || meta.barcode || meta.isbn
+    : meta.identifier || meta.barcode || meta.isbn;
   const rawIdentifier = canonicalIdentifier || isbn || "";
+  const trimmedRawIdentifier = typeof rawIdentifier === "string" ? rawIdentifier.trim() : "";
+  const isLegoSetNumber = isLegoMeta && LEGO_SET_NUMBER_RE.test(trimmedRawIdentifier);
   const cleanIdentifier = typeof rawIdentifier === "string" ? rawIdentifier.replace(/[-\s]/g, "").trim() : "";
   const isBarcodelike = /^[\dX]{8,14}$/i.test(cleanIdentifier);
-  const identifier = isBarcodelike ? cleanIdentifier : meta.discogs_id ? `Discogs #${meta.discogs_id}` : "";
-  const machineIdentifier = isBarcodelike ? cleanIdentifier : meta.discogs_id ? String(meta.discogs_id) : "";
+  const identifier = isLegoSetNumber
+    ? trimmedRawIdentifier
+    : isBarcodelike
+      ? cleanIdentifier
+      : meta.discogs_id
+        ? `Discogs #${meta.discogs_id}`
+        : "";
+  const machineIdentifier = isLegoSetNumber
+    ? trimmedRawIdentifier
+    : isBarcodelike
+      ? cleanIdentifier
+      : meta.discogs_id
+        ? String(meta.discogs_id)
+        : "";
   const isMissingID = !machineIdentifier && !meta.manifestation_id && !meta.data_source;
 
   const extendedMeta = (meta.meta as Record<string, unknown>) || {};
@@ -157,6 +230,12 @@ export function SuccessCard({
   if (isVideo) formatDisplay = "Video Media";
   if (isAudio) formatDisplay = "Audio Media";
   if (isGame) formatDisplay = "Board Game";
+  if (isPuzzle) formatDisplay = format === "puzzle" ? "Puzzle" : formatMeta.label;
+  if (isMagazine) formatDisplay = "Magazine";
+  if (isAudiobook) formatDisplay = format === "audiobook" ? "Audiobook" : formatMeta.label;
+  if (isLego) {
+    formatDisplay = format === "lego" || format === "standard_set" ? "LEGO Set" : `LEGO ${formatMeta.label || "Set"}`;
+  }
 
   const handleAdd = async (collectionStatus: "available" | "wish_list" | "catalog", confirmDuplicate = false) => {
     if (isMissingID) {
@@ -283,7 +362,7 @@ export function SuccessCard({
         <CardContent className="p-6">
           <div className="flex flex-col md:flex-row gap-6">
             <div
-              className={`relative w-full md:w-1/3 shrink-0 rounded-xl overflow-hidden shadow-xl bg-muted ${isAudio ? "aspect-square" : isVideo ? "aspect-[2/3]" : "aspect-[2/3]"}`}
+              className={`relative w-full md:w-1/3 shrink-0 rounded-xl overflow-hidden shadow-xl bg-muted ${isAudio || isAudiobook || isLego ? "aspect-square" : "aspect-[2/3]"}`}
             >
               {coverUrl && coverUrl !== "/file.svg" ? (
                 <Image
@@ -303,6 +382,14 @@ export function SuccessCard({
                       <Film className="h-12 w-12" />
                     ) : isGame ? (
                       <Gamepad2 className="h-12 w-12" />
+                    ) : isLego ? (
+                      <Boxes className="h-12 w-12" />
+                    ) : isPuzzle ? (
+                      <Puzzle className="h-12 w-12" />
+                    ) : isMagazine ? (
+                      <Newspaper className="h-12 w-12" />
+                    ) : isAudiobook ? (
+                      <Headphones className="h-12 w-12" />
                     ) : (
                       <BookOpen className="h-12 w-12" />
                     )}
@@ -368,15 +455,41 @@ export function SuccessCard({
                   <select
                     value={format}
                     onChange={e => setSelectedFormat(e.target.value)}
+                    aria-label="Format"
                     className="h-8 w-full bg-transparent text-sm font-normal focus:outline-none cursor-pointer hover:text-primary transition-colors appearance-none"
                   >
                     <option value="book">Book / Text</option>
+                    <option value="magazine">Magazine</option>
+                    <option value="audiobook">Audiobook</option>
                     <option value="cd">Audio CD</option>
                     <option value="vinyl">Vinyl Record</option>
                     <option value="audio">Generic Audio</option>
                     <option value="video">Video / Movie</option>
                     <option value="boardgame">Board Game</option>
                     <option value="puzzle">Jigsaw Puzzle</option>
+                    <optgroup label="LEGO">
+                      {LEGO_FORMATS.map(legoFmt => (
+                        <option key={legoFmt} value={legoFmt}>
+                          {legoFmt === "lego"
+                            ? "LEGO (Generic)"
+                            : (MEDIA_REGISTRY[legoFmt as keyof typeof MEDIA_REGISTRY]?.label ?? legoFmt)}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {!(
+                      [
+                        "book",
+                        "magazine",
+                        "audiobook",
+                        "cd",
+                        "vinyl",
+                        "audio",
+                        "video",
+                        "boardgame",
+                        "puzzle",
+                        ...LEGO_FORMATS,
+                      ] as string[]
+                    ).includes(format) && <option value={format}>{formatMeta.label}</option>}
                   </select>
                 </div>
               </div>

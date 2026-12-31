@@ -197,6 +197,7 @@ export function ManualEntryForm({
     if (!formData.identifier) return;
     setIsLookingUp(true);
     try {
+      const formatQuery = formData.format ? `?format=${encodeURIComponent(formData.format)}` : "";
       const res = await apiFetch<{
         title?: string;
         authors?: string | string[];
@@ -209,22 +210,47 @@ export function ManualEntryForm({
         publication_month?: number;
         cover_headline?: string;
         format?: string;
-      }>(`/lookup/${encodeURIComponent(formData.identifier)}`);
+        category?: string;
+        set_number?: string;
+      }>(`/lookup/${encodeURIComponent(formData.identifier)}${formatQuery}`);
       if (res && res.title) {
         const authorsStr = Array.isArray(res.authors) ? res.authors.join(", ") : res.authors;
-        setFormData(prev => ({
-          ...prev,
-          title: res.title || prev.title,
-          authors: authorsStr || prev.authors,
-          publisher: res.publisher || prev.publisher,
-          year: res.year || (res.publication_year ? String(res.publication_year) : prev.year),
-          issn: res.issn || prev.issn,
-          issueNumber: res.issue_number || prev.issueNumber,
-          eanAddon: res.ean_addon || prev.eanAddon,
-          publicationMonth: res.publication_month ? String(res.publication_month) : prev.publicationMonth,
-          coverHeadline: res.cover_headline || prev.coverHeadline,
-          format: res.format === "magazine" ? ("magazine" as ScanFormat) : prev.format,
-        }));
+        const rawResFormat = (res.format || "").trim().toLowerCase();
+        const isResLego =
+          res.category === "lego" ||
+          (rawResFormat in MEDIA_REGISTRY &&
+            MEDIA_REGISTRY[rawResFormat as keyof typeof MEDIA_REGISTRY]?.apiCategory === "lego");
+        setFormData(prev => {
+          let nextFormat: ScanFormat = prev.format;
+          if (rawResFormat === "magazine") {
+            nextFormat = "magazine" as ScanFormat;
+          } else if (isResLego) {
+            const prevIsLegoSub =
+              prev.format !== "lego" &&
+              prev.format in MEDIA_REGISTRY &&
+              MEDIA_REGISTRY[prev.format as keyof typeof MEDIA_REGISTRY]?.apiCategory === "lego";
+            if (prevIsLegoSub && (!rawResFormat || rawResFormat === "lego" || rawResFormat === "standard_set")) {
+              nextFormat = prev.format;
+            } else if (rawResFormat && rawResFormat in MEDIA_REGISTRY) {
+              nextFormat = rawResFormat as ScanFormat;
+            } else {
+              nextFormat = "standard_set" as ScanFormat;
+            }
+          }
+          return {
+            ...prev,
+            title: res.title || prev.title,
+            authors: authorsStr || prev.authors,
+            publisher: res.publisher || prev.publisher,
+            year: res.year || (res.publication_year ? String(res.publication_year) : prev.year),
+            issn: res.issn || prev.issn,
+            issueNumber: res.issue_number || prev.issueNumber,
+            eanAddon: res.ean_addon || prev.eanAddon,
+            publicationMonth: res.publication_month ? String(res.publication_month) : prev.publicationMonth,
+            coverHeadline: res.cover_headline || prev.coverHeadline,
+            format: nextFormat,
+          };
+        });
         toast.success("Metadata found and populated.");
       } else {
         toast.error("No metadata found for this identifier.");

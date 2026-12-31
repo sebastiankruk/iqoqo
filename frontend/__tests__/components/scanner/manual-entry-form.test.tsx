@@ -236,4 +236,61 @@ describe("ManualEntryForm", () => {
       );
     });
   });
+
+  it("passes ?format=lego on inline lookup and preserves LEGO format", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.apiFetch).mockResolvedValueOnce({
+      title: "Sagrada Família",
+      category: "lego",
+      format: "standard_set",
+      set_number: "21065-1",
+    } as never);
+
+    const mockSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ManualEntryForm
+        onSubmit={mockSubmit}
+        onCancel={vi.fn()}
+        initialFormat={"lego" as never}
+        initialIdentifier="21065"
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /Look up metadata for identifier/i }));
+
+    await waitFor(() => {
+      expect(apiClient.apiFetch).toHaveBeenCalledWith("/lookup/21065?format=lego");
+    });
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Sagrada Família")).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/^Format$/i)).toHaveValue("standard_set");
+  });
+
+  it("passes ?format=technic_set on inline lookup and preserves specific LEGO sub-format", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.apiFetch).mockResolvedValueOnce({
+      title: "Bugatti Chiron",
+      category: "lego",
+      format: "standard_set",
+      set_number: "42083-1",
+    } as never);
+
+    render(
+      <ManualEntryForm
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+        initialFormat={"technic_set" as never}
+        initialIdentifier="42083"
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /Look up metadata for identifier/i }));
+
+    await waitFor(() => {
+      expect(apiClient.apiFetch).toHaveBeenCalledWith("/lookup/42083?format=technic_set");
+    });
+    expect(screen.getByLabelText(/^Format$/i)).toHaveValue("technic_set");
+  });
 });

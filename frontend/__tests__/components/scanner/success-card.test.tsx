@@ -360,4 +360,44 @@ describe("SuccessCard", () => {
     expect(window.sessionStorage.getItem("iqoqo_auto_start_camera")).toBe("true");
     expect(mockPush).toHaveBeenCalledWith("/item/99");
   });
+
+  it("renders Rebrickable LEGO standard_set with LEGO badge, set number 21065-1, and submits LEGO payload", async () => {
+    mockApiPost.mockResolvedValueOnce({
+      data: { success: true, data: { item_id: 201, manifestation_id: 10021 } },
+    });
+
+    const legoMeta: IsbnMeta = {
+      Title: "Sagrada Família",
+      title: "Sagrada Família",
+      Authors: [],
+      category: "lego",
+      format: "standard_set",
+      set_number: "21065-1",
+      identifier: "21065",
+      data_source: "rebrickable",
+    };
+
+    render(<SuccessCard isbn="21065" meta={legoMeta} policy="inventory" onDismiss={vi.fn()} />);
+
+    expect(screen.getByText("Sagrada Família")).toBeInTheDocument();
+    expect(screen.getByText("LEGO Set")).toBeInTheDocument();
+    expect(screen.getByText("21065-1")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /format/i })).toHaveValue("standard_set");
+    expect(screen.queryByText("Book / Text", { selector: "span, div" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /add to (shelf|library)/i }));
+
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith(
+        "/scan",
+        expect.objectContaining({
+          barcode: "21065-1",
+          format: "standard_set",
+          collection_status: "available",
+          policy: "inventory",
+          meta: legoMeta,
+        })
+      );
+    });
+  });
 });

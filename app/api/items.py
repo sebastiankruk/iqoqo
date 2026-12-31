@@ -28,7 +28,7 @@ from typing import Any
 
 from flask import Response, current_app, g, jsonify, request, send_file, stream_with_context
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -1959,9 +1959,10 @@ def add_item_manual() -> Response | tuple[Response, int]:
             or is_valid_issn(isbn)
         )
 
-        # --- Try to reuse an existing manifestation when ISBN clashes (retry scenario) ---
+        # --- Try to reuse an existing manifestation when identifier clashes (retry scenario) ---
         existing_manifestation: Manifestation | None = None
         normalised_isbn: str | None = None
+        is_lego_manual = category == MediaCategory.LEGO
         if is_serial_manual:
             from app.core.ingest import IngestService
 
@@ -1982,6 +1983,65 @@ def add_item_manual() -> Response | tuple[Response, int]:
             except ValueError as exc:
                 db.session.rollback()
                 return jsonify({"error": str(exc), "code": 400}), 400
+        elif is_lego_manual:
+            from app.core.taxonomy import FORMAT_TO_CATEGORY, MediaFormat
+
+            lego_format = _fmt_lower if FORMAT_TO_CATEGORY.get(_fmt_lower) == MediaCategory.LEGO else MediaFormat.STANDARD_SET
+            raw_set_num = str(isbn or extra_dump.get("set_number") or extra_dump.get("set_num") or "").strip()
+            base_set_num = raw_set_num.split("-", 1)[0] if "-" in raw_set_num else raw_set_num
+            if raw_set_num:
+                escaped_base = base_set_num.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                lego_conditions = [
+                    Manifestation.barcode == raw_set_num,
+                    Manifestation.barcode == base_set_num,
+                    Manifestation.meta["set_number"].as_string() == raw_set_num,
+                    Manifestation.meta["set_number"].as_string() == base_set_num,
+                    Manifestation.meta["set_number"].as_string().like(f"{escaped_base}-%", escape="\\"),
+                ]
+                existing_manifestation = (
+                    db.session.execute(
+                        select(Manifestation).join(Expression).where(Expression.content_type == MediaCategory.LEGO, or_(*lego_conditions))
+                    )
+                    .scalars()
+                    .first()
+                )
+
+            if existing_manifestation:
+                manifestation = existing_manifestation
+            else:
+                work = Work(title=title, meta={"authors": authors, "description": payload.Description})
+                db.session.add(work)
+                db.session.flush()
+
+                expression = Expression(work_id=work.id, content_type=MediaCategory.LEGO, language="en", meta={})
+                db.session.add(expression)
+                db.session.flush()
+
+                lego_meta = dict(extra_dump)
+                lego_meta.pop("ISBN", None)
+                lego_meta.pop("isbn", None)
+                lego_meta["format"] = lego_format
+                lego_meta["category"] = MediaCategory.LEGO
+                if raw_set_num:
+                    lego_meta["set_number"] = raw_set_num
+                    lego_meta.setdefault("barcode", raw_set_num)
+
+                manifestation = Manifestation(
+                    expression_id=expression.id,
+                    format=lego_format,
+                    format_type=lego_format,
+                    barcode=raw_set_num[:50] if raw_set_num else None,
+                    meta=lego_meta,
+                )
+                if pub_date_str:
+                    from datetime import date
+
+                    try:
+                        manifestation.publication_date = date.fromisoformat(pub_date_str)
+                    except (ValueError, TypeError):
+                        pass
+                db.session.add(manifestation)
+                db.session.flush()
         else:
             if isbn:
                 normalised_isbn = str(isbn).replace("-", "").replace(" ", "").strip()
